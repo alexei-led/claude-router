@@ -160,6 +160,7 @@ import {
   traceVictims,
 } from '../lib/replay-trace.mjs';
 import {
+  autoModelAllowed,
   canMoveUp,
   canTakeOver,
   cellForModel,
@@ -1993,6 +1994,8 @@ function shadowProposal(
       contextKnown,
       availableModels,
       nativeModel,
+      mode,
+      state: pin ? null : demand.state,
       // The shadow alternative ranks by the same capability column the live auto decision would use.
       activity: adviceActivity(config, advice),
       held: live.held,
@@ -3870,6 +3873,8 @@ async function* sendRouted($, router, e, next, step) {
     const reason = outage ? CLASSIFIER_OUTAGE : 'no-route-native';
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, reason, router);
   }
+  // Only a route approved by the candidate gate may use a recovery-only model.
+  if (cfg.routingEngine === 'auto') next.routedModel = loop.decision.model;
   let request = routedRequest(e, loop.decision);
   // Read again, not `turn`: a pinned turn's decision (decideTurn) fixed its pin's configs during this step.
   const traced = cfg.routingEngine === 'shadow' && !next.signal.aborted && (await $.session.id()) === sessionId;
@@ -4024,6 +4029,22 @@ async function* stepMain($, router, e, next) {
   }
 }
 
+function activeAutoConfig(cfg, mode, view) {
+  return mode === 'auto' && view?.phase !== 'unavailable' && cfg?.routingEngine === 'auto' ? cfg : null;
+}
+
+async function rememberStepMode($, router, e, saved, sessionId, mode) {
+  // A mode the store could not give is not written over the saved one it may hide; one already saved is not
+  // written again, as each write rewrites the whole store before the request goes.
+  const remembered = saved === undefined || router.storedModes.get(sessionId) === mode || (await rememberMode($, mode));
+  if (remembered && saved !== undefined) router.storedModes.set(sessionId, mode);
+  await updateView($, router, {
+    mode,
+    nativeEffort: e.effort ?? null,
+    ...(!remembered ? { notice: 'Resume preference could not be saved. Current mode remains active.' } : {}),
+  });
+}
+
 async function* mainStep($, router, e, next) {
   // A main request goes out as Claude Code built it unless sendRouted routes it, so its model is the one a failure
   // holds (holdFailedModel) until sendRouted names another.
@@ -4033,23 +4054,13 @@ async function* mainStep($, router, e, next) {
   const [sessionId, nativeModel, view] = await Promise.all([$.session.id(), $.session.model(), readView($, router)]);
   const saved = await savedMode($, router);
   const mode = saved ?? view.mode;
+  next.autoConfig = activeAutoConfig(cfg, mode, view);
   const freshTrace =
     router.traceFreshSession === sessionId ||
     (router.traceClearSession !== null && router.traceClearSession !== sessionId);
   router.traceFreshSession = null;
   router.traceClearSession = null;
-  if (e.index === 0) {
-    // A mode the store could not give is not written over the saved one it may hide; one already saved is not
-    // written again, as each write rewrites the whole store before the request goes.
-    const remembered =
-      saved === undefined || router.storedModes.get(sessionId) === mode || (await rememberMode($, mode));
-    if (remembered && saved !== undefined) router.storedModes.set(sessionId, mode);
-    await updateView($, router, {
-      mode,
-      nativeEffort: e.effort ?? null,
-      ...(!remembered ? { notice: 'Resume preference could not be saved. Current mode remains active.' } : {}),
-    });
-  }
+  if (e.index === 0) await rememberStepMode($, router, e, saved, sessionId, mode);
   const ref = { ...LOOP, id: 'main' };
   const loaded = await $.state.get(ref);
   let loopVersion = loaded.version;
@@ -4741,15 +4752,41 @@ export function register(on, options) {
   // A hook failure before the request goes out sends it as Claude Code built it; once it went out, no step sends twice.
   on('turn.step', async function* ($, e, next) {
     let sent = false;
+    const blocked = new Error('No eligible model: this routing mode excludes the requested model.');
+    const excluded = (request) =>
+      send.autoConfig &&
+      router.view?.mode !== 'manual' &&
+      !autoModelAllowed(
+        send.autoConfig,
+        request.model,
+        send.autoConfig.routingMode?.mode ?? send.autoConfig.mode,
+        request.model === send.routedModel,
+      );
     const send = async function* (request) {
+      if (excluded(request)) throw blocked;
       sent = true;
       return yield* next(request);
     };
+    // The frozen policy is already authoritative if a state read fails before mainStep refreshes it.
+    send.autoConfig = e.agentId
+      ? null
+      : activeAutoConfig(router.turnConfigs.get(e.turnId)?.config, router.view?.mode, router.view);
+    send.routedModel = /** @type {string | null} */ (null);
     send.signal = next.signal;
     try {
       return yield* stepMain($, router, e, send);
     } catch (error) {
       if (sent) throw error;
+      if (error === blocked || excluded(e)) {
+        return {
+          turnId: e.turnId,
+          index: e.index,
+          answer: blocked.message,
+          toolUses: [],
+          stopReason: 'end_turn',
+          usage: null,
+        };
+      }
       if (!e.agentId) traceGap(router, router.config.routingEngine);
       return yield* next(e);
     }

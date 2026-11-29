@@ -137,6 +137,10 @@ evidence rather than treating table-only pin config snapshots as catalog edits; 
 The live adapter and replay fingerprint the actual allowed configured aliases, including native `default` resolution.
 An allowlist expansion is catalog evidence; reordering it, cache warmth and routine response-ID resolution are not.
 
+A strongly supported lower tier needs only one downgrade vote at a new goal with low continuation probability, or at a report phase after a verified checkpoint. Both require an accepted activity on a new, non-progress turn. Dwell, switch economics and failure holds still apply; a tool step or a weak classification is not a reset.
+
+Profile `autoUse` rules constrain physical candidates, including the incumbent and tier pins, using the actual routing mode rather than the pin’s threshold mode. Shadow records `mode-excluded` for a blocked candidate; replay stops instead of pricing follow-on requests if auto would have declined the intercepted native request.
+
 Tier pins accept a tier string or integer 0..3. They are one-turn overrides: no mode margin and no move gates,
 but normal candidate constraints, outcome precedence and incumbent ties. The facade returns the pinned route
 with `move: false`, reason `pinned` and unchanged state. The caller resumes the pre-pin incumbent and state on

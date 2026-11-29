@@ -610,6 +610,16 @@ async function oneTurn(config = {}, response = null, continuationModel = null, m
   return { h, record: traceOf(h) };
 }
 
+test('a mode-excluded native request stops auto replay before it can price the table response', async () => {
+  const models = Object.fromEntries(
+    ['haiku', 'sonnet', 'opus', 'fable'].map((name) => [name, { autoUse: { cost: 'never' } }]),
+  );
+  const { record } = await oneTurn({ mode: 'cost', models });
+  const report = evaluateReplay([exportOf(record)]);
+  assert.equal(report.status, 'blocked');
+  assert.equal(report.stopped[0].reason, 'mode-excluded');
+});
+
 test('synthetic exported fixture and CLI retain recorded mode history', async () => {
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/replay-traces.json', import.meta.url), 'utf8'));
   const result = evaluateReplay([fixture]);
