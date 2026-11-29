@@ -73,6 +73,19 @@ for (const [engine, config] of Object.entries(ENGINES))
     assert.equal(await turn(h, 'again'), cheap);
   });
 
+test('an auto outage with a mode-excluded session model keeps sending the eligible alternative', async (t) => {
+  const { h, cheap } = await routedDown(t, {
+    routingEngine: 'auto',
+    mode: 'cost',
+    models: { opus: { capability: CAPABILITY, autoUse: { cost: 'never' } } },
+  });
+  await outage(t, h, cheap);
+  const before = h.requests.length;
+  assert.equal(await turn(h, 'outage', { steps: 2 }), cheap);
+  assert.equal(h.requests.length, before + 2);
+  assert.ok(h.requests.slice(before).every((request) => request.model !== OPUS));
+});
+
 test('a paused classifier hands the turn to the session’s model at once', async (t) => {
   const { h, cheap } = await routedDown(t);
   failing(h);

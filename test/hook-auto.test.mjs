@@ -320,6 +320,56 @@ test('auto decision rows retain bounded catalog aliases with spaces, Unicode and
   }
 });
 
+test('a view read failure cannot bypass the frozen auto mode exclusion', async () => {
+  const h = setup({ mode: 'cost' });
+  patch(h, (c) => {
+    c.models.haiku.autoUse = { cost: 'never' };
+  });
+  await start(h);
+  const get = h.$.state.get;
+  h.$.state.get = async (ref) => {
+    if (ref.key === 'view') throw new Error('cannot read view');
+    return get(ref);
+  };
+  const response = await drain(h.step(step));
+  assert.equal(h.requests.length, 0);
+  assert.match(response.answer, /routing mode/i);
+});
+
+test('turning auto off during classification lets the manual native request through', async () => {
+  const h = setup({ mode: 'cost' });
+  patch(h, (c) => {
+    c.models.haiku.autoUse = { cost: 'never' };
+  });
+  let release;
+  h.http(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ ok: true, status: 200, headers: {}, text: JSON.stringify(low) });
+      }),
+  );
+  await start(h);
+  const pending = drain(h.step(step));
+  await tick();
+  assert.ok(release);
+  await command(h, 'off');
+  release();
+  await pending;
+  assert.deepEqual(h.requests, [step]);
+});
+
+test('cost mode does not dispatch its excluded native model when the allowlist leaves no alternative', async () => {
+  const h = setup({ mode: 'cost' });
+  patch(h, (c) => {
+    c.models.haiku.autoUse = { cost: 'never' };
+  });
+  h.settings({ availableModels: ['haiku'] });
+  await start(h);
+  const response = await drain(h.step(step));
+  assert.equal(h.requests.length, 0);
+  assert.match(response.answer, /routing mode/i);
+});
+
 test('auto no eligible route passes the original native request with explicit reason', async () => {
   const h = setup();
   h.settings({ availableModels: [] });
@@ -919,7 +969,7 @@ test('known persisted auto state resumes; unknown version cannot reuse votes or 
     stored.value.auto.version = version;
     h.state.set('loops:main', stored);
     await reload(h);
-    answering(h, low);
+    answering(h, jevResponse('low', { low: 1 }, 1, { code: 1 }, 'produce'));
     await nextTurn(h, 'resumed');
     assert.equal(h.loop().auto.version, 1);
     assert.equal(h.loop().auto.state.turn, version === 1 ? 2 : 1);

@@ -18,7 +18,7 @@ test('auto opt-in rewrites real Mod requests, refits pins and preserves native n
     routingEngine: 'auto',
     mode: 'quality',
     models: {
-      haiku: { capability: { low: 0, medium: 1, high: 1.5, xhigh: 2, max: 2 } },
+      haiku: { autoUse: { cost: 'never' }, capability: { low: 0, medium: 1, high: 1.5, xhigh: 2, max: 2 } },
       opus: { capability: { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 } },
     },
     routes: { high: { model: 'haiku', effort: 'low' } },
@@ -100,6 +100,13 @@ test('auto opt-in rewrites real Mod requests, refits pins and preserves native n
   expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'low' });
   const reentered = state.get('loops:main')?.value as { decision: { reason: string } };
   expect(reentered.decision.reason).toBe('reentry');
+  await $.turn.complete({ turnId: 'reentry', answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' });
+  await $.command.run({ command: 'router', args: 'mode cost' });
+  availableModels = ['haiku'];
+  const before = sent.length;
+  await $.turn.start({ turnId: 'excluded', text: 'Synthetic task.' });
+  await request('excluded');
+  expect(sent.length).toBe(before);
 });
 
 test('DeepSeek first-turn native capability and same-turn auto reload use the automatic engine', async ($, on) => {

@@ -61,6 +61,76 @@ function targetFor(cfg, demand, mode = 'balanced', extra = {}) {
   const candidates = assessCandidates({ config: cfg, incumbent: route('a'), facts: facts(), now: T0, ...extra });
   return { candidates, target: selectTarget({ candidates, demand, mode, ...extra }) };
 }
+for (const [mode, failure, pin, expected] of [
+  ['cost', true, null, 'ordinary'],
+  ['cost', false, 'high', 'ordinary'],
+  ['balanced', false, null, 'ordinary'],
+  ['balanced', true, null, 'premium'],
+  ['quality', false, null, 'premium'],
+])
+  test(`${mode} auto target with failure=${failure} and pin=${pin} is ${expected}`, () => {
+    const cfg = config({
+      ordinary: model(2),
+      premium: model(3, 3, { autoUse: { cost: 'never', balanced: 'recovery' } }),
+    });
+    const result = run({
+      config: cfg,
+      mode,
+      pin,
+      incumbent: route(failure ? 'ordinary' : 'premium'),
+      state: initialAutoState({ demand: 3 }),
+      facts: facts(failure ? { failure: { signature: 'failed', index: 1 } } : {}),
+    });
+    assert.equal(result.target.route.model, expected);
+    assert.equal(result.move.route.model, expected);
+  });
+
+for (const [phase, continuation, checkpoint, midTurn, expected] of [
+  ['produce', 0.05, false, false, 1],
+  ['report', 0.95, true, false, 1],
+  ['report', 0.95, false, false, 3],
+  ['produce', 0.95, true, false, 3],
+  ['report', 0.05, true, true, 3],
+])
+  test(`low ${phase} with continuity ${continuation}, checkpoint=${checkpoint}, midTurn=${midTurn}: demand ${expected}`, () => {
+    const signal = {
+      ...advice('low', { low: 0.98 }, { continuation }),
+      activity: { choice: 'docs', probabilities: { docs: 1 } },
+      phase: { choice: phase, probabilities: { [phase]: 1 } },
+    };
+    const result = run({
+      state: initialAutoState({ demand: 3 }),
+      advice: signal,
+      facts: facts({ downAllowed: checkpoint, midTurn }),
+    });
+    assert.equal(result.demand.raw, expected);
+  });
+
+test('pinning high across turns cannot keep using a recovery-only model on a frozen hold clock', () => {
+  const cfg = config({ ordinary: model(2), premium: model(3, 3, { autoUse: { balanced: 'recovery' } }) });
+  const result = run({
+    config: cfg,
+    pin: 'high',
+    mode: 'balanced',
+    state: { ...initialAutoState({ demand: 3 }), turn: 2, holdUntilTurn: 4, escalatedSignature: 'failed' },
+    incumbent: route('premium'),
+  });
+  assert.deepEqual(result.move.route, route('ordinary'));
+});
+
+test('a recovery-only incumbent refits after its failure hold expires even at unchanged high demand', () => {
+  const cfg = config({ ordinary: model(2), premium: model(3, 3, { autoUse: { balanced: 'recovery' } }) });
+  const result = run({
+    config: cfg,
+    mode: 'balanced',
+    state: { ...initialAutoState({ demand: 3 }), turn: 4, holdUntilTurn: 4, escalatedSignature: 'failed' },
+    incumbent: route('premium'),
+  });
+  assert.deepEqual(result.move.route, route('ordinary'));
+  assert.equal(result.move.reason, 'forced');
+  assert.equal(result.target.outcome, 'declared-below-demand');
+});
+
 function moveFor({
   cfg = config(),
   raw = 2,
