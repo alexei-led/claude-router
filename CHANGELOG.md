@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.35.0 (2026-11-29)
 
 - Auto can exclude a model by mode or reserve it for failure recovery. For example, a profile can keep a premium model out of cost, reserve it for escalation in balanced, and leave it normally eligible in quality. The rule applies to the current model and tier pins, not just new targets. Install this release before adding `models.<alias>.autoUse` to a profile; older routers reject the unknown setting.
 - A confidently simpler new goal or a verified reporting handoff can lower demand on the first vote. Ordinary tool-loop continuations still use the existing downgrade and cache safeguards.
