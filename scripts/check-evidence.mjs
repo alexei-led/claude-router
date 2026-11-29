@@ -8,7 +8,7 @@
 // measured becomes capability; unknown stays unknown and nothing is interpolated across efforts. For each source:
 //
 //   1. Each metric becomes a percentile (midrank, 0..1) over the measured reference models in that snapshot. The
-//      Terminal-Bench snapshot marks its reference rows; LiveBench uses the models outside the router catalog; the
+//      Terminal-Bench snapshot marks its reference rows; LiveBench uses models outside the router catalog and retains the three Codex reference rows; the
 //      LMArena snapshot contains only router models, so every measured model there is the population (a documented
 //      limitation, not a hidden assumption).
 //   2. An activity composite is the fixed weighted mean below over the metrics the cell measured. A missing metric is
@@ -33,6 +33,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BUNDLED_CODEX_IDS } from '../lib/codex-evidence.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SNAPSHOT = '2026-11-22';
@@ -169,8 +170,10 @@ function supportedEfforts(record) {
  */
 export function buildResolver(models) {
   const index = new Map();
+  const codexAliases = new Map();
   for (const model of models) {
     for (const alias of model.aliases) {
+      if (BUNDLED_CODEX_IDS.includes(model.key)) codexAliases.set(canonicalModel(alias), model.key);
       for (const form of identityForms(alias)) {
         const existing = index.get(form);
         if (existing && existing !== model.key)
@@ -181,9 +184,11 @@ export function buildResolver(models) {
   }
   return (id) => {
     if (typeof id !== 'string') return null;
+    const exactCodex = codexAliases.get(canonicalModel(id));
+    if (exactCodex) return exactCodex;
     for (const form of identityForms(id)) {
       const key = index.get(form);
-      if (key) return key;
+      if (key && !BUNDLED_CODEX_IDS.includes(key)) return key;
     }
     return null;
   };
@@ -195,10 +200,18 @@ export function buildResolver(models) {
  * @param {any} modelsDev
  */
 export function buildCatalog(modelsDev) {
-  if (!modelsDev?.source || !Array.isArray(modelsDev.router_models) || !Array.isArray(modelsDev.router_coverage))
-    throw new Error('models.dev snapshot: missing source, router_models or router_coverage');
+  if (
+    !modelsDev?.source ||
+    !Array.isArray(modelsDev.router_models) ||
+    !Array.isArray(modelsDev.router_coverage) ||
+    !Array.isArray(modelsDev.reference_models)
+  )
+    throw new Error('models.dev snapshot: missing source, router_models, router_coverage or reference_models');
   const coverage = modelsDev.router_coverage;
-  const models = modelsDev.router_models.map((record) => {
+  const codex = modelsDev.reference_models.filter(
+    (record) => record.provider === 'openai' && BUNDLED_CODEX_IDS.includes(record.id),
+  );
+  const models = [...modelsDev.router_models, ...codex].map((record) => {
     if (typeof record?.id !== 'string' || record.id.length === 0)
       throw new Error('models.dev snapshot: a router model has no id');
     const aliases = new Set([record.id, `${record.id}[1m]`]);
@@ -636,9 +649,9 @@ function terminalBenchData(snapshot, resolve) {
     const metrics = { 'terminal_bench.accuracy': row.accuracy };
     if (row.role === 'reference') {
       pushValue(reference, 'terminal_bench.accuracy', row.effort, row.accuracy);
-      continue;
     }
     const key = resolve(row.id);
+    if (row.role === 'reference' && !BUNDLED_CODEX_IDS.includes(key)) continue;
     if (key) router.set(key, { ...(router.get(key) ?? {}), [row.effort]: metrics });
   }
   return { reference, cells: router, warnings: parsed.warnings };
@@ -671,9 +684,9 @@ function liveBenchData(text, resolve) {
   const cells = new Map();
   for (const row of parsed.rows) {
     const key = resolve(row.id);
-    if (!key) {
+    if (!key || BUNDLED_CODEX_IDS.includes(key)) {
       for (const [metric, value] of Object.entries(row.scores)) pushValue(reference, metric, 'model', value);
-      continue;
+      if (!key) continue;
     }
     if (!scores.has(key)) scores.set(key, row.scores);
     setCell(cells, key, 'model', row.scores);

@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aggregateProbe, gradeAnswer, validateProbeManifest } from '../lib/evidence-probe.mjs';
+import { aggregateProbe, gradeAnswer, validateProbeManifest, validateProbeRows } from '../lib/evidence-probe.mjs';
 import { runProcess } from './benchmark-routing.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -268,13 +268,6 @@ async function run(options) {
   return rows;
 }
 
-function aliasesOf(rows) {
-  /** @type {Record<string, string[]>} */
-  const aliases = {};
-  for (const row of rows) aliases[row.model] = [...new Set([...(aliases[row.model] ?? []), row.model])];
-  return aliases;
-}
-
 function writeResults(rows, { fresh = false } = {}) {
   const checked = new Date().toISOString().slice(0, 10);
   let all = rows;
@@ -284,7 +277,8 @@ function writeResults(rows, { fresh = false } = {}) {
       if (Array.isArray(previous.rows)) all = [...previous.rows, ...rows];
     } catch {}
   }
-  const entries = aggregateProbe(all, { checked, aliases: aliasesOf(all) });
+  validateProbeRows(all);
+  const entries = aggregateProbe(all, { checked });
   mkdirSync(OUT_DIR, { recursive: true });
   for (const [file, body] of [
     [RAW_FILE, { checked, rows: all }],

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EVIDENCE, EVIDENCE_SOURCES } from '../lib/evidence.mjs';
+import { applyBundledEvidence } from '../lib/evidence-apply.mjs';
 import {
   buildEvidence,
   buildResolver,
@@ -167,3 +168,28 @@ test('every capability is a half-step from 0 to 3 with a confidence', () => {
     }
   }
 });
+
+test('Codex benchmark rows retain their measured effort and aliases', () => {
+  const resolve = buildResolver(Object.entries(EVIDENCE).map(([key, entry]) => ({ key, aliases: entry.aliases })));
+  for (const [id, accuracy] of [
+    ['gpt-6.2-sol', 61.52],
+    ['gpt-6.2-astra', 62.12],
+    ['gpt-6.1-terra', 53.33],
+  ]) {
+    assert.equal(resolve(`other-provider/${id}`), null);
+    assert.equal(EVIDENCE[id].scores.terminal_bench.max['terminal_bench.accuracy'], accuracy);
+    assert.deepEqual(Object.keys(EVIDENCE[id].capability), ['max']);
+    assert.deepEqual(Object.keys(EVIDENCE[id].capability.max), ['default', 'code', 'debug', 'ops']);
+    assert.equal(EVIDENCE[id].confidence.max, 'low');
+  }
+  assert.equal(resolve('gpt-6-luna'), null);
+});
+
+for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra']) {
+  for (const alias of [id, `${id}[1m]`, `openai/${id}`, `openai/${id}[1m]`]) {
+    test(`bundled evidence rates the configured ID ${alias}`, () => {
+      const config = applyBundledEvidence({ models: { codex: { id: alias, efforts: ['max'] } } });
+      assert.deepEqual(config.models.codex.capability, { max: EVIDENCE[id].capability.max });
+    });
+  }
+}

@@ -210,3 +210,60 @@ test('a missing, non-positive or non-numeric cost or price gives no output scale
     assert.deepEqual(result, base, name);
   }
 });
+
+test('bundled Codex evidence seeds only measured supported efforts and respects existing capability', async () => {
+  const { applyBundledEvidence } = await import('../lib/evidence-apply.mjs');
+  const configs = config({
+    sol: model({ id: 'openai/gpt-6.2-sol[1m]', efforts: ['high', 'max'] }),
+    luna: model({ id: 'gpt-6-luna', efforts: ['high', 'max'] }),
+    variant: model({ id: 'openai/gpt-6.2-sol-fast[1m]', efforts: ['max'] }),
+    declared: model({ id: 'gpt-6.2-astra', efforts: ['max'], capability: { max: 1 } }),
+  });
+  const result = applyBundledEvidence(configs);
+  assert.deepEqual(Object.keys(result.models.sol.capability), ['max']);
+  assert.equal(result.models.sol.capability.max.code, 2);
+  assert.deepEqual(result.models.luna.capability, {});
+  assert.deepEqual(result.models.variant.capability, {});
+  assert.deepEqual(result.models.declared.capability, { max: 1 });
+});
+
+test('bundled seeding keeps unsupported efforts unknown and local or declared policy wins', async () => {
+  const { applyBundledEvidence } = await import('../lib/evidence-apply.mjs');
+  const base = config({
+    limited: model({ id: 'gpt-6.2-sol', efforts: ['low', 'high'] }),
+    cleared: model({ id: 'gpt-6.2-sol', efforts: ['max'] }),
+    local: model({ id: 'gpt-6.2-astra', efforts: ['max'] }),
+    unrelated: model({ id: 'claude-sonnet-5-5', efforts: ['high'] }),
+  });
+  const seeded = applyBundledEvidence(base, { models: { cleared: { capability: {} } } });
+  assert.deepEqual(seeded.models.limited.capability, {});
+  assert.deepEqual(seeded.models.cleared.capability, {});
+  assert.deepEqual(seeded.models.unrelated.capability, {});
+  const result = applyEvidenceOverlay(seeded, overlay({ 'gpt-6.2-astra': entry([], { max: { default: 1 } }) }));
+  assert.deepEqual(result.models.local.capability, { max: { default: 1 } });
+});
+
+test('a Luna overlay rates its exact namespaced ID and does not assume a fast variant uses the same weights', () => {
+  const result = applyEvidenceOverlay(
+    config({
+      luna: model({ id: 'openai/gpt-6-luna[1m]' }),
+      fast: model({ id: 'openai/gpt-6-luna-fast[1m]' }),
+    }),
+    overlay({ 'gpt-6-luna': entry(['openai/gpt-6-luna'], { high: { default: 2 }, max: { default: 3 } }) }),
+  );
+  assert.deepEqual(result.models.luna.capability, { high: { default: 2 } });
+  assert.deepEqual(result.models.fast.capability, {});
+});
+
+for (const [name, prior, patch, expected] of [
+  ['partial over a scalar', 1, { code: 2 }, { default: 1, code: 2 }],
+  ['default over specific ratings', { default: 1, code: 2 }, { default: 3 }, { default: 3 }],
+  ['scalar over specific ratings', { default: 1, code: 2 }, 3, 3],
+]) {
+  test(`local capability precedence: ${name}`, () => {
+    const base = config({ m: model({ capability: { high: prior } }) });
+    const result = applyEvidenceOverlay(base, overlay({ 'test-model': entry([], { high: patch }) }));
+    assert.deepEqual(result.models.m.capability.high, expected);
+    assert.deepEqual(base.models.m.capability.high, prior);
+  });
+}

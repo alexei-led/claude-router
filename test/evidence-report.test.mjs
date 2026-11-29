@@ -164,3 +164,13 @@ test('a model entry may be a bare id string', () => {
     { profile: 'a-router.json', alias: 'other', id: 'kimi' },
   ]);
 });
+
+test('an effort with scores but no capability is reported as unknown', () => {
+  const summary = summarizeOverlay({
+    entries: {
+      m: { capability: { low: { default: 1 } }, scores: { high: { costPerTaskUsd: 4 } } },
+    },
+  });
+  assert.equal(summary.noCapability.length, 0);
+  assert.equal(summary.missing.filter((cell) => cell.model === 'm' && cell.effort === 'high').length, 7);
+});

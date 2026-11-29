@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { aaOverlay } from '../lib/evidence-aa.mjs';
-import { mergeProbe } from '../lib/evidence-probe.mjs';
+import { aggregateProbe, mergeProbe, validateProbeRows } from '../lib/evidence-probe.mjs';
 
 const ENDPOINT = 'https://artificialanalysis.ai/api/v2/language/models/free';
 const OUT_DIR = join(homedir(), '.config', 'claude-router');
@@ -64,21 +64,6 @@ if (!args.includes('--force')) {
   }
 }
 
-// AA base ids (as parseAaName gives them) to the router's canonical ids. Only models whose identity is attested.
-const MODELS = {
-  'claude-opus-5-5': ['claude-opus-5-5'],
-  'claude-sonnet-5-5': ['claude-sonnet-5-5'],
-  'claude-haiku-5-5': ['claude-haiku-5-5'],
-  'claude-fable-5-2': ['claude-fable-5-2'],
-  'glm-5-3': ['glm-5.3', 'zai-org/GLM-5.3'],
-  'glm-5-3-flash': ['glm-5.3-flash', 'zai-org/GLM-5.3-Flash'],
-  'deepseek-v4-1-flash-1017': ['deepseek-v4.1-flash-1017', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'deepseek-flash'],
-  'kimi-k3-1-pro': ['kimi-k3.1-pro', 'moonshotai/Kimi-K3.1-Pro'],
-  'minimax-m3-1-flash': ['minimax-m3.1-flash', 'MiniMax-M3.1-Flash'],
-  'mimo-v2-6-flash': ['mimo-v2.6-flash'],
-  'mimo-v2-6-pro': ['mimo-v2.6-pro'],
-};
-
 function apiKey() {
   if (process.env.AA_API_KEY) return process.env.AA_API_KEY;
   try {
@@ -97,7 +82,8 @@ async function fetchPage(key, page) {
   return res.json();
 }
 
-const PROBE_FILE = join(OUT_DIR, 'evidence.probe.json');
+const PROBE_FILE = join(OUT_DIR, 'evidence.probe.raw.json');
+const PROBE_AGGREGATE = join(OUT_DIR, 'evidence.probe.json');
 
 function write(overlay) {
   mkdirSync(OUT_DIR, { recursive: true });
@@ -114,6 +100,37 @@ function write(overlay) {
   chmodSync(OUT_FILE, 0o600);
 }
 
+// Validate private inputs before consuming API requests.
+let probeEntries;
+let raw;
+try {
+  raw = readFileSync(PROBE_FILE, 'utf8');
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw new Error('Cannot read raw probe results; the existing overlay is unchanged');
+  try {
+    readFileSync(PROBE_AGGREGATE, 'utf8');
+    throw new Error('Raw probe results are missing but an aggregate exists; the existing overlay is unchanged');
+  } catch (aggregateError) {
+    if (aggregateError?.code !== 'ENOENT') throw aggregateError;
+  }
+}
+if (raw !== undefined) {
+  let probe;
+  try {
+    try {
+      probe = JSON.parse(raw);
+    } catch {
+      throw new Error('Invalid probe JSON');
+    }
+    validateProbeRows(probe?.rows);
+    probeEntries = aggregateProbe(probe.rows, { checked: probe.checked });
+  } catch (error) {
+    throw new Error(
+      `Cannot process raw probe results; the existing overlay is unchanged: ${error instanceof Error ? error.message : 'invalid data'}`,
+    );
+  }
+}
+
 const key = apiKey();
 const first = await fetchPage(key, 1);
 const totalPages = first.pagination.total_pages;
@@ -122,15 +139,10 @@ if (!Number.isSafeInteger(totalPages) || totalPages < 1 || totalPages > MAX_PAGE
   throw new Error(`Artificial Analysis reported ${totalPages} pages, more than the ${MAX_PAGES} this script accepts`);
 const rows = [...first.data];
 for (let page = 2; page <= totalPages; page += 1) rows.push(...(await fetchPage(key, page)).data);
-const overlay = aaOverlay(rows, { checked: new Date().toISOString().slice(0, 10), models: MODELS });
-// Probe results are local task measurements; they fill only the cells the benchmark prior leaves unknown.
-try {
-  const probe = JSON.parse(readFileSync(PROBE_FILE, 'utf8'));
-  if (probe?.entries && Object.keys(probe.entries).length) {
-    mergeProbe(overlay.entries, probe.entries);
-    console.log(`aa evidence: merged probe results for ${Object.keys(probe.entries).length} models`);
-  }
-} catch {}
+const overlay = aaOverlay(rows, { checked: new Date().toISOString().slice(0, 10) });
+if (!Object.values(overlay.entries).some((entry) => Object.keys(entry.capability).length))
+  throw new Error('Artificial Analysis supplied no usable policy calibration; the existing overlay is unchanged');
+if (probeEntries) mergeProbe(overlay.entries, probeEntries);
 write(overlay);
 const efforts = Object.values(overlay.entries).reduce((sum, entry) => sum + Object.keys(entry.capability).length, 0);
 console.log(
@@ -139,6 +151,14 @@ console.log(
 for (const [id, entry] of Object.entries(overlay.entries))
   console.log(
     `${id}: ${Object.entries(entry.capability)
-      .map(([effort, cap]) => `${effort}=${cap.default}`)
+      .map(
+        ([effort, cap]) =>
+          `${effort}=${
+            cap.default ??
+            Object.entries(cap)
+              .map(([activity, value]) => `${activity}:${value}`)
+              .join(',')
+          }`,
+      )
       .join(' ')}`,
   );

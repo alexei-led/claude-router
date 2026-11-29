@@ -98,3 +98,39 @@ test('a malformed overlay never fails a session or a turn', async () => {
     assert.equal(record.events[0].config.models.opus.capability.high, undefined, text);
   }
 });
+
+test('a Codex profile retains bundled cells that its local overlay does not rate', async () => {
+  const h = fixture(
+    overlayModule({
+      'gpt-6.2-sol': { aliases: ['openai/gpt-6.2-sol'], capability: { high: { default: 1 }, max: { code: 2.5 } } },
+    }),
+  );
+  h.env.set('CLAUDE_ROUTER_PROVIDER', 'codex-personal');
+  h.files.set(
+    '/fixture/team/codex-personal-router.json',
+    JSON.stringify({
+      routingEngine: 'shadow',
+      models: {
+        sol: {
+          id: 'openai/gpt-6.2-sol[1m]',
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          contextWindow: 100000,
+          billing: 'plan',
+          efforts: ['high', 'max'],
+        },
+      },
+      routes: Object.fromEntries(
+        ['micro', 'low', 'medium', 'high'].map((tier) => [tier, { model: 'sol', effort: 'max' }]),
+      ),
+    }),
+  );
+  h.model('openai/gpt-6.2-sol[1m]');
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+  await drain(h.step({ ...step, model: 'openai/gpt-6.2-sol[1m]', effort: 'max' }));
+  await h.event('turn.complete', { turnId: 't1' });
+  const capability = traceOf(h).events[0].config.models.sol.capability;
+  assert.deepEqual(capability, { high: { default: 1 }, max: { default: 2, code: 2.5, debug: 2, ops: 2 } });
+});

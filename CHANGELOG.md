@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.0 (2026-11-29)
+
+- Auto can rank Codex Sol, Astra and Terra at `max` using low-confidence bundled Terminal-Bench evidence when the profile has no declared or preset capability map.
+- Refreshing the private Artificial Analysis overlay with `npm run evidence:aa -- --force` can rate Luna and other measured Codex efforts supported by your profile. Luna has no bundled rating. AA calibration uses values from the private refresh; no AA calibration scores ship with the package. Explicit capability declarations still win.
+
 ## 1.33.1 (2026-11-27)
 
 ### Summary

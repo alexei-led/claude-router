@@ -1,7 +1,7 @@
 # Model evidence
 
-Auto routing ranks candidates by declared `models.<alias>.capability`. Evidence fills that map for models and
-efforts the profile does not declare; unknown stays unknown, and a profile's own declaration always wins.
+Auto routing ranks candidates by `models.<alias>.capability`. Evidence can seed supported efforts where the profile
+does not declare a map; unknown stays unknown, and a profile's own declaration always wins.
 
 ## Where the data comes from
 
@@ -9,12 +9,27 @@ Two layers:
 
 - **Bundled evidence** (`lib/evidence.mjs`, generated from MIT, Apache-2.0 and CC-BY-4.0 sources: models.dev,
   LiteLLM, LiveBench, Terminal-Bench, LMArena) ships with the package and is refreshed by the evidence check. The
-  generator and data are in place; applying bundled values as default seeds is a separate, reviewed change.
-  Today auto routing consumes the local overlay, and a profile's own declarations always win.
+  router seeds the three Codex models listed below, without a declared or preset capability map, from measured
+  supported efforts. The local overlay takes precedence over those seeds, and a profile's own declarations always
+  win.
 - **Local overlay** (`~/.config/claude-router/evidence.local.mjs`) holds data whose terms do not allow
   redistribution. Artificial Analysis is the case: its terms allow personal, noncommercial use with
   attribution, and forbid scraping and redistribution. The overlay is never committed and is never served to
   anyone else.
+
+## Codex model coverage
+
+The bundled Terminal-Bench snapshot measures `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra` at `max`
+only. The resulting low-confidence prior covers default, code, debug and ops; other activities use the default
+prior, not a direct activity measurement. Model-level LiveBench scores do not establish effort-level ratings.
+There is no bundled rating for `gpt-6-luna` or for the three models at any other effort.
+
+[Refresh the private Artificial Analysis overlay](#refresh-the-overlay) for Luna and for efforts not covered by
+the bundled snapshot. The importer accepts OpenAI rows with an explicit effort label for Luna, Sol, Astra and
+Terra. Only efforts listed in the profile can use those rows. A benchmark's effort label is not proof that your
+gateway supports it. The OpenAI API docs for
+[Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) and
+[Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) describe the API, not Codex gateway settings.
 
 ## Update flow
 
@@ -70,7 +85,8 @@ npm run evidence:aa -- --help
 The script fetches the free language-model list, parses the effort from each display name (`GLM-5.3 (Max)`,
 `Claude Haiku 5.5 (High)`), records every index and the pricing under `scores`, maps the intelligence and
 engineering indices into capability, and atomically rewrites `~/.config/claude-router/evidence.local.mjs` with
-mode 600. It refuses more than ten pages, so a changed API fails loudly instead of spending the daily limit.
+mode 600. Run `/reload-plugins` or start a new session to use the refreshed ratings. The script refuses more than
+ten pages, so a changed API fails loudly instead of spending the daily limit.
 
 ### What the overlay holds
 
@@ -83,12 +99,15 @@ mode 600. It refuses more than ten pages, so a changed API fails loudly instead 
 - `confidence` — `medium` when the row names its effort, `low` when the free row has no effort suffix and the
   adapter records it at the strongest effort with a note.
 - `aliases` — the exact configured ids the canonical model answers to, including namespaced proxy ids. The router
-  also reads an unmatched `-fast` id from its base entry; see
+  also reads an unmatched `-fast` id from its base entry, except for the exact Codex identities above; see
   [Providers](providers.md#where-a-models-capability-comes-from). `evidence:report` matches exact ids only.
 
 Capability is derived from the index through the router's existing policy anchors (Haiku 5.5 high = 1,
-Opus 5.5 medium = 2, Opus 5.5 xhigh = 3), piecewise-linearly and rounded to a half-step. It is a
-benchmark-derived prior, not a measured guarantee for this repository's tasks.
+Opus 5.5 medium = 2, Opus 5.5 xhigh = 3) using index values from the same private refresh. The adapter
+interpolates and rounds to a half-step. If an index lacks three distinct, ascending anchor values, it
+contributes no ratings. If neither index can be calibrated, refresh fails without replacing the overlay.
+An effort can retain local cost data even when neither usable index rates that effort. A benchmark-derived
+prior is not a measured guarantee for this repository's tasks.
 
 ### When to refresh
 
@@ -159,9 +178,10 @@ supplies its own quota. Without `--no-router` the router rewrites the model to i
 measures that route instead. The left side is the canonical id the overlay keys by; the right side is the model
 id and effort the CLI is given.
 
-**Limitation:** a non-Anthropic provider profile cannot be probed yet. With the router off, Claude Code
-still rejects the provider ids (`glm-5.3[1m]`, `deepseek-flash[1m]`) as unknown session models; a direct
-HTTP probe adapter is the next step. Provider cells come from the Artificial Analysis overlay meanwhile.
+**Limitation:** a provider ID needs a gateway and CLI configuration that accept it with the router off. Some
+provider IDs are rejected by Claude Code. A Codex-backed gateway wrapper can pass supported IDs through.
+Use `--no-router` and set the model and effort to test that route without router rewrites. A local probe tests
+that setup and task set, not general model capability. The runner has no direct HTTP probe adapter.
 
 ### How results become capability
 
@@ -170,13 +190,17 @@ pass rate clears 80% with at least three attempts; a next tier that clears 40% a
 passing tier but enough micro attempts the value is 0; with too few attempts it stays unknown. `default`
 aggregates every activity. Confidence grows with attempts: high at 12, medium at 6, low below.
 
-The next `npm run evidence:aa` (use `--force` to bypass the age guard) copies probe statistics into
-`evidence.local.mjs` under `probe`, and the entry's `sources` list `probe`. A probe value **never replaces an
-existing benchmark prior**: it fills only cells the prior leaves unknown. A set is marked saturated only when
+The next `npm run evidence:aa` (use `--force` to bypass the age guard) aggregates the raw probe file and
+combines attempts for attested model aliases before calculating ratings. If only a saved aggregate remains or
+the raw file cannot be processed, refresh stops and leaves the existing overlay unchanged. The overlay records the statistics
+under `probe` and adds `probe` to the entry's `sources`. A probe does not replace an explicitly stored AA
+activity value, but it can supply a specific activity rating where AA supplies only an effort default. A set is marked saturated only when
 the highest tier was measured and every measured tier passes; it also changes nothing, because it cannot tell a
 capable model from a stronger one. A
 disagreement larger than one half-step is recorded under `probeDisagreements` for the next task-set
-revision. This keeps a small local task set from silently overriding a broader benchmark.
+revision. Disagreements compare identical explicit AA activity keys, including `default` against `default`; a named
+activity does not use the AA default for comparison. The public bundle is not compared. If there is no matching
+AA cell, a probe-derived local rating takes precedence over the bundled rating.
 
 ### When to run the probe
 
