@@ -100,7 +100,7 @@ Activity weights (proposal; sources per row are confirmed by the research matrix
 ## Integration
 
 1. **Seeds in the catalog.** The generated `lib/evidence.mjs` is reviewed before it seeds config: enabling
-   bundled values as defaults is a separate change. The local overlay, whose values the user can inspect and
+   bundled defaults are active for the three measured Codex models; broader seeding remains separate. The local overlay, whose values the user can inspect and
    regenerate, is applied today. In both layers a user-declared map replaces the evidence map atomically, and
    changing a model id clears inherited evidence, as today.
 2. **Per-activity capability.** `models.<alias>.capability` values accept a number or an activity object; the
@@ -127,7 +127,7 @@ Three layers, highest precedence first:
 2. **Local overlay** — evidence from sources whose terms do not allow redistribution. The Artificial Analysis
    free API is the case: `AA_API_KEY` in the environment, one adapter run writes
    `~/.config/claude-router/evidence.local.mjs` (never committed, never printed). The router reads it if it
-   exists and merges its values only where layers 1 and 3 have none. Attribution is kept in the file header.
+   exists and applies its rated cells over bundled seeds where the profile has no declared map. Attribution is kept in the file header.
    Free tier is 100 requests/24h; the language-model list is paginated, so a full refresh is a handful of
    requests. Rows carry effort in the display name (`"GLM-5.3 (Max)"`) on the free tier; the Pro tier's
    explicit `effort` field and per-benchmark rows are used when the key has that access.

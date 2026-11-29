@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { applyEvidenceOverlay } from '../lib/evidence-apply.mjs';
 import {
   aggregateProbe,
   gradeAnswer,
@@ -157,4 +158,94 @@ test('a saturated probe keeps the benchmark prior for that cell', () => {
   const prior = { m: { aliases: ['m'], capability: { high: { code: 1 } }, scores: {}, confidence: { high: 'low' } } };
   mergeProbe(prior, probe);
   assert.deepEqual(prior.m.capability.high, { code: 1 });
+});
+
+test('a saturated namespaced Luna probe preserves AA ratings and cost scales for both spellings', () => {
+  const luna = {
+    aliases: ['gpt-6-luna', 'openai/gpt-6-luna'],
+    capability: { high: { default: 2 } },
+    scores: { high: { costPerTaskUsd: 4, pricing: { output: 2 } } },
+  };
+  const entries = { 'gpt-6-luna': luna };
+  const rows = Array.from({ length: 3 }, () => ({
+    model: 'openai/gpt-6-luna',
+    effort: 'low',
+    activity: 'code',
+    tier: 'high',
+    passed: true,
+  }));
+  mergeProbe(entries, aggregateProbe(rows, { checked: '2026-11-29' }));
+  assert.deepEqual(Object.keys(entries), ['gpt-6-luna']);
+  assert.equal(luna.probe.low.activities.code.saturated, true);
+  for (const id of ['gpt-6-luna', 'openai/gpt-6-luna[1m]']) {
+    const config = applyEvidenceOverlay({ models: { luna: { id, efforts: ['low', 'high'] } } }, { entries });
+    assert.deepEqual(config.models.luna.capability, { high: { default: 2 } });
+    assert.deepEqual(config.models.luna.outputScale, { high: 2 });
+  }
+});
+
+test('Luna probe aliases share tier counts before ratings and disagreements are computed', () => {
+  const rows = [
+    ...Array.from({ length: 3 }, () => ({ model: 'gpt-6-luna', passed: true })),
+    ...Array.from({ length: 3 }, () => ({ model: 'openai/gpt-6-luna[1m]', passed: false })),
+  ].map((row) => ({ ...row, effort: 'high', activity: 'code', tier: 'micro' }));
+  const overlayOf = (attempts) => {
+    const probe = aggregateProbe(attempts);
+    assert.deepEqual(Object.keys(probe), ['gpt-6-luna']);
+    const entries = { 'gpt-6-luna': { aliases: ['gpt-6-luna'], capability: { high: { default: 0, code: 2 } } } };
+    mergeProbe(entries, probe);
+    return entries['gpt-6-luna'];
+  };
+  const entry = overlayOf(rows);
+  assert.equal(entry.probe.high.activities.code.attempts, 6);
+  assert.equal(entry.probe.high.activities.code.passRate, 0.5);
+  assert.deepEqual(entry.capability.high, { default: 0, code: 2 });
+  assert.deepEqual(entry.probeDisagreements, [{ effort: 'high', activity: 'code', probe: 0, prior: 2 }]);
+  assert.deepEqual(entry, overlayOf(rows.toReversed()));
+});
+
+test('caller-supplied benchmark aliases share probe attempts before minimum-count checks', () => {
+  const rows = ['glm-5.3', 'zai-org/GLM-5.3', 'zai-org/GLM-5.3[1m]'].map((model) => ({
+    model,
+    effort: 'high',
+    activity: 'code',
+    tier: 'low',
+    passed: true,
+  }));
+  const entries = aggregateProbe(rows, { aliases: { 'glm-5.3': ['glm-5.3', 'zai-org/GLM-5.3'] } });
+  assert.deepEqual(Object.keys(entries), ['glm-5.3']);
+  assert.equal(entries['glm-5.3'].probe.high.activities.code.attempts, 3);
+  assert.equal(entries['glm-5.3'].capability.high.code, 1);
+});
+
+test('a probe-only model pools bare and long-context IDs before scoring', () => {
+  const rows = [
+    ...Array.from({ length: 3 }, () => ({ model: 'custom', passed: true })),
+    ...Array.from({ length: 3 }, () => ({ model: 'custom[1m]', passed: false })),
+  ].map((row) => ({ ...row, effort: 'high', activity: 'code', tier: 'micro' }));
+  const selfAliases = { custom: ['custom'], 'custom[1m]': ['custom[1m]'] };
+  const result = aggregateProbe(rows, { aliases: selfAliases });
+  assert.deepEqual(Object.keys(result), ['custom']);
+  assert.equal(result.custom.probe.high.activities.code.attempts, 6);
+  assert.equal(result.custom.probe.high.activities.code.passRate, 0.5);
+  assert.equal(result.custom.capability.high.code, 0);
+  assert.deepEqual(
+    result,
+    aggregateProbe(rows.toReversed(), { aliases: { 'custom[1m]': ['custom[1m]'], custom: ['custom'] } }),
+  );
+});
+
+test('DeepSeek catalog spellings aggregate the same measured effort', () => {
+  const rows = ['deepseek-v4.1-flash-1017', 'deepseek-flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'].map((model) => ({
+    model,
+    effort: 'high',
+    activity: 'code',
+    tier: 'low',
+    passed: true,
+  }));
+  const result = aggregateProbe(rows);
+  assert.equal(Object.keys(result).length, 1);
+  const entry = Object.values(result)[0];
+  assert.equal(entry.probe.high.activities.code.attempts, 3);
+  assert.equal(entry.capability.high.code, 1);
 });

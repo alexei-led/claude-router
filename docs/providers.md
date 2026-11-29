@@ -13,10 +13,10 @@ This guide assumes Claude Code already works with your provider. Endpoint and cr
 
 The Anthropic preset seeds `claude-haiku-5-5@medium` at 0, `claude-haiku-5-5@high` at 1,
 `claude-opus-5-5@medium` at 2, and `claude-opus-5-5@xhigh` at 3. These are user-derived policy judgments
-from the built-in balanced base routes, not model-card benchmarks or quality guarantees. All other pairs, including
-Haiku at low and Opus at high, remain unknown, not zero. User-router PR #79 seed values are profile overrides layered
-over these built-ins. Other built-in provider presets have no seeds. No rating is inferred from price, ordinal strength, benchmark rank,
-or an effort name.
+from the built-in balanced base routes, not benchmark ratings or quality guarantees. Other pairs are unrated by the
+presets. User-router PR #79 seed values are profile overrides layered over these built-ins. No preset seed is
+inferred from price, ordinal strength, or an effort name. See [Codex evidence](evidence.md#codex-model-coverage)
+for benchmark-based ratings.
 This metadata does not affect the current table router. See [configuration](configuration.md#model-capability-declarations)
 for declarations and overrides.
 
@@ -53,7 +53,9 @@ In order of precedence, per model:
 
 1. A `capability` map the profile declares for the model. It replaces the others for that model in full; cells are
    not merged.
-2. The [local evidence overlay](evidence.md), for the configured efforts it has cells for.
+2. The [local evidence overlay](evidence.md), for the configured efforts and activities it rates. A numeric
+   rating or an activity map with a `default` covers the whole effort. A map without a `default`
+   takes precedence only for activities it names.
 3. The preset seeds, where the overlay is silent.
 4. Bundled evidence for the [three measured Codex models](evidence.md#codex-model-coverage), only when the model has no declared or preset capability map.
 
@@ -61,7 +63,8 @@ An overlay entry matches a model whose ID equals its key or one of its aliases; 
 no entry matches an ID ending in `-fast`, the entry for the ID without that suffix applies:
 `zai-org/GLM-5.3-fast[1m]` takes the `zai-org/GLM-5.3` evidence. A `-fast` ID serves the same weights faster at a
 higher price, so quality evidence carries over; prices still come from your configuration. An entry for the `-fast`
-ID itself wins, and no other suffix is matched this way.
+ID itself wins, and no other suffix is matched this way. Codex evidence requires an exact ID or alias, with only
+the `[1m]` suffix ignored; it does not assume an unlisted `-fast` variant uses the same weights.
 
 ### Unrated routes
 
@@ -593,9 +596,11 @@ gateway: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, or `gpt-6-luna`. Confi
 authentication in the gateway, not in the router. The router does not start the gateway. Set the supported efforts,
 context windows, billing and prices from your actual gateway and plan; do not copy example values as facts.
 
-Bundled evidence recognizes bare IDs, `openai/`-prefixed IDs and the `[1m]` suffix. Its measured effort may not
-match the gateway's supported efforts: see [Codex model coverage](evidence.md#codex-model-coverage). Unrated
-routes need your own capability declarations if you want auto to rank them.
+Bundled, AA, and probe evidence for these Codex models recognizes bare and `openai/`-prefixed IDs, with or
+without `[1m]`. Evidence only rates efforts
+your profile supports; published OpenAI API settings and benchmark effort labels do not establish which settings
+your gateway accepts. See [Codex model coverage](evidence.md#codex-model-coverage) for how to rate Luna and
+other efforts without bundled evidence.
 
 ### Model and effort rules
 

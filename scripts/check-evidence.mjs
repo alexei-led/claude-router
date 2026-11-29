@@ -8,7 +8,7 @@
 // measured becomes capability; unknown stays unknown and nothing is interpolated across efforts. For each source:
 //
 //   1. Each metric becomes a percentile (midrank, 0..1) over the measured reference models in that snapshot. The
-//      Terminal-Bench snapshot marks its reference rows; LiveBench uses the models outside the router catalog; the
+//      Terminal-Bench snapshot marks its reference rows; LiveBench uses models outside the router catalog and retains the three Codex reference rows; the
 //      LMArena snapshot contains only router models, so every measured model there is the population (a documented
 //      limitation, not a hidden assumption).
 //   2. An activity composite is the fixed weighted mean below over the metrics the cell measured. A missing metric is
@@ -33,6 +33,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BUNDLED_CODEX_IDS } from '../lib/codex-evidence.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SNAPSHOT = '2026-11-22';
@@ -43,7 +44,6 @@ const BIOME = join(ROOT, 'tools', 'node_modules', '.bin', 'biome');
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const ACTIVITIES = ['default', 'code', 'debug', 'explore', 'plan', 'review', 'ops', 'docs'];
 const SOURCE_ORDER = ['livebench', 'lmarena', 'terminal_bench'];
-const CODEX_MODELS = new Set(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra']);
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 
 // One table, reviewed with the data. Weights compare evidence inside one activity; they are not percentages of task
@@ -170,8 +170,10 @@ function supportedEfforts(record) {
  */
 export function buildResolver(models) {
   const index = new Map();
+  const codexAliases = new Map();
   for (const model of models) {
     for (const alias of model.aliases) {
+      if (BUNDLED_CODEX_IDS.includes(model.key)) codexAliases.set(canonicalModel(alias), model.key);
       for (const form of identityForms(alias)) {
         const existing = index.get(form);
         if (existing && existing !== model.key)
@@ -182,9 +184,11 @@ export function buildResolver(models) {
   }
   return (id) => {
     if (typeof id !== 'string') return null;
+    const exactCodex = codexAliases.get(canonicalModel(id));
+    if (exactCodex) return exactCodex;
     for (const form of identityForms(id)) {
       const key = index.get(form);
-      if (key) return key;
+      if (key && !BUNDLED_CODEX_IDS.includes(key)) return key;
     }
     return null;
   };
@@ -205,7 +209,7 @@ export function buildCatalog(modelsDev) {
     throw new Error('models.dev snapshot: missing source, router_models, router_coverage or reference_models');
   const coverage = modelsDev.router_coverage;
   const codex = modelsDev.reference_models.filter(
-    (record) => record.provider === 'openai' && CODEX_MODELS.has(record.id),
+    (record) => record.provider === 'openai' && BUNDLED_CODEX_IDS.includes(record.id),
   );
   const models = [...modelsDev.router_models, ...codex].map((record) => {
     if (typeof record?.id !== 'string' || record.id.length === 0)
@@ -647,6 +651,7 @@ function terminalBenchData(snapshot, resolve) {
       pushValue(reference, 'terminal_bench.accuracy', row.effort, row.accuracy);
     }
     const key = resolve(row.id);
+    if (row.role === 'reference' && !BUNDLED_CODEX_IDS.includes(key)) continue;
     if (key) router.set(key, { ...(router.get(key) ?? {}), [row.effort]: metrics });
   }
   return { reference, cells: router, warnings: parsed.warnings };
@@ -679,7 +684,7 @@ function liveBenchData(text, resolve) {
   const cells = new Map();
   for (const row of parsed.rows) {
     const key = resolve(row.id);
-    if (!key || CODEX_MODELS.has(key)) {
+    if (!key || BUNDLED_CODEX_IDS.includes(key)) {
       for (const [metric, value] of Object.entries(row.scores)) pushValue(reference, metric, 'model', value);
       if (!key) continue;
     }

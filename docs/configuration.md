@@ -200,7 +200,7 @@ Set it in this file, or with `/router engine table|shadow|auto`, which saves a p
 
 Auto asks the active classifier for demand. Configure a classifier credential when the provider requires a key; local Ollama needs no key. Without classifier advice, the engine cannot detect demand and holds the startup route; a qualifying startup capability move based on the prompt tier may still occur.
 
-Useful auto routing depends on the profile's per-effort `models.<alias>.capability` declarations: unknown is not zero or proof of adequacy. Without declarations, auto cannot identify a known adequate target. Built-in Haiku declares `medium: 0` and `high: 1`; Opus declares `medium: 2` and `xhigh: 3`. These are policy seeds, not measured quality. Bundled benchmark seeds can rate supported efforts for the measured Codex models without a declared or preset capability map; unmeasured efforts remain unknown. Capability maps replace inherited maps atomically; changing a model ID clears stale inherited capabilities. See [capability evidence](providers.md#capability-evidence).
+Auto ranks models using per-effort capabilities from your profile's `models.<alias>.capability` maps, built-in seeds, or benchmark evidence. Without any of these, auto cannot identify a known adequate target; unknown is not zero or proof of adequacy. Built-in Haiku declares `medium: 0` and `high: 1`; Opus declares `medium: 2` and `xhigh: 3`. These are policy seeds, not measured quality. For Codex models, see [bundled and local evidence coverage](evidence.md#codex-model-coverage). Capability maps replace inherited maps atomically; changing a model ID clears stale inherited capabilities. See [capability evidence](providers.md#capability-evidence).
 
 Auto decision rows show demand, target, outcome and move reasons such as `startup`, `upgrade`, `escalation`, `same-route`, `reentry` and `no-route-native`.
 
@@ -235,7 +235,7 @@ To restore the 1.3 ladder, with Sonnet 5.5 at `low` on the session effort and Ha
 No default route runs Claude Fable 5.2 (`fable`). It costs twice Opus 5.5 per input and output token, with the same
 $0.20 cache read. It costs less per task only against Opus at its top
 efforts: on FrontierCode 2.0, Fable at `high` scored 45.3% at $6.72 per task and Opus at `max` 45.5% at $12.82
-(Anthropic's system card, Cognition's runs). Artificial Analysis, with both at `max`, ranks Fable first (index 65 vs 59) at $26.54 vs $10.04 and 44.6 vs 25.1 minutes per task. To run it where Opus would run at `xhigh` or `max`:
+(Anthropic's system card, Cognition's runs). To run it where Opus would run at `xhigh` or `max`:
 
 ```json
 { "routes": { "high": { "model": "fable", "effort": "high" } } }

@@ -99,8 +99,12 @@ test('a malformed overlay never fails a session or a turn', async () => {
   }
 });
 
-test('a custom Codex profile receives only bundled evidence for its supported efforts', async () => {
-  const h = harness();
+test('a Codex profile retains bundled cells that its local overlay does not rate', async () => {
+  const h = fixture(
+    overlayModule({
+      'gpt-6.2-sol': { aliases: ['openai/gpt-6.2-sol'], capability: { high: { default: 1 }, max: { code: 2.5 } } },
+    }),
+  );
   h.env.set('CLAUDE_ROUTER_PROVIDER', 'codex-personal');
   h.files.set(
     '/fixture/team/codex-personal-router.json',
@@ -128,5 +132,5 @@ test('a custom Codex profile receives only bundled evidence for its supported ef
   await drain(h.step({ ...step, model: 'openai/gpt-6.2-sol[1m]', effort: 'max' }));
   await h.event('turn.complete', { turnId: 't1' });
   const capability = traceOf(h).events[0].config.models.sol.capability;
-  assert.deepEqual(capability, { max: { default: 2, code: 2, debug: 2, ops: 2 } });
+  assert.deepEqual(capability, { high: { default: 1 }, max: { default: 2, code: 2.5, debug: 2, ops: 2 } });
 });
