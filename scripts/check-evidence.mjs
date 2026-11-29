@@ -43,6 +43,7 @@ const BIOME = join(ROOT, 'tools', 'node_modules', '.bin', 'biome');
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const ACTIVITIES = ['default', 'code', 'debug', 'explore', 'plan', 'review', 'ops', 'docs'];
 const SOURCE_ORDER = ['livebench', 'lmarena', 'terminal_bench'];
+const CODEX_MODELS = new Set(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra']);
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 
 // One table, reviewed with the data. Weights compare evidence inside one activity; they are not percentages of task
@@ -195,10 +196,18 @@ export function buildResolver(models) {
  * @param {any} modelsDev
  */
 export function buildCatalog(modelsDev) {
-  if (!modelsDev?.source || !Array.isArray(modelsDev.router_models) || !Array.isArray(modelsDev.router_coverage))
-    throw new Error('models.dev snapshot: missing source, router_models or router_coverage');
+  if (
+    !modelsDev?.source ||
+    !Array.isArray(modelsDev.router_models) ||
+    !Array.isArray(modelsDev.router_coverage) ||
+    !Array.isArray(modelsDev.reference_models)
+  )
+    throw new Error('models.dev snapshot: missing source, router_models, router_coverage or reference_models');
   const coverage = modelsDev.router_coverage;
-  const models = modelsDev.router_models.map((record) => {
+  const codex = modelsDev.reference_models.filter(
+    (record) => record.provider === 'openai' && CODEX_MODELS.has(record.id),
+  );
+  const models = [...modelsDev.router_models, ...codex].map((record) => {
     if (typeof record?.id !== 'string' || record.id.length === 0)
       throw new Error('models.dev snapshot: a router model has no id');
     const aliases = new Set([record.id, `${record.id}[1m]`]);
@@ -636,7 +645,6 @@ function terminalBenchData(snapshot, resolve) {
     const metrics = { 'terminal_bench.accuracy': row.accuracy };
     if (row.role === 'reference') {
       pushValue(reference, 'terminal_bench.accuracy', row.effort, row.accuracy);
-      continue;
     }
     const key = resolve(row.id);
     if (key) router.set(key, { ...(router.get(key) ?? {}), [row.effort]: metrics });
@@ -671,9 +679,9 @@ function liveBenchData(text, resolve) {
   const cells = new Map();
   for (const row of parsed.rows) {
     const key = resolve(row.id);
-    if (!key) {
+    if (!key || CODEX_MODELS.has(key)) {
       for (const [metric, value] of Object.entries(row.scores)) pushValue(reference, metric, 'model', value);
-      continue;
+      if (!key) continue;
     }
     if (!scores.has(key)) scores.set(key, row.scores);
     setCell(cells, key, 'model', row.scores);

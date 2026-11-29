@@ -76,7 +76,7 @@ import {
   unavailableReason,
   unpricedLine,
 } from '../lib/display.mjs';
-import { applyEvidenceOverlay, parseEvidenceOverlay } from '../lib/evidence-apply.mjs';
+import { applyBundledEvidence, applyEvidenceOverlay, parseEvidenceOverlay } from '../lib/evidence-apply.mjs';
 import {
   clip,
   currentStepText,
@@ -1080,7 +1080,7 @@ async function projectPreference($, scope, base) {
 async function loadProjectRouting($, { config, profile, userFile }, overlay) {
   const resolved = await projectScope($, profile, config.provider);
   const scope = resolved?.key ? resolved : null;
-  const trusted = applyEvidenceOverlay(config, overlay, userFile);
+  const trusted = applyEvidenceOverlay(applyBundledEvidence(config, userFile), overlay, userFile);
   const shared = await readProjectFile($, scope, 'router.json', readProjectMode);
   const sharedMode = shared.value?.mode ?? null;
   const inherited = sharedMode === null ? trusted : { ...trusted, mode: sharedMode };

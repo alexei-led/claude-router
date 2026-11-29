@@ -140,7 +140,7 @@ The pane is drawn natively. From the top it has:
 
 - a **header**: `Router`, the classifier's status, the engine control (**table** / **shadow** / **auto**), and an **On** / **Off** switch for routing;
 - the **tabs**: Now, Routes, Policy, Classifier and Usage, without digits in their labels (the hotkeys 1 to 5 still work);
-- one **warnings** slot under the tabs, shown on every tab: an ignored project config, a native fallback, missing classifier credentials, or [routes auto cannot rank](providers.md#unrated-routes);
+- one **warnings** slot under the tabs, shown on every tab: an ignored project config, a native fallback, missing classifier credentials, or [routes auto cannot rank](providers.md#unrated-routes).
 - the tab's content, then the **save bar** last.
 
 What each tab shows:

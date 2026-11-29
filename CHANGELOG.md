@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Auto can use bundled low-confidence max-effort Terminal-Bench priors for Codex Sol, Astra and Terra when no capability is declared or preset; unmeasured efforts and Luna remain unknown.
+
 ## 1.33.1 (2026-11-27)
 
 ### Summary

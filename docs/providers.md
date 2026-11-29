@@ -55,6 +55,7 @@ In order of precedence, per model:
    not merged.
 2. The [local evidence overlay](evidence.md), for the configured efforts it has cells for.
 3. The preset seeds, where the overlay is silent.
+4. Bundled evidence for the [three measured Codex models](evidence.md#codex-model-coverage), only when the model has no declared or preset capability map.
 
 An overlay entry matches a model whose ID equals its key or one of its aliases; the `[1m]` suffix is ignored. When
 no entry matches an ID ending in `-fast`, the entry for the ID without that suffix applies:
@@ -79,7 +80,7 @@ because those are what the table sends. Subagent routes and fallbacks are not li
 model with no efforts, or a session-effort route on a model rated at none of its efforts.
 
 To fix it, declare the effort in the profile, under the model's alias (`flash` in the DeepSeek preset). Include every
-effort you want rated, because the declared map replaces the overlay's and the preset's:
+effort you want rated, because the declared map replaces the overlay, preset and bundled evidence:
 
 ```json
 {
@@ -583,6 +584,18 @@ The same profile format works for OpenRouter or another hosted provider.
 Use that provider's model IDs, supported efforts, context limits and actual token prices instead of the local example values.
 Use `billing: "credits"` for token-billed models.
 Set the [cache policy](configuration.md#provider-cache-behavior) to match the provider.
+
+### Codex subscription profiles
+
+A Codex-backed gateway can use a custom provider name such as `codex-personal` and a matching
+`codex-personal-router.json`, following the complete profile above. Set the model IDs to those exposed by your
+gateway: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, or `gpt-6-luna`. Configure the endpoint and
+authentication in the gateway, not in the router. The router does not start the gateway. Set the supported efforts,
+context windows, billing and prices from your actual gateway and plan; do not copy example values as facts.
+
+Bundled evidence recognizes bare IDs, `openai/`-prefixed IDs and the `[1m]` suffix. Its measured effort may not
+match the gateway's supported efforts: see [Codex model coverage](evidence.md#codex-model-coverage). Unrated
+routes need your own capability declarations if you want auto to rank them.
 
 ### Model and effort rules
 

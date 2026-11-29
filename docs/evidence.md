@@ -1,7 +1,7 @@
 # Model evidence
 
-Auto routing ranks candidates by declared `models.<alias>.capability`. Evidence fills that map for models and
-efforts the profile does not declare; unknown stays unknown, and a profile's own declaration always wins.
+Auto routing ranks candidates by `models.<alias>.capability`. Evidence can seed supported efforts where the profile
+does not declare a map; unknown stays unknown, and a profile's own declaration always wins.
 
 ## Where the data comes from
 
@@ -9,12 +9,22 @@ Two layers:
 
 - **Bundled evidence** (`lib/evidence.mjs`, generated from MIT, Apache-2.0 and CC-BY-4.0 sources: models.dev,
   LiteLLM, LiveBench, Terminal-Bench, LMArena) ships with the package and is refreshed by the evidence check. The
-  generator and data are in place; applying bundled values as default seeds is a separate, reviewed change.
-  Today auto routing consumes the local overlay, and a profile's own declarations always win.
+  router seeds the three Codex models listed below, without a declared or preset capability map, from measured
+  supported efforts. The local overlay takes precedence over those seeds, and a profile's own declarations always
+  win.
 - **Local overlay** (`~/.config/claude-router/evidence.local.mjs`) holds data whose terms do not allow
   redistribution. Artificial Analysis is the case: its terms allow personal, noncommercial use with
   attribution, and forbid scraping and redistribution. The overlay is never committed and is never served to
   anyone else.
+
+## Codex model coverage
+
+The bundled Terminal-Bench snapshot measures `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra` at `max`
+only. The resulting low-confidence prior covers default, code, debug and ops; other activities use the default
+prior, not a direct activity measurement. The snapshot has no evidence entry for `gpt-6-luna`. `low`, `high`
+and other unmeasured efforts remain unknown: a profile that offers only `low` and `high` cannot use the `max`
+prior. Do not add `max` to a profile unless the endpoint supports it. Model-level LiveBench scores are recorded
+but do not establish a per-effort capability.
 
 ## Update flow
 
@@ -159,9 +169,10 @@ supplies its own quota. Without `--no-router` the router rewrites the model to i
 measures that route instead. The left side is the canonical id the overlay keys by; the right side is the model
 id and effort the CLI is given.
 
-**Limitation:** a non-Anthropic provider profile cannot be probed yet. With the router off, Claude Code
-still rejects the provider ids (`glm-5.3[1m]`, `deepseek-flash[1m]`) as unknown session models; a direct
-HTTP probe adapter is the next step. Provider cells come from the Artificial Analysis overlay meanwhile.
+**Limitation:** a provider ID needs a gateway and CLI configuration that accept it with the router off. Some
+provider IDs are rejected by Claude Code. A Codex-backed gateway wrapper can pass supported IDs through; a
+two-case `gpt-6-luna@high` smoke test passed, but is not a capability benchmark. The runner has no direct HTTP
+probe adapter.
 
 ### How results become capability
 
