@@ -325,7 +325,23 @@ Claude Code 2.1.312 supplied zero when the z.ai-style response omitted cache-cre
 
 `npm run test:providers` checks the production Mod against a loopback API with synthetic credentials.
 It covers provider selection through a `--settings` environment layer, model/effort switches, tool continuations, and missing/invalid profiles.
-It also covers omitted cache-creation counters. The command makes no paid provider calls.
+It also covers omitted cache-creation counters. The command makes no paid provider calls. For an isolated run
+on a managed machine, use a test environment without access to the host's managed settings or real profile;
+a temporary `HOME` alone does not exclude machine policy. `CLAUDE_NATIVE_BIN` can point to an isolated launcher.
+
+**Native fallback into a spend cap.** The real-engine case checks that a synthetic Sol request refused with
+HTTP 404 reaches Sonnet via `--fallback-model`, and Sonnet's HTTP 429 spend-limit error ends the turn. In a
+separate Claude Code 2.1.332 probe using HTTP 529 for Sol, both print and terminal modes exposed the Sonnet
+`turn.step` at index 1;
+it returned no usage and a null `stopReason`, followed by `turn.complete` with `reason: "error"`. Both modes
+logged that `cc-plugin-sec-default` bypassed Router's user-tier `classic.StopFailure` hook. The loopback 429
+showed no native spend menu in the terminal. Router recorded no hold, and a new prompt hit Sol and Sonnet again.
+
+The engine-hosted `test/failover-native.test.ts` supplies `classic.StopFailure` explicitly. It verifies that
+Router attributes the spend cap to Sonnet, holds the account, and routes the next turn to the allowed,
+independent GLM model. The fixture puts the primary and Sonnet on the same synthetic account so that this hold
+excludes both. It does not establish that the native fallback also reports a failure for the primary model
+on a separate account, or that the CLI delivers either event in a live provider cascade.
 
 OpenRouter, Ollama and other [custom profiles](providers.md#add-another-provider) have no provider-specific acceptance result here.
 A valid configuration does not establish backend compatibility or model quality.

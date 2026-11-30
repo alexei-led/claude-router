@@ -36,6 +36,13 @@ const server = createServer(async (req, res) => {
     thinking: body.thinking?.type ?? null,
     afterTool,
   });
+  const failure = active.failures?.get(body.model);
+  if (failure) {
+    const { status, type, message } = failure;
+    res.writeHead(status, { 'content-type': 'application/json', 'x-should-retry': 'false' });
+    res.end(JSON.stringify({ type: 'error', error: { type, message } }));
+    return;
+  }
   const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   send('message_start', {
@@ -70,35 +77,17 @@ const server = createServer(async (req, res) => {
   }
   send('content_block_stop', { index: 0 });
   send('message_delta', {
-    delta: { stop_reason: afterTool ? 'end_turn' : 'tool_use', stop_sequence: null },
+    delta: { stop_reason: active.pending ? 'tool_use' : 'end_turn', stop_sequence: null },
     usage: { output_tokens: 8 },
   });
   send('message_stop', {});
   res.end();
 });
 
-async function runCase(root, url, { provider, profile, expectedHigh }) {
-  const preset = loadConfig({ provider });
-  // With no routed effort the engine may retain the CLI's low; the router does not claim to control it.
-  const highEffort = preset.routes.high.effort ?? 'low';
-  const microEffort = preset.routes.micro.effort ?? 'low';
-  const dir = join(root, provider + (profile ? '-configured' : '-missing'));
+async function runSession(dir, url, { model, prompts, settings, nativeFallback, expectedExitCode = 0 }) {
   const home = join(dir, 'home');
   const config = join(home, '.claude');
-  await mkdir(config, { recursive: true });
-  const file = join(dir, 'probe.txt');
-  await writeFile(file, 'Synthetic provider acceptance fixture.\n');
-  const profilePath = join(config, `${provider}-router.json`);
-  if (profile) await writeFile(profilePath, profile);
-  const local = '{ "mode": "cost" }\n';
-  const localPath = join(dir, '.claude', `${provider}-router.local.json`);
-  if (expectedHigh) {
-    await mkdir(join(dir, '.claude'));
-    await writeFile(localPath, local);
-  }
-  // A valid default file must never be used for a missing provider file.
-  await writeFile(join(config, 'router.json'), '{}');
-  const model = preset.models[preset.routes.micro.model].id;
+  const tools = nativeFallback ? '' : 'Read';
   const env = {
     PATH: process.env.PATH,
     HOME: home,
@@ -110,8 +99,7 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
     ANTHROPIC_AUTH_TOKEN: 'synthetic-loopback-only',
     ANTHROPIC_API_KEY: 'synthetic-loopback-only',
     ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+    ...(nativeFallback ? {} : { ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_HAIKU_MODEL: model }),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
     DISABLE_TELEMETRY: '1',
@@ -121,31 +109,18 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
     ALL_PROXY: url,
     NO_PROXY: '127.0.0.1,localhost',
   };
-  active = { provider, configured: Boolean(profile), requests: [], file };
-  const prompts = expectedHigh
-    ? [
-        '/router',
-        '/router activities off',
-        '/router pin high',
-        'Read the fixture, then reply OK.',
-        '/router pin micro',
-        'Read the fixture, then reply OK.',
-        '/router',
-      ]
-    : ['/router', 'Read the fixture, then reply OK.'];
   const child = spawn(
     process.env.CLAUDE_NATIVE_BIN ?? 'claude',
     [
       '--setting-sources',
       'user',
       '--settings',
-      JSON.stringify({ env: { CLAUDE_ROUTER_PROVIDER: provider } }),
+      JSON.stringify(settings),
       '--plugin-dir',
       plugin,
       '--tools',
-      'Read',
-      '--allowedTools',
-      'Read',
+      tools,
+      ...(tools ? ['--allowedTools', tools] : []),
       '--strict-mcp-config',
       '--mcp-config',
       '{"mcpServers":{}}',
@@ -157,6 +132,7 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
       '--verbose',
       '--model',
       model,
+      ...(nativeFallback ? ['--fallback-model', nativeFallback] : []),
       '--effort',
       'low',
       '-p',
@@ -192,7 +168,48 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
     child.once('close', resolve);
   });
   clearTimeout(deadline);
-  assert.equal(code, 0, stderr);
+  assert.equal(code, expectedExitCode, stderr);
+  return results;
+}
+
+async function runCase(root, url, { provider, profile, expectedHigh }) {
+  const preset = loadConfig({ provider });
+  // With no routed effort the engine may retain the CLI's low; the router does not claim to control it.
+  const highEffort = preset.routes.high.effort ?? 'low';
+  const microEffort = preset.routes.micro.effort ?? 'low';
+  const dir = join(root, provider + (profile ? '-configured' : '-missing'));
+  const config = join(dir, 'home', '.claude');
+  await mkdir(config, { recursive: true });
+  const file = join(dir, 'probe.txt');
+  await writeFile(file, 'Synthetic provider acceptance fixture.\n');
+  const profilePath = join(config, `${provider}-router.json`);
+  if (profile) await writeFile(profilePath, profile);
+  const local = '{ "mode": "cost" }\n';
+  const localPath = join(dir, '.claude', `${provider}-router.local.json`);
+  if (expectedHigh) {
+    await mkdir(join(dir, '.claude'));
+    await writeFile(localPath, local);
+  }
+  // A valid default file must never be used for a missing provider file.
+  await writeFile(join(config, 'router.json'), '{}');
+  const model = preset.models[preset.routes.micro.model].id;
+  active = { provider, requests: [], file };
+  const prompts = expectedHigh
+    ? [
+        '/router',
+        '/router activities off',
+        '/router pin high',
+        'Read the fixture, then reply OK.',
+        '/router pin micro',
+        'Read the fixture, then reply OK.',
+        '/router',
+      ]
+    : ['/router', 'Read the fixture, then reply OK.'];
+  const results = await runSession(dir, url, {
+    model,
+    prompts,
+    settings: { env: { CLAUDE_ROUTER_PROVIDER: provider } },
+  });
   assert.ok(results.length > 0 && results.every((r) => !r.is_error), 'native session failed');
   if (expectedHigh) {
     assert.match(results[0].result, new RegExp(`${provider}-router.json`));
@@ -223,6 +240,39 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
   return { provider, configured: Boolean(profile), requests: active.requests, passed: true };
 }
 
+// This checks the real native handoff only. The Router's hold and next route require StopFailure delivery, which
+// the isolated CLI did not provide (docs/evaluation.md); test/failover-native.test.ts supplies that event explicitly.
+async function runNativeFallback(root, url) {
+  const dir = join(root, 'native-fallback');
+  const config = join(dir, 'home', '.claude');
+  await mkdir(config, { recursive: true });
+  const model = 'claude-sol-fixture';
+  const nativeFallback = 'claude-sonnet-5-5';
+  await writeFile(join(config, 'router.json'), JSON.stringify({ models: { opus: { id: model } } }));
+  const spendCap = "You've hit your individual spend limit";
+  active = {
+    requests: [],
+    failures: new Map([
+      [model, { status: 404, type: 'not_found_error', message: 'Model is unavailable' }],
+      [nativeFallback, { status: 429, type: 'rate_limit_error', message: spendCap }],
+    ]),
+  };
+  const [status, turn] = await runSession(dir, url, {
+    model,
+    nativeFallback,
+    prompts: ['/router', 'Try the synthetic task.'],
+    settings: { availableModels: [model, nativeFallback] },
+    expectedExitCode: 1,
+  });
+  assert.match(status?.result ?? '', /Router — routing on/);
+  assert.equal(turn?.is_error, true);
+  assert.ok(turn.result?.includes(spendCap), 'the terminal error must come from Sonnet');
+  const requestModels = active.requests.map((request) => request.model);
+  assert.equal(requestModels.at(-1), nativeFallback);
+  assert.ok(requestModels.length >= 2 && requestModels.slice(0, -1).every((id) => id === model));
+  return { scenario: 'native fallback to a spend-capped model', requestModels, passed: true };
+}
+
 const root = await mkdtemp(join(tmpdir(), 'router-provider-acceptance-'));
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 try {
@@ -239,6 +289,7 @@ try {
     { provider: 'zai', profile: '{"routes":{"high":{"model":"opus"}}}' },
   ])
     reports.push(await runCase(root, url, scenario));
+  reports.push(await runNativeFallback(root, url));
   console.log(
     JSON.stringify(
       {
