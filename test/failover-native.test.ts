@@ -19,7 +19,11 @@ function session(
   on: Engine[1],
   rateLimits: object[] = [],
   file?: object,
-  failing: ReadonlySet<string> = new Set(),
+  {
+    failing = new Set<string>(),
+    model = 'claude-opus-5-5',
+    availableModels,
+  }: { failing?: ReadonlySet<string>; model?: string; availableModels?: string[] } = {},
 ) {
   const store = new Map<string, unknown>();
   on('store.get', (_$, e) => ({ value: store.get(e.key) }));
@@ -46,14 +50,14 @@ function session(
   on('fs.read', () => ({ value: JSON.stringify(file) }));
   on('command.register', () => ({ value: { command: 'router' } }));
   on('session.id', () => ({ value: 'native-failover' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: model }));
   on('session.cwd', () => ({ value: '/fixture/project' }));
   on('session.version', () => ({ value: { version: MIN_CLAUDE_CODE } }));
   on('session.messages', () => ({ value: [user('Synthetic task.')] }));
   on('session.usage', () => ({
     value: { context: { tokens: 8000, breakdown: { totalTokens: 8000 } }, rateLimits },
   }));
-  on('settings.read', () => ({ value: {} }));
+  on('settings.read', () => ({ value: { availableModels } }));
   on('ui.log', () => ({ value: undefined }));
   const toasts: string[] = [];
   on('ui.toast', (_$, e) => {
@@ -101,11 +105,15 @@ function session(
     await submission.answer();
     return { text: e.text, origin: e.origin };
   });
-  const run = async (turnId: string) => {
+  const run = async (turnId: string, nativeFallback?: string) => {
+    const step = async (requestModel: string, index: number) => {
+      const stream = $.turn.step({ turnId, index, model: requestModel, effort: 'medium', messageCount: 1 });
+      let result = await stream.next();
+      while (!result.done) result = await stream.next();
+    };
     await $.turn.start({ turnId, text: 'Synthetic task.' });
-    const stream = $.turn.step({ turnId, index: 0, model: 'claude-opus-5-5', effort: 'medium', messageCount: 1 });
-    let result = await stream.next();
-    while (!result.done) result = await stream.next();
+    await step(model, 0);
+    if (nativeFallback) await step(nativeFallback, 1);
   };
   const request = async (turnId: string) => {
     await run(turnId);
@@ -201,7 +209,7 @@ test('a due probe that gets no reply is answered by another model in the same st
     efforts: ['high', 'max'],
   };
   const file = { models: { glm }, fallbacks: { opus: ['glm@max'] } };
-  const { sent, toasts, request, store } = session($, on, [], file, new Set(['claude-opus-5-5']));
+  const { sent, toasts, request, store } = session($, on, [], file, { failing: new Set(['claude-opus-5-5']) });
   const now = Date.now();
   store.set('holds/plan', {
     kind: 'calendar',
@@ -222,6 +230,43 @@ const SPEND_TEXT = "You've hit your individual spend limit · run /usage-credits
 const rerunText = (model: string, cause: string) =>
   `The last request failed on ${model} (${cause}), so the router held it out of routing. Continue the task from where it stopped.`;
 const START = { cwd: '/fixture/project', surface: null, isInteractive: false };
+
+// The native CLI exposes the fallback step but did not deliver StopFailure to the Mod in the loopback probe.
+// Supply that boundary event here to check the Router's behavior, not the CLI's event delivery or menu.
+test('a native Sonnet fallback that reports a spend cap leads to an approved independent model on the next turn', async ($, on) => {
+  const sol = 'claude-sol-fixture';
+  const sonnet = 'claude-sonnet-5-5';
+  const account = 'synthetic-claude';
+  const glm = {
+    id: 'glm-5.3',
+    input: 1,
+    output: 2,
+    cacheRead: 0.1,
+    contextWindow: 1_000_000,
+    billing: 'credits',
+    efforts: ['max'],
+  };
+  const file = {
+    models: { opus: { id: sol, account }, sonnet: { account }, glm },
+    fallbacks: { opus: ['sonnet', 'glm@max'] },
+    accounts: { [account]: { reset: { monthly: 1, tz: 'UTC' } } },
+  };
+  const { sent, held, prompts, run, request, store } = session($, on, [], file, {
+    model: sol,
+    failing: new Set([sol, sonnet]),
+    availableModels: [sol, sonnet, glm.id],
+  });
+  await $.session.start(START);
+  await run('t1', sonnet);
+  expect(sent).toEqual([sol, sonnet]);
+  await $.classic.StopFailure({ error: 'rate_limit', last_assistant_message: SPEND_TEXT });
+  await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'error' });
+  expectHeldUntilReset(store.get(`holds/${account}`));
+  expect(held()).toBeUndefined();
+  expect(prompts).toEqual([rerunText('Sonnet 5.5', 'spend limit')]);
+  await request('t2');
+  expect(sent).toEqual([sol, sonnet, glm.id]);
+});
 
 test('a turn that a spend cap ends is run again, once, on another model', async ($, on) => {
   const { sent, toasts, prompts, request, fail, store } = session($, on, [], WORK_OPUS);
