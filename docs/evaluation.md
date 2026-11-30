@@ -338,8 +338,10 @@ logged that `cc-plugin-sec-default` bypassed Router's user-tier `classic.StopFai
 showed no native spend menu in the terminal. Router recorded no hold, and a new prompt hit Sol and Sonnet again.
 
 The engine-hosted `test/failover-native.test.ts` supplies `classic.StopFailure` explicitly. It verifies that
-Router attributes the spend cap to Sonnet, holds the shared account, and routes the next turn to the allowed,
-independent GLM model. That test does not establish event delivery, menu behavior, or a live provider cascade.
+Router attributes the spend cap to Sonnet, holds the account, and routes the next turn to the allowed,
+independent GLM model. The fixture puts the primary and Sonnet on the same synthetic account so that this hold
+excludes both. It does not establish that the native fallback also reports a failure for the primary model
+on a separate account, or that the CLI delivers either event in a live provider cascade.
 
 OpenRouter, Ollama and other [custom profiles](providers.md#add-another-provider) have no provider-specific acceptance result here.
 A valid configuration does not establish backend compatibility or model quality.
