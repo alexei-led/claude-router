@@ -123,6 +123,11 @@ for (const [option, prompt] of [
   });
 }
 
+test('key help hides an account ID when the classifier uses it as a bearer', () => {
+  const config = loadConfig({ userFile: { classifiers: { jev: { keyOption: 'cloudflare_account_id' } } } });
+  assert.ok(keyHelpOf(config, 'jev', ID).command.startsWith('read -rs "K?Cloudflare account ID: "'));
+});
+
 const pane = (h, surface) => h.render(undefined, surface);
 const keyed = (tree, key) => find(tree, (node) => node.props.key === key);
 

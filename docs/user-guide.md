@@ -26,7 +26,7 @@ In Claude Code:
    - **Clef**, **Clef Flash** or **Clef Omni** on Cloudflare Workers AI: the Cloudflare API token and the Cloudflare account ID. One token covers all three models.
    - **OpenAI**: an OpenAI API key. The prompt text goes to OpenAI.
    - **Valar Joey** or **Valar Elephant**: one Valar API key with Decisions access for both. The prompt text goes to Valar.
-   - **Ollama**: no credential. Run `ollama serve` and pull the model; the prompt text stays on this machine.
+   - **Ollama**: no credential by default. Run `ollama serve` and pull the model; the default endpoint keeps prompt text on this machine.
 3. To use another classifier, open the pane's **Classifier** tab and select its row. See [Choose the classifier](#choose-the-classifier).
 4. Check the band above the prompt. Before the first turn with routing on, it shows a dim tier meter, the model, `ready` and the routing mode, such as `balanced`; the effort follows the model once the router has read it, as after `/clear`, and an engine other than `table` adds its name before the mode. With `table` or `shadow`, a model not used by any tier or enabled activity override starts with routing off; the band says why. With `auto`, any model in the selected profile's catalog can start with routing on. `/router on` turns routing on for the current engine if it is off. In `table`, classifier votes and cache economics gate tier changes; in `auto`, the capability target, routed demand and move gates govern changes. See [routing engine settings](configuration.md#routing-engine).
 
@@ -362,7 +362,7 @@ The mode decides what happens with the label:
 | Mode  | What the router does                                                                       |
 | ----- | ------------------------------------------------------------------------------------------ |
 | `on`  | The default. Applies the activity overrides.                                               |
-| `off` | Does not ask the activity: the classifier is asked for the tier only. The base routes run. |
+| `off` | Skips the activity and phase questions. The base routes run. |
 
 To turn activity routing off, run `/router activities off`, or set **Activity routing** at the top of the Routes tab and press **Save**. Routing itself stays on: only the activity overrides stop. Upgrading from 1.6, which asked the activity but ran the base routes, run `/router activities off` to keep 1.6's routes. A `router.json` that still sets `"shadow"`, for activity or subagent routing, is read as not setting it, so the default, `on`, runs.
 
@@ -632,7 +632,7 @@ Under the rows, a block for the active classifier:
 - **Sends** names the service that receives prompt text. **Health** shows a pause, recent failures, and the last wait.
 - **Credentials**: **Edit** opens Claude Code's secure plugin configuration, where you enter them. On the desktop app, VS Code and mobile it shows the card with the command to run in a terminal instead.
 
-With activity routing `on`, the activity question goes in the same request as the tier question (Ollama makes a second call). When available, the request also includes bounded active-goal and current-step text. A retained goal can be older than the recent dialogue. **Sends** names the service that receives this text; the [architecture guide](architecture.md#request-flow) describes the configurable limits. With Clef, Clef Flash or Clef Omni that is Cloudflare, not typesafe.ai; with OpenAI it is OpenAI; with either Valar model it is `api.valarhq.ai`; with Ollama it stays on this machine. Give the Cloudflare token Workers AI permissions only. You can explicitly reuse a Valar generation key if it has Decisions access; see [Valar configuration](configuration.md#valar).
+With activity routing `on`, the activity question goes in the same request as the tier question (Ollama makes a second call). See [Request flow](architecture.md#request-flow) for the text Router sends, including retained goals on task notifications. **Sends** names the configured destination. Give the Cloudflare token Workers AI permissions only. You can explicitly reuse a Valar generation key if it has Decisions access; see [Valar configuration](configuration.md#valar).
 
 The routing policy thresholds were tuned against Jev's probabilities. Other classifiers can place the same prompt differently, so the same prompt can switch tiers at a different point. Watch **Classifier support** for a few sessions before you rely on a new classifier.
 
