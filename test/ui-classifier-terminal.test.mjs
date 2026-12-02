@@ -13,8 +13,14 @@ const { ELEMENTS, find, hangs, kids, parentOf, recorder, screen, textOf, texts }
 const { NOW } = await import('./usage-fixtures.mjs');
 
 const CLASSIFIER_IDS = Object.keys(DEFAULTS.classifiers);
-const KEYS_SET = { jev: null, clef: null, 'clef-flash': null, 'clef-omni': null };
-const MISSING = { ...KEYS_SET, 'clef-flash': 'missing-key' };
+const ALL_READY = Object.fromEntries(CLASSIFIER_IDS.map((id) => [id, null]));
+const MISSING_KEYS = {
+  ...ALL_READY,
+  openai: 'missing-key',
+  'valar-joey': 'missing-key',
+  'valar-elephant': 'missing-key',
+};
+const MISSING = { ...MISSING_KEYS, 'clef-flash': 'missing-key' };
 
 const classifier = (columns, credentials = MISSING, actions = recorder().actions) =>
   renderPanel(ELEMENTS, DEFAULTS, { mode: 'auto', phase: 'routed', tab: 'classifier', credentials }, CLAUDE, actions, {
@@ -62,18 +68,16 @@ for (const columns of [60, null])
     assert.deepEqual(classifierPresses(columns), classifierPresses(100));
   });
 
-// With a missing token the widest row takes 86 cells; with only missing API keys it takes 84 cells.
-for (const [columns, credentials, twoLine] of [
-  [84, MISSING, true],
-  [85, MISSING, true],
-  [86, MISSING, false],
-  [88, MISSING, false],
-  [83, KEYS_SET, true],
-  [84, KEYS_SET, false],
-])
-  test(`at ${columns} columns with ${credentials === MISSING ? 'a missing token' : 'every key set'} the rows are ${twoLine ? 'two-line' : 'wide'}`, () => {
-    assert.equal(isTwoLine(classifier(columns, credentials)), twoLine);
+for (const [status, credentials, minimum] of [
+  ['a missing token', MISSING, 86],
+  ['only missing API keys', MISSING_KEYS, 84],
+  ['all classifiers ready', ALL_READY, 67],
+]) {
+  test(`with ${status} the Classifier tab needs ${minimum} columns for single-line rows`, () => {
+    assert.ok(isTwoLine(classifier(minimum - 1, credentials)));
+    assert.ok(!isTwoLine(classifier(minimum, credentials)));
   });
+}
 
 for (const columns of [86, 88])
   test(`every wide row fits a ${columns}-column pane`, () => {

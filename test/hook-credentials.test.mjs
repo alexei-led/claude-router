@@ -151,6 +151,13 @@ for (const [id, model, option, env, key] of [
     { CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: '  valar-exported  ' },
     'valar-exported',
   ],
+  [
+    'valar-elephant',
+    'elephant-1',
+    undefined,
+    { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
+    'valar-exported-after-blank',
+  ],
   ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],
 ]) {
   test(`${id} sends only its own credential (${key}) to its built-in endpoint`, async () => {

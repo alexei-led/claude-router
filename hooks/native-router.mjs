@@ -1666,7 +1666,7 @@ async function envSettingOf($, name) {
     case 'openai_api_key':
       return (await $.env.get('OPENAI_API_KEY')) || (await $.env.get('CLAUDE_PLUGIN_OPTION_OPENAI_API_KEY'));
     case 'valar_api_key':
-      return (await $.env.get('VALAR_API_KEY')) || (await $.env.get('CLAUDE_PLUGIN_OPTION_VALAR_API_KEY'));
+      return (await $.env.get('VALAR_API_KEY'))?.trim() || (await $.env.get('CLAUDE_PLUGIN_OPTION_VALAR_API_KEY'));
     default:
       return null;
   }

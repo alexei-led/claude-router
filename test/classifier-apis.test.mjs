@@ -31,14 +31,16 @@ test('every declared API has an adapter that builds a request for its entry', ()
 test('Valar uses named Decisions questions and reads independent probability answers', () => {
   const config = loadConfig({ userFile: { classifier: 'valar-joey', activityRouting: 'on' } });
   const body = buildRequest(config, 'Continue the fix.', [{ role: 'user', text: 'Fix the tests.' }]);
-  assert.deepEqual(Object.keys(body), ['model', 'state', 'questions']);
+  assert.deepEqual(Object.keys(body).sort(), ['model', 'questions', 'state']);
   assert.equal(body.model, 'joey-1');
   assert.equal(body.state.currentRequest.text, 'Continue the fix.');
   assert.equal(typeof body.questions.route.criteria.low.covers, 'string');
-  assert.deepEqual(
-    Object.values(body.questions).map(({ type }) => type),
-    ['choice', 'noul', 'choice', 'choice'],
-  );
+  assert.deepEqual(Object.fromEntries(Object.entries(body.questions).map(([name, { type }]) => [name, type])), {
+    route: 'choice',
+    continuation: 'noul',
+    activity: 'choice',
+    phase: 'choice',
+  });
   const choice = (label) => ({ type: 'choice', choice: label, confidence: 1, probabilities: { [label]: 1 } });
   const phase = Object.fromEntries(
     Object.keys(body.questions.phase.criteria).map((label) => [label, Number(label === 'verify')]),

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Select Valar Joey (`joey-1`) or Valar Elephant (`elephant-1`) on the Classifier tab. Both use the Valar Decisions API and share one Valar API key. The tab shows the active classifier's exact model ID. Jev remains the default, and switching classifiers does not change your execution provider.
+- The graphical credential setup command hides keys entered for custom classifier endpoints, not just bearer keys.
 
 ## 1.35.0 (2026-11-29)
 

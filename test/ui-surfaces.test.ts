@@ -107,7 +107,7 @@ for (const surface of SURFACES) {
         else if (!(await pane.find({ key: `tab-${tab}` }))) refused.push(`${surface} ${tab}: no tab row`);
         else if (tab === 'classifier') {
           for (const id of ['valar-joey', 'valar-elephant']) {
-            if (!(await pane.find({ key: `classifier-${id}` }))) refused.push(`${surface}: no ${id} classifier`);
+            if (!(await pane.find({ key: `row-classifier-${id}` }))) refused.push(`${surface}: no graphical ${id} row`);
           }
         }
         await pane.unmount();

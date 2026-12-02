@@ -292,6 +292,7 @@ test('a classifier can be selected, partly overridden or added', () => {
 test('classifiers read exactly the options plugin.json declares', () => {
   const manifest = JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(manifest.userConfig).sort(), Object.keys(CLASSIFIER_OPTIONS).sort());
+  assert.equal(manifest.userConfig.valar_api_key.sensitive, true);
 });
 
 test('a keyless classifier needs no key option; a user entry speaks System One unless it names an API', () => {

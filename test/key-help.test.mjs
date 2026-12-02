@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { DEFAULTS } from '../lib/config.mjs';
+import { DEFAULTS, loadConfig } from '../lib/config.mjs';
 import { pluginIdOf } from '../lib/display.mjs';
 import { keyHelpOf } from '../lib/ui/model/frame.mjs';
 import { controls, drain, duplicates, find, harness, start, step, texts } from './harness.mjs';
@@ -98,6 +98,30 @@ test('the key help names each option the classifier reads, hides the secret and 
   assert.equal(keyHelpOf(DEFAULTS, 'ollama', ID), null);
   assert.equal(keyHelpOf(DEFAULTS, 'nope', ID), null);
 });
+
+for (const [option, prompt] of [
+  ['typesafe_api_key', 'Jev key'],
+  ['cloudflare_api_token', 'Cloudflare token'],
+  ['openai_api_key', 'OpenAI key'],
+  ['valar_api_key', 'Valar API key'],
+]) {
+  test(`key help hides input for a ${option} endpoint placeholder without a bearer key`, () => {
+    const config = loadConfig({
+      userFile: {
+        classifiers: {
+          custom: {
+            label: 'Custom',
+            model: 'decision',
+            timeoutMs: 3000,
+            endpoint: `https://example.test/{${option}}`,
+            keyOption: null,
+          },
+        },
+      },
+    });
+    assert.ok(keyHelpOf(config, 'custom', ID).command.startsWith(`read -rs "K?${prompt}: "`));
+  });
+}
 
 const pane = (h, surface) => h.render(undefined, surface);
 const keyed = (tree, key) => find(tree, (node) => node.props.key === key);
