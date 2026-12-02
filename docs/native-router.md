@@ -8,7 +8,7 @@ At the first main step of a logical turn, the Mod reads recent message text and 
 
 Claude Code sends a model change on every step, but an effort change on a tool-result step only when `CLAUDE_CODE_MODEL_CAPABILITIES=per_turn_effort` is set in its environment (the router does not set it). Without it a turn keeps the effort of its first request, so the band and the decision record can name an effort that did not run; see [what we do not know yet](activity-routing.md#what-we-do-not-know-yet).
 
-Router sends bounded prompt text and recent dialogue to the active classifier. A task notification can send an older goal in place of the prompt, even with activity routing off. See [Request flow](architecture.md#request-flow) for the full list of fields and limits. [Configuration](configuration.md#classifiers) lists the default hosts; the pane shows the configured destination.
+Router sends bounded prompt text and recent dialogue to the active classifier. Progress turns can send an older goal in place of the prompt, even with activity routing off. See [Request flow](architecture.md#request-flow) for the fields and limits, including background reviews and how the pane redacts host placeholders. [Configuration](configuration.md#classifiers) lists the default hosts.
 
 The default tiers are defined in [Configuration](configuration.md#built-in-defaults). Policy uses vote hysteresis, repeated tool errors, context fit, model availability, and switching-cost estimates. The [architecture](architecture.md#request-flow) explains the event boundary and failure handling.
 

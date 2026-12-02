@@ -168,7 +168,7 @@ classifier's confidence: a costly write needs a more confident answer, but a con
 | Mode  | What the router does                                                                       |
 | ----- | ------------------------------------------------------------------------------------------ |
 | `on`  | The default. Asks the activity and runs the override when the cell has one.                |
-| `off` | Does not ask the activity: the classifier is asked for the tier only. The base routes run. |
+| `off` | Skips the activity and phase questions. The base routes run.                               |
 
 A `router.json` that still sets `"shadow"`, a mode removed in 1.10.1, is read as not setting it: the default, `on`, runs, and the next save from the pane drops the value.
 

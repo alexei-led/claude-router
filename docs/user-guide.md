@@ -632,7 +632,7 @@ Under the rows, a block for the active classifier:
 - **Sends** names the service that receives prompt text. **Health** shows a pause, recent failures, and the last wait.
 - **Credentials**: **Edit** opens Claude Code's secure plugin configuration, where you enter them. On the desktop app, VS Code and mobile it shows the card with the command to run in a terminal instead.
 
-With activity routing `on`, the activity question goes in the same request as the tier question (Ollama makes a second call). See [Request flow](architecture.md#request-flow) for the text Router sends, including retained goals on task notifications. **Sends** names the configured destination. Give the Cloudflare token Workers AI permissions only. You can explicitly reuse a Valar generation key if it has Decisions access; see [Valar configuration](configuration.md#valar).
+With activity routing `on`, the activity question goes in the same request as the tier question. Ollama can ask it in a separate call if there is time left. See [Request flow](architecture.md#request-flow) for the text Router sends. **Sends** shows the configured host with any hostname placeholders redacted. Give the Cloudflare token Workers AI permissions only. You can explicitly reuse a Valar generation key if it has Decisions access; see [Valar configuration](configuration.md#valar).
 
 The routing policy thresholds were tuned against Jev's probabilities. Other classifiers can place the same prompt differently, so the same prompt can switch tiers at a different point. Watch **Classifier support** for a few sessions before you rely on a new classifier.
 
@@ -650,7 +650,7 @@ A turn gets no advice when the classifier times out, cannot be reached, rejects 
 
 This section configures Ollama as the **classifier**, not the model that answers your prompts. To route coding models on Ollama, use a [custom execution-provider profile](providers.md#add-another-provider).
 
-Ollama runs the classifier on this machine, so classification text stays local. It needs no key.
+Ollama's default loopback endpoint keeps classification text on this machine and needs no key. A remote endpoint override sends it to that host.
 
 1. Install Ollama and pull a model: `ollama pull qwen3.5:9b`.
 2. Start the server: `ollama serve`. The router calls `http://127.0.0.1:11434`.
