@@ -13,8 +13,14 @@ const { ELEMENTS, find, hangs, kids, parentOf, recorder, screen, textOf, texts }
 const { NOW } = await import('./usage-fixtures.mjs');
 
 const CLASSIFIER_IDS = Object.keys(DEFAULTS.classifiers);
-const KEYS_SET = { jev: null, clef: null, 'clef-flash': null, 'clef-omni': null };
-const MISSING = { ...KEYS_SET, 'clef-flash': 'missing-key' };
+const ALL_READY = Object.fromEntries(CLASSIFIER_IDS.map((id) => [id, null]));
+const MISSING_KEYS = {
+  ...ALL_READY,
+  openai: 'missing-key',
+  'valar-joey': 'missing-key',
+  'valar-elephant': 'missing-key',
+};
+const MISSING = { ...MISSING_KEYS, 'clef-flash': 'missing-key' };
 
 const classifier = (columns, credentials = MISSING, actions = recorder().actions) =>
   renderPanel(ELEMENTS, DEFAULTS, { mode: 'auto', phase: 'routed', tab: 'classifier', credentials }, CLAUDE, actions, {
@@ -62,29 +68,49 @@ for (const columns of [60, null])
     assert.deepEqual(classifierPresses(columns), classifierPresses(100));
   });
 
-// The widest wide row: `[ ○ Clef Flash ]`, host, probe, p95, `○ no API token  ` and `[ Set up ]`, 82 cells. With every
-// key set (OpenAI still lacks one) it is `○ no API key  [ Set up ]`, 80 cells.
-for (const [columns, credentials, twoLine] of [
-  [80, MISSING, true],
-  [81, MISSING, true],
-  [82, MISSING, false],
-  [84, MISSING, false],
-  [79, KEYS_SET, true],
-  [80, KEYS_SET, false],
-])
-  test(`at ${columns} columns with ${credentials === MISSING ? 'a missing token' : 'every key set'} the rows are ${twoLine ? 'two-line' : 'wide'}`, () => {
-    assert.equal(isTwoLine(classifier(columns, credentials)), twoLine);
+for (const [status, credentials, minimum] of [
+  ['a missing token', MISSING, 86],
+  ['only missing API keys', MISSING_KEYS, 84],
+  ['all classifiers ready', ALL_READY, 67],
+]) {
+  test(`with ${status} the Classifier tab needs ${minimum} columns for single-line rows`, () => {
+    assert.ok(isTwoLine(classifier(minimum - 1, credentials)));
+    assert.ok(!isTwoLine(classifier(minimum, credentials)));
   });
+}
 
-for (const columns of [82, 84])
+for (const columns of [86, 88])
   test(`every wide row fits a ${columns}-column pane`, () => {
-    const rows = screen(classifier(columns)).filter((line) => /^\[ [◉○] /.test(line));
+    const tree = classifier(columns);
+    assert.ok(!isTwoLine(tree));
+    const rows = screen(tree).filter((line) => /^\[ [◉○] /.test(line));
     assert.ok(rows.length > 0);
     assert.deepEqual(
       rows.filter((line) => [...line].length > columns),
       [],
     );
   });
+
+test('the narrow terminal identifies both Valar models and their destination', () => {
+  const config = loadConfig({ userFile: { classifier: 'valar-elephant' } });
+  const tree = renderPanel(
+    ELEMENTS,
+    config,
+    { mode: 'auto', phase: 'routed', tab: 'classifier', credentials: MISSING },
+    CLAUDE,
+    recorder().actions,
+    { columns: 60, now: NOW },
+  );
+  for (const [id, label] of [
+    ['valar-joey', '○ Valar Joey'],
+    ['valar-elephant', '◉ Valar Elephant'],
+  ]) {
+    const [button] = find(tree, (node) => node.props.key === `classifier-${id}`);
+    assert.equal(button.props.label.trimEnd(), label);
+  }
+  assert.equal(texts(tree).filter((line) => line === '    api.valarhq.ai').length, 2);
+  assert.ok(texts(tree).includes('elephant-1'));
+});
 
 // The active classifier's help lines hang under its settings, as Policy's do.
 for (const words of [
@@ -140,5 +166,5 @@ test('a classifier label wider than its name cell is cut with an ellipsis, not w
     { columns: 120, now: NOW },
   );
   const [name] = find(tree, (node) => node.type === 'Button' && node.props.key === 'classifier-jev');
-  assert.equal(name.props.label, '◉ A classif…');
+  assert.equal(name.props.label, '◉ A classifier …');
 });

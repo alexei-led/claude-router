@@ -373,8 +373,18 @@ test('a classifier row switches at once, Undo from any tab returns to the previo
   assert.deepEqual(projectPatch(h), { classifier: 'clef-flash' });
   assert.deepEqual(h.view().health, { failures: 0, pausedUntil: 0, classifier: 'clef-flash' });
   let pane = await h.render();
-  assert.equal(controls(pane).find((node) => node.key === 'classifier-clef-flash').label, '◉ Clef Flash');
-  assert.equal(controls(pane).find((node) => node.key === 'classifier-jev').label, '○ Jev       ');
+  assert.equal(
+    controls(pane)
+      .find((node) => node.key === 'classifier-clef-flash')
+      .label.trimEnd(),
+    '◉ Clef Flash',
+  );
+  assert.equal(
+    controls(pane)
+      .find((node) => node.key === 'classifier-jev')
+      .label.trimEnd(),
+    '○ Jev',
+  );
   assert.equal(controls(pane).find((node) => node.key === 'timeoutMs').value, '3000');
   assert.ok(
     texts(pane).some((line) =>
@@ -407,6 +417,24 @@ test('a classifier row switches at once, Undo from any tab returns to the previo
   assert.match(calls[0], /clef-flash$/);
   await press(h, 'tab-now');
   assert.equal(h.view().lastWrite.label, 'classifier Jev → Clef Flash');
+});
+
+test('both Valar rows select their model and undo returns to the prior classifier', async () => {
+  const h = harness({ valar_api_key: 'valar-option', typesafe_api_key: 'jev-option' });
+  await start(h);
+  await press(h, 'tab-classifier');
+  for (const [id, model] of [
+    ['valar-joey', 'joey-1'],
+    ['valar-elephant', 'elephant-1'],
+  ]) {
+    await press(h, `classifier-${id}`);
+    assert.equal(projectPatch(h).classifier, id);
+    assert.ok(texts(await h.render()).includes(model));
+    assert.equal(h.view().health.classifier, id);
+    await press(h, 'undo');
+    assert.equal(h.view().health.classifier, 'jev');
+    assert.equal(h.view().adviceMs, null);
+  }
 });
 
 test('the deadline saves at once for the active classifier and its built-in value is an explicit override', async () => {
@@ -528,7 +556,12 @@ test('a classifier switch that cannot write leaves the classifier and router.jso
   await press(h, 'classifier-clef');
   assert.match(h.view().notice, /store did not confirm the change/);
   assert.equal(h.files.get(CONFIG), '{}');
-  assert.equal(controls(await h.render()).find((node) => node.key === 'classifier-jev').label, '◉ Jev       ');
+  assert.equal(
+    controls(await h.render())
+      .find((node) => node.key === 'classifier-jev')
+      .label.trimEnd(),
+    '◉ Jev',
+  );
   assert.ok(texts(await h.render()).some((line) => /^ {2}Jev: no API key, keeping the model/.test(line)));
 });
 

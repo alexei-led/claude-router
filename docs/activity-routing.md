@@ -11,9 +11,9 @@ They do not measure this router's answer quality or your bill.
 
 ## What it does
 
-For each new turn, Jev, Clef, Clef Flash, Clef Omni and OpenAI answer tier, continuation, goal and phase questions together. The existing
+With activity routing on, Jev, the Clef variants, OpenAI and the Valar classifiers answer tier, continuation, goal and phase questions together. The existing
 `activity` field and route matrix name the goal; the phase can select the `ops` cell for bounded command-only work.
-Ollama asks tier and goal in two calls and does not provide a phase, so it cannot introduce a bounded-ops discount. A route is a model and an effort.
+Ollama asks for the tier first and can ask for the goal in a second call if enough time remains. It does not provide a phase, so it cannot introduce a bounded-ops discount. A route is a model and an effort.
 
 | Goal      | The task produces                                               |
 | --------- | --------------------------------------------------------------- |
@@ -168,7 +168,7 @@ classifier's confidence: a costly write needs a more confident answer, but a con
 | Mode  | What the router does                                                                       |
 | ----- | ------------------------------------------------------------------------------------------ |
 | `on`  | The default. Asks the activity and runs the override when the cell has one.                |
-| `off` | Does not ask the activity: the classifier is asked for the tier only. The base routes run. |
+| `off` | Skips the activity and phase questions and does not use activity overrides.                |
 
 A `router.json` that still sets `"shadow"`, a mode removed in 1.10.1, is read as not setting it: the default, `on`, runs, and the next save from the pane drops the value.
 

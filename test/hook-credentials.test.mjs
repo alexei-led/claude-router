@@ -79,7 +79,15 @@ test('each classifier reads its key option, then the environment variables named
     const h = harness(options);
     for (const [key, value] of Object.entries(env)) h.env.set(key, value);
     await start(h);
-    assert.deepEqual(h.view().credentials, expected, name);
+    assert.deepEqual(
+      h.view().credentials,
+      {
+        ...expected,
+        'valar-joey': 'missing-key',
+        'valar-elephant': 'missing-key',
+      },
+      name,
+    );
   }
 });
 
@@ -126,6 +134,71 @@ for (const [id, label] of [
     assert.ok(texts(await h.render()).some((line) => line.startsWith(`${label} ready`)));
   });
 }
+
+for (const [id, model, option, env, key] of [
+  ['valar-joey', 'joey-1', '  valar-option  ', { VALAR_API_KEY: 'valar-env' }, 'valar-option'],
+  [
+    'valar-elephant',
+    'elephant-1',
+    '  ',
+    { VALAR_API_KEY: 'valar-env', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported' },
+    'valar-env',
+  ],
+  [
+    'valar-elephant',
+    'elephant-1',
+    undefined,
+    { CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: '  valar-exported  ' },
+    'valar-exported',
+  ],
+  [
+    'valar-elephant',
+    'elephant-1',
+    undefined,
+    { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
+    'valar-exported-after-blank',
+  ],
+  ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],
+]) {
+  test(`${id} sends only its own credential (${key}) to its built-in endpoint`, async () => {
+    const h = harness({ valar_api_key: option, openai_api_key: 'openai-option' });
+    for (const [name, value] of Object.entries(env)) h.env.set(name, value);
+    h.files.set(CONFIG, JSON.stringify({ classifier: id }));
+    const calls = [];
+    h.http(async (url, init) => {
+      calls.push({ url, authorization: init.headers.authorization, model: JSON.parse(init.body).model });
+      return { ok: false, status: 401, text: 'provider refused', headers: {} };
+    });
+    await start(h);
+    assert.equal(h.view().credentials['valar-joey'], null);
+    assert.equal(h.view().credentials['valar-elephant'], null);
+    await drain(h.step(step));
+    assert.deepEqual(calls, [
+      {
+        url: `https://api.${id === 'openai' ? 'openai.com' : 'valarhq.ai'}/v1/decisions`,
+        authorization: `Bearer ${key}`,
+        model,
+      },
+    ]);
+    assert.equal(h.view().error, 'auth');
+    assert.match((await band(h)).line, /= no advice/);
+  });
+}
+
+test('a Valar classifier without its key does not use other provider credentials or make a request', async () => {
+  const h = harness({ openai_api_key: 'openai-option', typesafe_api_key: 'jev-option' });
+  h.env.set('ANTHROPIC_AUTH_TOKEN', 'claude-token');
+  h.files.set(CONFIG, JSON.stringify({ classifier: 'valar-joey' }));
+  const calls = [];
+  h.http(async (url) => {
+    calls.push(url);
+    return { ok: false, status: 401, text: '', headers: {} };
+  });
+  await start(h);
+  await drain(h.step(step));
+  assert.deepEqual(calls, []);
+  assert.equal(h.view().error, 'missing-key');
+});
 
 test('a missing account warns in the band and the pane and offers the key dialog', async () => {
   const h = harness({ cloudflare_api_token: 'synthetic-token' });

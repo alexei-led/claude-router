@@ -9,7 +9,8 @@ Select a [provider profile](providers.md), then configure the key of the classif
 | Jev API key                                 | Sensitive plugin option `typesafe_api_key`                 | Run `/plugin configure router`, or use **Set up** or **Credentials → Edit** in the router pane (on the desktop app, VS Code and mobile they show the command to run in a terminal). |
 | Cloudflare API token                        | Sensitive plugin option `cloudflare_api_token`             | The same dialog. Used by Clef, Clef Flash and Clef Omni.                                                                                                                            |
 | Cloudflare account ID                       | Plugin option `cloudflare_account_id`                      | The same dialog, or the config menu row. Not a secret.                                                                                                                              |
-| OpenAI API key                              | Sensitive plugin option `openai_api_key`                   | The same dialog. Used only by the OpenAI classifier. Ollama needs no key.                                                                                                           |
+| OpenAI API key                              | Sensitive plugin option `openai_api_key`                   | The same dialog. Used by the OpenAI classifier.                                                                                                                                     |
+| Valar API key                               | Sensitive plugin option `valar_api_key`                    | The same dialog. One key with Decisions access serves both Valar classifiers.                                                                                                        |
 | Router settings and classifier              | The selected router file in the active Claude Code profile | Edit the profile file directly; pane changes are separate project overrides.                                                                                                        |
 | Execution provider credentials and API cost | Claude Code                                                | The Mod leaves these to Claude Code.                                                                                                                                                |
 
@@ -23,6 +24,7 @@ The Mod reads each value from its plugin option first. When the option is empty,
 | `cloudflare_api_token`  | `CLOUDFLARE_API_TOKEN`, `CLAUDE_PLUGIN_OPTION_CLOUDFLARE_API_TOKEN`   |
 | `cloudflare_account_id` | `CLOUDFLARE_ACCOUNT_ID`, `CLAUDE_PLUGIN_OPTION_CLOUDFLARE_ACCOUNT_ID` |
 | `openai_api_key`        | `OPENAI_API_KEY`, `CLAUDE_PLUGIN_OPTION_OPENAI_API_KEY`               |
+| `valar_api_key`         | `VALAR_API_KEY`, `CLAUDE_PLUGIN_OPTION_VALAR_API_KEY`                 |
 
 Export the variables before you start `claude`. Without the key or the account ID of the active classifier, the Mod keeps Claude's current model and reports which value is missing.
 
@@ -271,7 +273,7 @@ The classifier names the task goal separately from its current phase. The existi
 
 | `activityRouting` | Behavior                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------ |
-| `off`             | Does not ask the activity: the classifier is asked for the tier only. The base routes run. |
+| `off`             | Skips the activity and phase questions and does not use activity overrides.                |
 | `on`              | The default since 1.7. Applies the `activities` overrides below.                           |
 
 A `router.json` that still sets `"shadow"`, a mode removed in 1.10.1, is read as not setting it: the default, `on`, runs, and the next save from the pane drops the value.
@@ -331,7 +333,7 @@ Switch the mode with `/router activities off|on`, or with the **Activity routing
 
 ## Classifiers
 
-`classifier` names the active entry of `classifiers`. Each entry names its wire protocol in `api`: `system-one` for Jev, Clef, Clef Flash and Clef Omni, `openai-decisions` for OpenAI, and `ollama` for a local Ollama server. Every protocol is converted to the same advice, so the routing policy does not change with the classifier. Unless `activityRouting` is `off`, each one is also asked for the turn's [activity](#activity-routing); the answer is optional, and a missing or malformed one keeps the activity already running. Cloudflare wraps the System One answer in `{ result, success, errors }`; Router reads both forms.
+`classifier` names the active entry of `classifiers`. Each entry names its wire protocol in `api`: `system-one` for Jev, Clef, Clef Flash, Clef Omni, Valar Joey and Valar Elephant, `openai-decisions` for OpenAI, and `ollama` for a local Ollama server. Every protocol is converted to the same advice, so the routing policy does not change with the classifier. Unless `activityRouting` is `off`, each one is also asked for the turn's [activity](#activity-routing); the answer is optional, and a missing or malformed one keeps the activity already running. Cloudflare wraps the System One answer in `{ result, success, errors }`; Router reads both forms.
 
 | `classifier` | Endpoint                                                                                                 | Request `model` | Key option             | `timeoutMs` |
 | ------------ | -------------------------------------------------------------------------------------------------------- | --------------- | ---------------------- | ----------: |
@@ -340,6 +342,8 @@ Switch the mode with `/router activities off|on`, or with the **Activity routing
 | `clef-flash` | `https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai/run/@cf/cloudflare/clef-flash` | `clef-flash`    | `cloudflare_api_token` |      `3000` |
 | `clef-omni`  | `https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai/run/@cf/cloudflare/clef-omni`  | `clef-omni`     | `cloudflare_api_token` |      `3000` |
 | `openai`     | `https://api.openai.com/v1/decisions`                                                                    | `gpt-6-luna`    | `openai_api_key`       |      `3000` |
+| `valar-joey` | `https://api.valarhq.ai/v1/decisions`                                                                    | `joey-1`        | `valar_api_key`        |      `3000` |
+| `valar-elephant` | `https://api.valarhq.ai/v1/decisions`                                                                | `elephant-1`    | `valar_api_key`        |      `3000` |
 | `ollama`     | `http://127.0.0.1:11434/api/chat`                                                                        | `qwen3.5:9b`    | none                   |      `5000` |
 
 `jev` is the default. Select another one with a row on the pane's **Classifier** tab, or in `router.json`:
@@ -350,7 +354,7 @@ Switch the mode with `/router activities off|on`, or with the **Activity routing
 
 An entry has six fields: `label` (the name the band and pane show), `api`, `endpoint`, `model`, `keyOption`, and `timeoutMs`. An entry without `api` speaks `system-one`. `endpoint` must use `https`; plain `http` is accepted only for `localhost`, `127.0.0.1`, or `[::1]`, because the key travels with each request. A `{name}` in `endpoint` is filled from the plugin option of that name, URL-encoded. `keyOption` names the plugin option sent as the bearer token, or is `null` when the service takes no key. Override one field of a built-in entry and the rest stay, for example `"classifiers": { "clef": { "timeoutMs": 4000 } }`.
 
-You can add an entry for another service that speaks one of the three protocols. Its `keyOption` and endpoint placeholders must be one of `typesafe_api_key`, `cloudflare_api_token`, `cloudflare_account_id`, or `openai_api_key`, or `null` for no key. Claude Code lets a Mod read only the options its manifest declares and environment variables it names in code, so an entry cannot bring a key of its own. Nor can it add request headers. For example, a company proxy in front of Jev:
+You can add an entry for another service that speaks one of the three protocols. Its `keyOption` and endpoint placeholders must be one of `typesafe_api_key`, `cloudflare_api_token`, `cloudflare_account_id`, `openai_api_key`, or `valar_api_key`, or `null` for no key. Claude Code lets a Mod read only the options its manifest declares and environment variables it names in code, so an entry cannot bring a key of its own. Nor can it add request headers. Override a classifier endpoint only in a trusted profile and only with a service you trust to receive the configured key and prompt text. For example, a company proxy in front of Jev:
 
 ```json
 {
@@ -369,11 +373,17 @@ You can add an entry for another service that speaks one of the three protocols.
 
 The active classifier receives the current prompt and recent dialogue, as described in the [architecture](architecture.md#request-flow). Give a Cloudflare token Workers AI permissions only. The routing policy thresholds were tuned against Jev, and `activityMass` against none; another classifier's probabilities can place the same prompt differently.
 
-To check a classifier outside Claude Code, run `node scripts/probe-classifier.mjs [classifier]` from a checkout. It reads `router.json` and the upper-case variables `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `OPENAI_API_KEY` from the environment or `./.env`; it does not read plugin options or the `CLAUDE_PLUGIN_OPTION_*` names. It sends the router's real request, and prints the status, latency, and parsed answer. It never prints the key or the full endpoint. `node scripts/probe-activity.mjs [classifier]` does the same for the activity question with the [probe set](evaluation.md#activity-probe-set).
+To check a classifier outside Claude Code, run `node scripts/probe-classifier.mjs [classifier]` from a checkout. It reads `router.json` and the upper-case variables `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `OPENAI_API_KEY`, and `VALAR_API_KEY` from the environment or `./.env`; it does not read plugin options or the `CLAUDE_PLUGIN_OPTION_*` names. It sends the router's real request and prints the status, latency, and parsed answer. On a parse failure it can print part of the provider response; check output for sensitive data before sharing it. `node scripts/probe-activity.mjs [classifier]` does the same for the activity question with the [probe set](evaluation.md#activity-probe-set).
 
 ### OpenAI
 
 `openai` sends the prompt and recent dialogue to OpenAI's Decisions API, `POST /v1/decisions`, with `gpt-6-luna`. Save an OpenAI API key in `openai_api_key`. The Decisions API is in public beta, and this adapter follows its guide, not a live check of every response shape.
+
+### Valar
+
+`valar-joey` (`joey-1`) and `valar-elephant` (`elephant-1`) use the [Valar Decisions API](https://docs.valarhq.ai/api-reference/decisions-api/create-a-decision) in its default `asap` window. Save a Valar API key with Decisions access as `valar_api_key` or export `VALAR_API_KEY`. A key you already use for Valar generation can also be supplied explicitly if it has Decisions access. Router does not read ValarCode login or proxy credentials, or reuse OpenAI or Claude's generation credentials automatically.
+
+Choose **Valar Joey** or **Valar Elephant** on the **Classifier** tab, or set `"classifier": "valar-joey"` or `"classifier": "valar-elephant"` in the selected router file. The execution provider stays the same, and the selected classifier alone receives bounded prompt text at `api.valarhq.ai`. A rejected key, unavailable model, or timeout follows Router's [no-advice behavior](user-guide.md#when-the-classifier-gives-no-advice); it does not send the prompt to another classifier. See [Valar pricing](https://docs.valarhq.ai/pricing-for-agents.md) for current rates.
 
 ### Ollama
 

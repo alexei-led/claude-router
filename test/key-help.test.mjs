@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { DEFAULTS } from '../lib/config.mjs';
+import { DEFAULTS, loadConfig } from '../lib/config.mjs';
 import { pluginIdOf } from '../lib/display.mjs';
 import { keyHelpOf } from '../lib/ui/model/frame.mjs';
 import { controls, drain, duplicates, find, harness, start, step, texts } from './harness.mjs';
@@ -81,13 +81,51 @@ test('the key help names each option the classifier reads, hides the secret and 
     clef.command,
     `read -rs "K?Cloudflare token: " && echo && read -r "A?Cloudflare account ID: " && printf '{"cloudflare_api_token":"%s","cloudflare_account_id":"%s"}' "$K" "$A" | claude plugin configure ${ID} --values-stdin; echo; unset K A`,
   );
-  for (const help of [jev, openai, clef]) {
+  const joey = keyHelpOf(DEFAULTS, 'valar-joey', ID);
+  const elephant = keyHelpOf(DEFAULTS, 'valar-elephant', ID);
+  assert.equal(joey.title, 'Add the Valar Joey key');
+  assert.equal(elephant.title, 'Add the Valar Elephant key');
+  assert.equal(joey.command, elephant.command);
+  assert.equal(
+    joey.command,
+    `read -rs "K?Valar API key: " && printf '{"valar_api_key":"%s"}' "$K" | claude plugin configure ${ID} --values-stdin; echo; unset K`,
+  );
+  for (const help of [jev, openai, clef, joey, elephant]) {
     assert.equal(help.alternative, `Or run claude in a terminal and type /plugin configure ${ID}`);
     assert.equal(help.reload, 'Then run /reload-plugins and press Done.');
     assert.doesNotMatch(JSON.stringify(help), /undefined|NaN/);
   }
   assert.equal(keyHelpOf(DEFAULTS, 'ollama', ID), null);
   assert.equal(keyHelpOf(DEFAULTS, 'nope', ID), null);
+});
+
+for (const [option, prompt] of [
+  ['typesafe_api_key', 'Jev key'],
+  ['cloudflare_api_token', 'Cloudflare token'],
+  ['openai_api_key', 'OpenAI key'],
+  ['valar_api_key', 'Valar API key'],
+]) {
+  test(`key help hides input for a ${option} endpoint placeholder without a bearer key`, () => {
+    const config = loadConfig({
+      userFile: {
+        classifiers: {
+          custom: {
+            label: 'Custom',
+            model: 'decision',
+            timeoutMs: 3000,
+            endpoint: `https://example.test/{${option}}`,
+            keyOption: null,
+          },
+        },
+      },
+    });
+    assert.ok(keyHelpOf(config, 'custom', ID).command.startsWith(`read -rs "K?${prompt}: "`));
+  });
+}
+
+test('key help hides an account ID when the classifier uses it as a bearer', () => {
+  const config = loadConfig({ userFile: { classifiers: { jev: { keyOption: 'cloudflare_account_id' } } } });
+  assert.ok(keyHelpOf(config, 'jev', ID).command.startsWith('read -rs "K?Cloudflare account ID: "'));
 });
 
 const pane = (h, surface) => h.render(undefined, surface);
