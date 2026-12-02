@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.36.0 (2026-12-02)
 
-- Select Valar Joey (`joey-1`) or Valar Elephant (`elephant-1`) on the Classifier tab. Both use the Valar Decisions API and share one Valar API key. The tab shows the active classifier's exact model ID. Jev remains the default, and switching classifiers does not change your execution provider.
-- The graphical credential setup command hides keys entered for custom classifier endpoints, not just bearer keys.
+- Select Valar Joey (`joey-1`) or Valar Elephant (`elephant-1`) on the `/router` Classifier tab. Both use the same Valar API key with Decisions access. Set it with `/plugin configure router` or `VALAR_API_KEY`. These classifiers send bounded prompt text to `api.valarhq.ai` when selected. Jev remains the default, and switching classifiers does not change your execution provider.
+- The Classifier tab shows the active classifier's exact request model ID.
+- The graphical credential setup command hides secret input for custom classifier endpoints, including credentials inserted into an endpoint URL.
 
 ## 1.35.0 (2026-11-29)
 
