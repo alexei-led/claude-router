@@ -273,7 +273,7 @@ The classifier names the task goal separately from its current phase. The existi
 
 | `activityRouting` | Behavior                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------ |
-| `off`             | Skips the activity and phase questions. The base routes run.                               |
+| `off`             | Skips the activity and phase questions and does not use activity overrides.                |
 | `on`              | The default since 1.7. Applies the `activities` overrides below.                           |
 
 A `router.json` that still sets `"shadow"`, a mode removed in 1.10.1, is read as not setting it: the default, `on`, runs, and the next save from the pane drops the value.
