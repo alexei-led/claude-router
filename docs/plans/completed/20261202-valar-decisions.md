@@ -34,40 +34,46 @@ Use tests first for the new wire/config/credential behavior and behavior asserti
 
 **Files:** `.claude-plugin/plugin.json`, `lib/config.mjs`, `test/config.test.mjs`, `test/classifier-apis.test.mjs`.
 
-- [ ] Declare the sensitive `valar_api_key` option and pin both model IDs, endpoint, initial deadline, and shared option in the catalog. Jev stays the default in built-in and custom execution profiles.
-- [ ] Test the catalog bindings for both IDs and one documented Valar-shaped response through the existing System One parser, including `noul` and optional activity/phase. Reuse existing adapter edge-case coverage rather than repeating its matrix.
-- [ ] Run config and adapter tests.
+- [x] Declare the sensitive `valar_api_key` option and pin both model IDs, endpoint, initial deadline, and shared option in the catalog. Jev stays the default in built-in and custom execution profiles.
+- [x] Test the catalog bindings for both IDs and one documented Valar-shaped response through the existing System One parser, including `noul` and optional activity/phase. Reuse existing adapter edge-case coverage rather than repeating its matrix.
+- [x] Run config and adapter tests.
 
 ### Task 2: Resolve the dedicated Valar credential
 
 **Files:** `hooks/native-router.mjs`, `test/hook-credentials.test.mjs`, `test/classifier-client.test.mjs` if existing HTTP coverage misses a Valar status.
 
-- [ ] Add literal environment lookups in the hook. Reuse the existing bearer transport, deadline, retry, and health logic.
-- [ ] Test option/env precedence and whitespace, missing key with no Valar call, and that configured OpenAI and Valar credentials send only their own bearer and model to the selected built-in endpoint. Test a rejected Valar request keeps the existing baseline without sending it to Jev or Clef; reuse existing auth, transient HTTP and timeout coverage where applicable.
-- [ ] Run focused hook and transport tests.
+- [x] Add literal environment lookups in the hook. Reuse the existing bearer transport, deadline, retry, and health logic.
+- [x] Test option/env precedence and whitespace, missing key with no Valar call, and that configured OpenAI and Valar credentials send only their own bearer and model to the selected built-in endpoint. Test a rejected Valar request keeps the existing baseline without sending it to Jev or Clef; reuse existing auth, transient HTTP and timeout coverage where applicable.
+- [x] Run focused hook and transport tests.
 
 ### Task 3: Verify selection, setup, and rendering on both surfaces
 
 **Files:** `lib/ui/model/frame.mjs`, `test/key-help.test.mjs`, `test/ui-classifier-terminal.test.mjs`, `test/ui-classifier-graphical.test.mjs`, `test/hook-pane.test.mjs`, `test/ui-surfaces.test.ts`, relevant `test/fixtures/ui-golden/` fixtures.
 
-- [ ] Use the existing rows, selection action and secure key setup. Only change renderer layout if compact-width tests show a real clipping issue.
-- [ ] Test selection of each row, active model/destination, shared missing-key versus ready state, setup/edit instructions using only `valar_api_key`, and switching back to an existing classifier without stale health or response state.
-- [ ] Test compact terminal and graphical layouts and verify the Classifier tab in the existing native-engine surface suite. Update intentional goldens with `UPDATE_GOLDEN=1` and inspect their diffs.
-- [ ] Run focused UI tests and `npm run test:plugin`.
+- [x] Use the existing rows, selection action and secure key setup. Only change renderer layout if compact-width tests show a real clipping issue.
+- [x] Test selection of each row, active model/destination, shared missing-key versus ready state, setup/edit instructions using only `valar_api_key`, and switching back to an existing classifier without stale health or response state.
+- [x] Test compact terminal and graphical layouts and verify the Classifier tab in the existing native-engine surface suite. Update intentional goldens with `UPDATE_GOLDEN=1` and inspect their diffs.
+- [x] Run focused UI tests and `npm run test:plugin`.
 
 ### Task 4: Document setup, data handling, and validation
 
 **Files:** `README.md`, `docs/configuration.md`, `docs/user-guide.md`, `docs/native-router.md`, `docs/architecture.md`, `CHANGELOG.md`, `docs/*.svg` and `docs/images/*.png` when rendered output changes.
 
-- [ ] Document both models, dedicated key/precedence, one active classifier, explicit reuse and entitlement caveat, the text exchanged, and the existing fallback. Keep prices linked rather than embedded. Add one `Unreleased` entry; no version bump.
-- [ ] Verify configuration examples resolve through `loadConfig`, and regenerate changed docs screenshots using the project scripts. Keep the existing probe CLIs out of the live gate: the single-call script can print a raw error body, and the bulk activity script bills multiple calls and writes result files. Neither requires a change in this feature.
+- [x] Document both models, dedicated key/precedence, one active classifier, explicit reuse and entitlement caveat, the text exchanged, and the existing fallback. Keep prices linked rather than embedded. Add one `Unreleased` entry; no version bump.
+- [x] Verify configuration examples resolve through `loadConfig`, and regenerate changed docs screenshots using the project scripts. Keep the existing probe CLIs out of the live gate: the single-call script can print a raw error body, and the bulk activity script bills multiple calls and writes result files. Neither requires a change in this feature.
 
 ### Task 5: Verify release acceptance
 
 **Files:** this plan; any code or tests changed by verified findings.
 
-- [ ] Run `npm run setup` if needed, then `npm run check`, `npm run typecheck`, `npm test`, `npm run validate`, `npm run test:plugin`, `npm run pack:dry` and `git diff --check`. Confirm required CI on `MIN_CLAUDE_CODE`; if the local engine is newer, do not infer floor compatibility from that run. Run `npm run test:providers` if execution-provider behavior changes.
-- [ ] Complete live validation below and record sanitized evidence. Mark the implementation checklist complete and move this plan to `docs/plans/completed/` before pinning the review head. Record the final reviewed SHA and CI result in the PR, not a later plan commit. Repeat affected checks and the review if findings change the head.
+- [x] Run `npm run setup` if needed, then `npm run check`, `npm run typecheck`, `npm test`, `npm run validate`, `npm run test:plugin`, `npm run pack:dry` and `git diff --check`. Confirm required CI on `MIN_CLAUDE_CODE`; if the local engine is newer, do not infer floor compatibility from that run. Run `npm run test:providers` if execution-provider behavior changes.
+- [x] Complete live validation below and record sanitized evidence. Mark the implementation checklist complete and move this plan to `docs/plans/completed/` before pinning the review head. Record the final reviewed SHA and CI result in the PR, not a later plan commit. Repeat affected checks and the review if findings change the head.
+
+## Implementation evidence
+
+- Config, wire, hook, UI, and native-engine tests passed. The full local gate passed on Claude Code 2.1.334; CI checks the actual version floor. No execution-provider code changed.
+- A direct synthetic probe using the existing Valar credential returned HTTP 200 and parsed advice for Joey (578 ms) and Elephant (243 ms).
+- A fresh agterm session used a disposable copy of the Valar execution profile. Profile selection followed by `/reload-plugins` showed each exact classifier ID and `api.valarhq.ai`; automated pane and native-engine tests covered row selection/rendering. Two synthetic generation turns per classifier completed on the configured DeepSeek execution model with live advice, no classifier failures, and reported waits of 683/226 ms (Joey) and 247/246 ms (Elephant). The copied profile then returned to Jev. No normal settings or other sessions were changed.
 
 ## Post-completion / external gates
 

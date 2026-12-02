@@ -105,6 +105,11 @@ for (const surface of SURFACES) {
         const name = view.error ?? (view.help ? 'cards' : 'routed');
         if (said) refused.push(`${surface} ${tab} ${name}: ${said}`);
         else if (!(await pane.find({ key: `tab-${tab}` }))) refused.push(`${surface} ${tab}: no tab row`);
+        else if (tab === 'classifier') {
+          for (const id of ['valar-joey', 'valar-elephant']) {
+            if (!(await pane.find({ key: `classifier-${id}` }))) refused.push(`${surface}: no ${id} classifier`);
+          }
+        }
         await pane.unmount();
       }
     }

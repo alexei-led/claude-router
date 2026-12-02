@@ -81,7 +81,16 @@ test('the key help names each option the classifier reads, hides the secret and 
     clef.command,
     `read -rs "K?Cloudflare token: " && echo && read -r "A?Cloudflare account ID: " && printf '{"cloudflare_api_token":"%s","cloudflare_account_id":"%s"}' "$K" "$A" | claude plugin configure ${ID} --values-stdin; echo; unset K A`,
   );
-  for (const help of [jev, openai, clef]) {
+  const joey = keyHelpOf(DEFAULTS, 'valar-joey', ID);
+  const elephant = keyHelpOf(DEFAULTS, 'valar-elephant', ID);
+  assert.equal(joey.title, 'Add the Valar Joey key');
+  assert.equal(elephant.title, 'Add the Valar Elephant key');
+  assert.equal(joey.command, elephant.command);
+  assert.equal(
+    joey.command,
+    `read -rs "K?Valar API key: " && printf '{"valar_api_key":"%s"}' "$K" | claude plugin configure ${ID} --values-stdin; echo; unset K`,
+  );
+  for (const help of [jev, openai, clef, joey, elephant]) {
     assert.equal(help.alternative, `Or run claude in a terminal and type /plugin configure ${ID}`);
     assert.equal(help.reload, 'Then run /reload-plugins and press Done.');
     assert.doesNotMatch(JSON.stringify(help), /undefined|NaN/);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Select Valar Joey (`joey-1`) or Valar Elephant (`elephant-1`) on the Classifier tab. Both use the Valar Decisions API and share one Valar API key. The tab shows the active classifier's exact model ID. Jev remains the default, and switching classifiers does not change your execution provider.
+
 ## 1.35.0 (2026-11-29)
 
 - Auto can exclude a model by mode or reserve it for failure recovery. For example, a profile can keep a premium model out of cost, reserve it for escalation in balanced, and leave it normally eligible in quality. The rule applies to the current model and tier pins, not just new targets. Install this release before adding `models.<alias>.autoUse` to a profile; older routers reject the unknown setting.

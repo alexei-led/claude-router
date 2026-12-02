@@ -67,6 +67,20 @@ for (const surface of SURFACES) {
     );
   });
 
+  test(`${surface}: the active Valar card names the exact model and the other Valar row offers setup`, () => {
+    const tree = draw(
+      { credentials: { ...KEYS, 'valar-joey': 'missing-key', 'valar-elephant': 'missing-key' } },
+      { surface, config: { ...DEFAULTS, classifier: 'valar-elephant' } },
+    );
+    const words = texts(card(tree, 'Valar Elephant'));
+    assert.ok(words.includes('elephant-1'));
+    assert.ok(words.includes('api.valarhq.ai'));
+    const joey = rowOf(tree, 'valar-joey');
+    assert.ok(texts(joey).includes('Valar Joey'));
+    assert.ok(texts(joey).includes('No API key'));
+    assert.equal(byKey(joey, 'key-valar-joey').props.label, 'Set up');
+  });
+
   for (const active of ['jev', 'ollama'])
     test(`${surface}: with ${active} active, exactly one full card, marked active; the others are rows with Use`, () => {
       const tree = draw({}, { surface, config: { ...DEFAULTS, classifier: active } });

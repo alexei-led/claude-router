@@ -81,6 +81,7 @@ Savings and answer quality are not measured; costs shown are list-price estimate
 | Jev, the default ([typesafe.ai](https://typesafe.ai)) | Jev API key                         | typesafe.ai           |
 | Clef, Clef Flash, Clef Omni                           | Cloudflare API token and account ID | Cloudflare            |
 | OpenAI, `gpt-6-luna`                                  | OpenAI API key                      | OpenAI                |
+| Valar Joey, Valar Elephant                           | Valar API key with Decisions access | api.valarhq.ai        |
 | Ollama, a local model                                 | None                                | Stays on this machine |
 
 Only the active classifier receives text: the prompt and recent dialogue at each new turn and again during long turns, and each routed subagent's task (`"subagentRouting": "off"` keeps that local).

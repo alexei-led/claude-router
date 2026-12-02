@@ -62,29 +62,51 @@ for (const columns of [60, null])
     assert.deepEqual(classifierPresses(columns), classifierPresses(100));
   });
 
-// The widest wide row: `[ ○ Clef Flash ]`, host, probe, p95, `○ no API token  ` and `[ Set up ]`, 82 cells. With every
-// key set (OpenAI still lacks one) it is `○ no API key  [ Set up ]`, 80 cells.
+// With a missing token the widest row takes 86 cells; with only missing API keys it takes 84 cells.
 for (const [columns, credentials, twoLine] of [
-  [80, MISSING, true],
-  [81, MISSING, true],
-  [82, MISSING, false],
-  [84, MISSING, false],
-  [79, KEYS_SET, true],
-  [80, KEYS_SET, false],
+  [84, MISSING, true],
+  [85, MISSING, true],
+  [86, MISSING, false],
+  [88, MISSING, false],
+  [83, KEYS_SET, true],
+  [84, KEYS_SET, false],
 ])
   test(`at ${columns} columns with ${credentials === MISSING ? 'a missing token' : 'every key set'} the rows are ${twoLine ? 'two-line' : 'wide'}`, () => {
     assert.equal(isTwoLine(classifier(columns, credentials)), twoLine);
   });
 
-for (const columns of [82, 84])
+for (const columns of [86, 88])
   test(`every wide row fits a ${columns}-column pane`, () => {
-    const rows = screen(classifier(columns)).filter((line) => /^\[ [◉○] /.test(line));
+    const tree = classifier(columns);
+    assert.ok(!isTwoLine(tree));
+    const rows = screen(tree).filter((line) => /^\[ [◉○] /.test(line));
     assert.ok(rows.length > 0);
     assert.deepEqual(
       rows.filter((line) => [...line].length > columns),
       [],
     );
   });
+
+test('the narrow terminal identifies both Valar models and their destination', () => {
+  const config = loadConfig({ userFile: { classifier: 'valar-elephant' } });
+  const tree = renderPanel(
+    ELEMENTS,
+    config,
+    { mode: 'auto', phase: 'routed', tab: 'classifier', credentials: MISSING },
+    CLAUDE,
+    recorder().actions,
+    { columns: 60, now: NOW },
+  );
+  for (const [id, label] of [
+    ['valar-joey', '○ Valar Joey'],
+    ['valar-elephant', '◉ Valar Elephant'],
+  ]) {
+    const [button] = find(tree, (node) => node.props.key === `classifier-${id}`);
+    assert.equal(button.props.label.trimEnd(), label);
+  }
+  assert.equal(texts(tree).filter((line) => line === '    api.valarhq.ai').length, 2);
+  assert.ok(texts(tree).includes('elephant-1'));
+});
 
 // The active classifier's help lines hang under its settings, as Policy's do.
 for (const words of [
@@ -140,5 +162,5 @@ test('a classifier label wider than its name cell is cut with an ellipsis, not w
     { columns: 120, now: NOW },
   );
   const [name] = find(tree, (node) => node.type === 'Button' && node.props.key === 'classifier-jev');
-  assert.equal(name.props.label, '◉ A classif…');
+  assert.equal(name.props.label, '◉ A classifier …');
 });

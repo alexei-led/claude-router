@@ -24,8 +24,37 @@ test('defaults load without a user file, with Jev as the classifier', () => {
   assert.deepEqual(config.routes.low, { model: 'haiku', effort: 'high' });
   assert.equal(config.baselineTier, 'low');
   assert.equal(config.classifier, 'jev');
-  assert.deepEqual(Object.keys(config.classifiers), ['jev', 'clef', 'clef-flash', 'clef-omni', 'openai', 'ollama']);
+  assert.deepEqual(Object.keys(config.classifiers), [
+    'jev',
+    'clef',
+    'clef-flash',
+    'clef-omni',
+    'openai',
+    'valar-joey',
+    'valar-elephant',
+    'ollama',
+  ]);
 });
+
+for (const [id, label, model] of [
+  ['valar-joey', 'Valar Joey', 'joey-1'],
+  ['valar-elephant', 'Valar Elephant', 'elephant-1'],
+]) {
+  test(`${label} is selectable independently of the execution provider`, () => {
+    const provider = 'deepseek';
+    assert.equal(loadConfig({ provider }).classifier, 'jev');
+    const config = loadConfig({ provider, userFile: { classifier: id } });
+    assert.equal(config.provider, provider);
+    assert.deepEqual(activeClassifier(config), {
+      label,
+      model,
+      api: 'system-one',
+      endpoint: 'https://api.valarhq.ai/v1/decisions',
+      keyOption: 'valar_api_key',
+      timeoutMs: 3000,
+    });
+  });
+}
 
 test('routingEngine defaults to table and accepts only the strict engine enum', () => {
   assert.equal(loadConfig().routingEngine, 'table');
