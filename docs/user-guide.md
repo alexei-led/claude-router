@@ -632,7 +632,7 @@ Under the rows, a block for the active classifier:
 - **Sends** names the service that receives prompt text. **Health** shows a pause, recent failures, and the last wait.
 - **Credentials**: **Edit** opens Claude Code's secure plugin configuration, where you enter them. On the desktop app, VS Code and mobile it shows the card with the command to run in a terminal instead.
 
-With activity routing `on`, the activity question goes in the same request as the tier question. Ollama can ask it in a separate call if there is time left. See [Request flow](architecture.md#request-flow) for the text Router sends. **Sends** shows `this machine` for loopback endpoints and otherwise shows the configured host with any hostname placeholders redacted. Give the Cloudflare token Workers AI permissions only. You can explicitly reuse a Valar generation key if it has Decisions access; see [Valar configuration](configuration.md#valar).
+With activity routing `on`, the activity question goes in the same request as the tier question. Ollama can ask it in a separate call if there is time left. See [Request flow](architecture.md#request-flow) for the text Router sends and how **Sends** displays the destination. Give the Cloudflare token Workers AI permissions only. You can explicitly reuse a Valar generation key if it has Decisions access; see [Valar configuration](configuration.md#valar).
 
 The routing policy thresholds were tuned against Jev's probabilities. Other classifiers can place the same prompt differently, so the same prompt can switch tiers at a different point. Watch **Classifier support** for a few sessions before you rely on a new classifier.
 
