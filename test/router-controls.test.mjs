@@ -24,7 +24,7 @@ async function run(engine, { rated = true, fixed = false } = {}) {
       policy: { reviewEveryRequests: 0 },
     }),
   );
-  const calls = answering(h, jevResponse('low', { low: 1 }));
+  const calls = answering(h, jevResponse('low', { low: 1 }), jevResponse('high', { high: 1 }));
   await h.event('session.start', { cwd: '/fixture' });
   if (fixed) await h.event('command.run', { command: 'router', args: 'off' });
   await h.event('turn.start', { turnId: 't1', text: 'Synthetic task' });
@@ -69,7 +69,19 @@ test('classic auto does not infer an unrated incumbent capability', async () => 
   assert.equal(h.loop().auto.state.routeCause, 'classifier');
 });
 
-test('one-model control changes effort on the served model and counts classifier calls', async () => {
+test('a harder second task raises effort on the same model without an intervention', async () => {
+  const { h, calls } = await run('auto');
+  await h.event('turn.start', { turnId: 't2', text: 'New synthetic task' });
+  await drain(h.step({ ...native, turnId: 't2' }));
+  assert.deepEqual(h.requests, [
+    { ...native, effort: 'high' },
+    { ...native, turnId: 't2', effort: 'max' },
+  ]);
+  assert.equal(calls.length, 2);
+  assert.equal(h.loop().decision.reason, 'upgrade');
+});
+
+test('a manual effort change skips the second classifier call', async () => {
   const { h, calls } = await run('auto');
   await h.event('command.run', { command: 'router', args: 'effort up' });
   await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation' });
