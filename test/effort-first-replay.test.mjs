@@ -531,3 +531,157 @@ test('candidate rejects an unrecorded native first step before a delayed effort 
   assert.equal(result.reason, 'incomplete-trace');
   assert.equal(result.rows, undefined);
 });
+
+for (const marker of [undefined, false]) {
+  test(`candidate rejects history snapshot verified=${marker}`, async () => {
+    const record = await capture();
+    if (marker === undefined) delete record.events[0].historyVerified;
+    else record.events[0].historyVerified = marker;
+    assert.deepEqual(replayTable(record).mismatches, []);
+    const result = replayEffortFirst(record, evidence(record));
+    assert.equal(result.status, 'unsupported');
+    assert.equal(result.reason, 'history-unverified');
+    assert.equal(result.rows, undefined);
+  });
+}
+
+for (const turn of [undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+  test(`candidate rejects invalid turn identifier ${turn}`, async () => {
+    const record = await capture();
+    for (const event of record.events.filter((entry) => ['request', 'response'].includes(entry.type))) {
+      if (turn === undefined) delete event.turn;
+      else event.turn = turn;
+    }
+    const result = replayEffortFirst(record, evidence(record));
+    assert.equal(result.status, 'unsupported');
+    assert.equal(result.reason, 'turn-invalid');
+    assert.equal(result.rows, undefined);
+  });
+}
+
+test('mid-turn off/on loses the candidate decision rather than replaying a Table continuation', async () => {
+  async function run(engine) {
+    const h = harness(JEV_KEY);
+    h.settings({ availableModels: ['sonnet'] });
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+        policy: { reviewEveryRequests: 0 },
+      }),
+    );
+    answering(h, jevResponse('low', { low: 1 }));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+    await drain(h.step(step));
+    await h.event('command.run', { command: 'router', args: 'off' });
+    await h.event('command.run', { command: 'router', args: 'on' });
+    await drain(h.step({ ...step, index: 1 }));
+    await h.event('turn.complete', { turnId: 't1' });
+    return h;
+  }
+  const shadow = await run('shadow');
+  const live = await run('auto');
+  assert.equal(live.requests.at(-1).model, step.model);
+  const record = traceOf(shadow);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'decision-reset-mid-turn');
+  assert.equal(result.rows, undefined);
+});
+
+test('fresh candidate startup does not inherit the Table inferred activity', async () => {
+  async function run(engine) {
+    const h = harness(JEV_KEY);
+    h.model('claude-sonnet-5-5');
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+        models: { sonnet: { capability: { medium: { default: 2, code: 0 } } }, opus: { capability: { medium: 2.5 } } },
+        policy: { reviewEveryRequests: 0 },
+      }),
+    );
+    answering(h, jevResponse('medium', { medium: 1 }));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+    await drain(h.step({ ...step, model: 'claude-sonnet-5-5', effort: 'medium' }));
+    await h.event('turn.complete', { turnId: 't1' });
+    return h;
+  }
+  const shadow = await run('shadow');
+  const live = await run('auto');
+  const record = traceOf(shadow);
+  assert.equal(record.events[0].loop.lastActivity, 'code');
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.rows[0].pair, { model: live.requests[0].model, effort: live.requests[0].effort });
+  assert.equal(result.rows[0].activity, null);
+});
+
+test('enabling routing after a manual first request does not authorize that turn continuation', async () => {
+  async function run(engine) {
+    const h = harness(JEV_KEY);
+    h.settings({ availableModels: ['sonnet'] });
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+        policy: { reviewEveryRequests: 0 },
+      }),
+    );
+    answering(h, jevResponse('low', { low: 1 }));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('command.run', { command: 'router', args: 'off' });
+    await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+    await drain(h.step(step));
+    await h.event('command.run', { command: 'router', args: 'on' });
+    await drain(h.step({ ...step, index: 1 }));
+    await h.event('turn.complete', { turnId: 't1' });
+    return h;
+  }
+  const shadow = await run('shadow');
+  const live = await run('auto');
+  assert.equal(live.requests.at(-1).model, step.model);
+  const record = traceOf(shadow);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'decision-reset-mid-turn');
+  assert.equal(result.rows, undefined);
+});
+
+test('unverified history blocks a candidate cross-model selection without changing Table replay', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-sonnet-5-5');
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      models: { sonnet: { capability: { medium: 0 } }, opus: { capability: { medium: 3 } } },
+      policy: { reviewEveryRequests: 0 },
+    }),
+  );
+  answering(h, jevResponse('medium', { medium: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', effort: 'medium' }));
+  await h.event('turn.complete', { turnId: 't1' });
+  const record = traceOf(h);
+  const table = replayTable(record);
+  assert.deepEqual(table.mismatches, []);
+  const verified = replayEffortFirst(record, evidence(record));
+  assert.equal(verified.status, 'ok');
+  assert.equal(verified.rows[0].pair.model, 'claude-opus-5-5');
+  delete record.events[0].historyVerified;
+  assert.deepEqual(replayTable(record), table);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'history-unverified');
+  assert.equal(result.rows, undefined);
+});
