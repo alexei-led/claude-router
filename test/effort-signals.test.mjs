@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { initialAutoState, proposeAutoRoute } from '../lib/auto-engine.mjs';
+import { loadConfig } from '../lib/config.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
-import { jevResponse, user } from './helpers.mjs';
+import { advice, jevResponse, T0, user } from './helpers.mjs';
 
 // Extra answers model possible annotations, not classifier inputs or a proposed policy.
 async function observe(text, extra = {}, route = 'low') {
@@ -81,4 +83,67 @@ test('an unknown signal cannot override an uncertain existing answer', async () 
   assert.equal(baseline.calls.length, 1);
   assert.deepEqual(annotated.calls, baseline.calls);
   assert.deepEqual(served(annotated), served(baseline));
+});
+
+test('synthetic operation floors change shadow startup decisions but can both help and harm', () => {
+  const base = loadConfig({});
+  const model = (id, capability, input) => ({
+    id,
+    input,
+    output: input * 2,
+    cacheRead: input / 10,
+    contextWindow: 100_000,
+    efforts: [],
+    billing: 'plan',
+    capability: { default: capability },
+  });
+  const config = {
+    ...base,
+    cache: { ...base.cache, mode: 'disabled' },
+    models: { simple: model('simple', 1, 1), strong: model('strong', 3, 3) },
+  };
+  const facts = {
+    contextTokens: 1000,
+    historyMeasured: true,
+    models: {},
+    effort: null,
+    downAllowed: true,
+    dwellAllowed: true,
+    lastRequest: { tokens: 1000, outputTokens: 0 },
+  };
+  const input = {
+    config,
+    facts,
+    now: T0,
+    mode: 'balanced',
+    startup: true,
+    incumbent: { model: 'simple', effort: null },
+    advice: advice('low', { low: 1 }),
+  };
+  // Labels and minima are deliberately synthetic, not classifier accuracy or real task grades.
+  const cases = [
+    { task: 'describe', signal: 'describe', required: 1, floor: 1 },
+    { task: 'design', signal: 'design', required: 3, floor: 3 },
+    { task: 'describe', signal: 'design', required: 1, floor: 3 }, // opposing label
+    { task: 'design', signal: 'unknown', required: 3, floor: 1 },
+  ];
+  const counts = { changed: 0, baselineMiss: 0, projectedMiss: 0, falseEscalation: 0 };
+  for (const item of cases) {
+    const project = ({ floor }) =>
+      proposeAutoRoute({ ...input, state: initialAutoState({ demand: floor, routedDemand: 1 }) });
+    const baseline = project({ floor: 1 });
+    const projected = project(item);
+    const capacity = (decision) => config.models[decision.move.route.model].capability.default;
+    const before = capacity(baseline);
+    const after = capacity(projected);
+    counts.changed += Number(baseline.move.route.model !== projected.move.route.model);
+    counts.baselineMiss += Number(before < item.required);
+    counts.projectedMiss += Number(after < item.required);
+    counts.falseEscalation += Number(before >= item.required && after > before);
+    // No duration or horizon field enters this projection, and no cost estimate for a horizon exists.
+    const short = { ...item, duration: 'one-request', remaining: 'bounded' };
+    const unknown = { ...item, duration: 'unknown', remaining: 'unknown' };
+    assert.deepEqual(project(short).move, project(unknown).move, item.task);
+  }
+  assert.deepEqual(counts, { changed: 2, baselineMiss: 2, projectedMiss: 1, falseEscalation: 1 });
 });
