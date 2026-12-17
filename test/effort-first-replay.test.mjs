@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replayAuto, replayEffortFirst, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, shadowHarness, step, traceOf } from './harness.mjs';
-import { assistant, jevResponse, user } from './helpers.mjs';
+import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
 async function capture() {
   const h = shadowHarness();
@@ -110,4 +110,67 @@ test('integrated candidate keeps the current model where classic Auto switches f
   assert.equal(candidate.status, 'ok');
   assert.deepEqual(classic[1].pair, { model: 'claude-haiku-5-5', effort: 'high' });
   assert.deepEqual(candidate.rows[1].pair, { model: 'claude-opus-5-5', effort: 'xhigh' });
+});
+
+test('candidate continuation uses its own 5.x first effort when Table started on a non-message model', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-sonnet-5-5');
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      models: {
+        haiku: { id: 'synthetic-non-message', capability: { high: 1 } },
+        sonnet: { input: 100, output: 100, capability: { medium: { default: 0, ops: 0, code: 2 } } },
+        opus: {
+          capability: {
+            medium: { default: 1, ops: 2, code: 1 },
+            high: { default: 2, ops: 2, code: 3 },
+            xhigh: { default: 2, ops: 2, code: 3 },
+          },
+        },
+      },
+      policy: { reviewEveryRequests: 0, minDwellRequests: 0 },
+    }),
+  );
+  answering(h, jevResponse('medium', { medium: 0.95, high: 0.05 }, 0, { ops: 0.9, code: 0.1 }, 'execute'));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-5' }));
+  h.messages(async () => [user('Synthetic'), assistant('running', ['Bash']), toolResult('ok')]);
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', index: 1, messageCount: 3 }));
+  h.messages(async () => [
+    user('Synthetic'),
+    assistant('running', ['Bash']),
+    toolResult('ok'),
+    assistant('fixing', ['Edit']),
+    toolResult('ok'),
+  ]);
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', index: 2, messageCount: 5 }));
+  await h.event('turn.complete', { turnId: 't1' });
+  const record = traceOf(h);
+  const table = replayTable(record);
+  assert.deepEqual(table.mismatches, []);
+  assert.deepEqual(table.rows[0].pair, { model: 'synthetic-non-message', effort: 'high' });
+  assert.deepEqual(table.rows[2].pair, { model: 'synthetic-non-message', effort: 'high' });
+  const last = record.events.filter((event) => event.type === 'request').at(-1);
+  assert.equal(
+    last.operations.some((op) => op.wireHold),
+    false,
+  );
+  const side = evidence(record);
+  const held = replayEffortFirst(record, side);
+  assert.equal(held.status, 'ok');
+  assert.deepEqual(held.rows[0].pair, { model: 'claude-opus-5-5', effort: 'medium' });
+  assert.deepEqual(held.rows[2].pair, { model: 'claude-sonnet-5-5', effort: 'medium' });
+  // Without per-message control, high on Opus is eligible; applying a hold after ranking would send an under-rated pair.
+  const unheldSide = structuredClone(side);
+  for (const entry of unheldSide[last.seq]) entry.effortPerMessage = false;
+  const unheld = replayEffortFirst(record, unheldSide);
+  assert.equal(unheld.status, 'ok');
+  assert.deepEqual(unheld.rows[2].pair, { model: 'claude-opus-5-5', effort: 'high' });
+  delete side[last.seq][0].effortPerMessage;
+  const missing = replayEffortFirst(record, side);
+  assert.equal(missing.status, 'unsupported');
+  assert.equal(missing.rows, undefined);
 });
