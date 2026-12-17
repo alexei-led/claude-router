@@ -234,7 +234,13 @@ import {
   routeSnapshot,
   switchView,
 } from '../lib/view.mjs';
-import { holdWireEffort, holdWirePair, wireEffortSupported, wireHoldOf } from '../lib/wire-effort.mjs';
+import {
+  holdWireEffort,
+  holdWirePair,
+  takesEffortPerMessage,
+  wireEffortSupported,
+  wireHoldOf,
+} from '../lib/wire-effort.mjs';
 
 // The engine follows $ only into functions declared in this file, never across an import: every helper that takes $
 // lives here, and the pure parts live in lib/.
@@ -2051,7 +2057,7 @@ async function suspendFirst($, router, send, request, response) {
   )
     return;
   const model = response.usage?.model;
-  if (response.stopReason !== null && (!model || isSameModel(request.model, model))) return;
+  if (!send.nativeFallback && response.stopReason !== null && (!model || isSameModel(request.model, model))) return;
   router.firstEffort = { ...first, suspended: true };
   await $.state.set(FIRST, router.firstEffort);
 }
@@ -2072,6 +2078,20 @@ function rememberServedEffort(router, turnId, request, response) {
     : null;
 }
 
+// Never rewrite a pass-through. The engine event can name an effort that a
+// per-message tool request cannot use, so observe the first effort or unknown.
+function nativeObservation(router, send, request) {
+  const cfg = send.autoConfig;
+  if (!cfg?.effortPerMessage || !(request.index > 0) || !takesEffortPerMessage(request.model)) return request;
+  const first = router.firstEffort;
+  if (first?.sessionId !== send.sessionId || first?.turnId !== request.turnId) return { ...request, effort: null };
+  const hold = wireHoldFor(router, cfg, request);
+  if (!hold) return request;
+  const efforts = modelSpec(cfg, request.model)?.efforts;
+  const supported = efforts?.includes(hold.effort) || (efforts?.length && Number.isFinite(hold.effort));
+  return { ...request, effort: supported ? hold.effort : null };
+}
+
 function nativeReason(loop, reason) {
   return reason === 'no-route-native' && loop.decision?.reason === 'history-incompatible'
     ? 'history-incompatible'
@@ -2086,13 +2106,15 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
   const auto = turn.config.routingEngine === 'auto';
   const loop =
     reason === 'manual' && auto ? { ...previous, auto: null, route: null, decision: null, turnId: null } : previous;
+  const observedRequest = nativeObservation(router, next, e);
+  next.nativeFallback = ['no-route-native', 'native-fallback'].includes(reason);
   const context = await contextOf($, loop);
   await choiceView($, router, next.wire, {
     nativeModel,
     selectedModel: e.model,
     actualModel: null,
     routeSnapshot: reason === 'no-route-native' ? (next.wire?.view ?? router.view)?.routeSnapshot : null,
-    effort: e.effort ?? null,
+    effort: observedRequest.effort ?? null,
     reason: nativeReason(loop, reason),
     fallback: null,
     contextTokens: context.tokens,
@@ -2103,18 +2125,18 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     traceRequest(router, e, turn, e, reason === 'manual' ? 'manual' : 'auto', loop);
   const response = yield* sendMain($, router, e, next, turn.config);
   if (!next.signal.aborted && (await $.session.id()) === sessionId) {
-    rememberServedEffort(router, e.turnId, e, response);
+    rememberServedEffort(router, e.turnId, observedRequest, response);
     const at = Date.now();
     const cfg = auto ? turn.config : router.config;
     let observed = observeAndLearn(router, cfg, loop, {
       usage: response.usage,
       requestedModel: e.model,
-      effort: e.effort ?? null,
+      effort: observedRequest.effort ?? null,
       stopReason: response.stopReason,
       now: at,
       ttl: await cacheTtlOf($),
     });
-    const suspends = ['no-route-native', 'native-fallback'].includes(reason);
+    const suspends = next.nativeFallback;
     // An outage turn ran a model routing did not select, so it becomes auto's incumbent too. Its later steps stay the
     // outage's, so nothing is suspended.
     if (
@@ -2126,7 +2148,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
       observed = {
         ...observeAutoFallback(cfg, observed, {
           requestedModel: e.model,
-          effort: e.effort,
+          effort: observedRequest.effort,
           usage: response.usage,
         }),
         ...(suspends ? { suspended: true } : {}),
@@ -2139,7 +2161,15 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     // off. Once a decision exists, the last routed route is kept, as for every model.
     if (reason === 'manual' && !loop.decision && !auto) observed.route = ownRoute(router.config, e.model);
     // Routing chose nothing here, so the reply is not counted; your model's cache still follows it.
-    const compared = await compareYours($, router, loop, response, e.effort ?? null, nativeModel, cfg);
+    const compared = await compareYours(
+      $,
+      router,
+      loop,
+      response,
+      replyEffort(observedRequest, response),
+      nativeModel,
+      cfg,
+    );
     if (compared) observed.yoursBy = compared.states;
     const pending = mergeAgentClears(router, observed);
     observed = pending.loop;
@@ -2157,7 +2187,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
       await updateView($, router, {
         ...responseMetrics(router.view, response, null, Date.now()),
         delegatedModel: e.model,
-        delegatedEffort: e.effort ?? null,
+        delegatedEffort: observedRequest.effort ?? null,
       });
   } else if (turn.config.routingEngine === 'shadow' && !next.signal.aborted) router.trace?.reasons.add('aborted');
   return response;
@@ -2880,6 +2910,11 @@ async function publishReply(
     });
 }
 
+// Substitutions identify the responding model, but not the effort it used.
+function replyEffort(request, response) {
+  return isSameModel(request.model, response.usage?.model) ? (request.effort ?? null) : null;
+}
+
 // A routed reply written to the loop at `loopVersion`, then published: the view's metrics and the reply's usage entry
 // for routing vs your model. A lost write publishes nothing.
 async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
@@ -2904,7 +2939,8 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     observed.switchedAt = loop.auto.savedPin.switchedAt;
     observed.servedRoute = loop.auto.savedPin.servedRoute;
   }
-  const compared = await compareYours($, router, loop, response, request.effort ?? null, nativeModel, cfg);
+  const effort = replyEffort(request, response);
+  const compared = await compareYours($, router, loop, response, effort, nativeModel, cfg);
   if (compared) observed.yoursBy = compared.states;
   // A model replied while this request was in flight (clearAgentHeld): its streak ends in the same write, so the
   // pending clear never loses this reply's usage to a version conflict.
@@ -2936,7 +2972,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
         ? 'comparison'
         : (unpricedCause(cfg, {
             usage: response.usage,
-            served: { model: response.usage.model, effort: request.effort ?? null },
+            served: { model: response.usage.model, effort },
             yours: { model: nativeModel },
             ttl: compared.ttl,
           }) ?? 'error');
@@ -2950,7 +2986,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
       compared: compared ?? { reply: null },
       observedUsd,
       tier,
-      route: `${idOf(response.usage?.model ?? request.model)}@${request.effort ?? 'session'}`,
+      route: `${idOf(response.usage?.model ?? request.model)}@${effort ?? 'session'}`,
       yours: idOf(nativeModel),
       byId: Object.fromEntries(Object.entries(compared?.replies ?? {}).map(([alias, r]) => [cfg.models[alias].id, r])),
       usage: response.usage,
@@ -2959,7 +2995,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
       cacheLoss: compared?.ttl
         ? cacheLossOf(cfg, loop, {
             usage: response.usage,
-            effort: request.effort ?? null,
+            effort,
             ttl: compared.ttl,
             now: at,
             requested: request.model,
@@ -4415,7 +4451,8 @@ async function saveReply($, next, observed, version) {
 async function* forwardMain($, router, request, send, next) {
   if (send.wire?.authorized && send.wire.live()) send.wire.commit = saveDispatch($, send.wire.authorized);
   const saved = rememberFirstEffort($, router, request, send).catch(() => {});
-  const shown = send.wire ? publishDispatch($, router, request, send).catch(() => {}) : null;
+  const observedRequest = send.wire?.authorized ? request : nativeObservation(router, send, request);
+  const shown = send.wire ? publishDispatch($, router, observedRequest, send).catch(() => {}) : null;
   let response;
   try {
     response = yield* next(request);
@@ -4428,11 +4465,11 @@ async function* forwardMain($, router, request, send, next) {
   // A lost decision write cannot update the winning loop. The request and its reply
   // still own the display until a newer turn takes over.
   if (send.wire?.live() && !send.wire.authorized && !send.wire.nativePass) {
-    rememberServedEffort(router, request.turnId, request, response);
+    rememberServedEffort(router, request.turnId, observedRequest, response);
     await updateView($, router, {
       ...responseMetrics(router.view, response, null, Date.now()),
       delegatedModel: request.model,
-      delegatedEffort: request.effort ?? null,
+      delegatedEffort: observedRequest.effort ?? null,
     }).catch(() => {});
   }
   return response;
@@ -4908,8 +4945,8 @@ async function* mainStep($, router, e, next) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'manual', router);
   }
   if (
-    (loop.turnId === e.turnId && isNativeFallback(loop, e.model)) ||
-    !(await knownFirstEffort($, router, cfg, e, sessionId))
+    !(await knownFirstEffort($, router, cfg, e, sessionId)) ||
+    (loop.turnId === e.turnId && isNativeFallback(loop, e.model))
   ) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);
   }

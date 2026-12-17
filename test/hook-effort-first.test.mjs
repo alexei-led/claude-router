@@ -471,7 +471,9 @@ test('a rejected review write cannot publish its switch, advice, or request', as
   await drain(h.step(incoming));
   assert.equal(rejected, true);
   assert.deepEqual(h.requests.at(-1), incoming);
-  assert.equal(h.view().effort, 'low');
+  // Native forwarding leaves low on the event, but the 5.x tool step keeps medium.
+  assert.equal(h.view().effort, step.effort);
+  assert.equal(h.view().delegatedEffort, step.effort);
   assert.ok(!views.some((v) => v.lastSwitch?.to.model === opus || v.adviceChoice === 'high'));
   assert.ok(!h.toasts.some((t) => t.includes('Opus')));
 });
@@ -570,7 +572,10 @@ for (const kind of ['failure', 'substitution']) {
     await drain(resumed.step(echo));
     assert.deepEqual(resumed.requests.at(-1), echo);
     assert.equal(resumed.loop().suspended, true);
+    assert.equal(resumed.loop().auto.incumbent.effort, step.effort);
+    assert.equal(resumed.loop().auto.incumbentOrigin, 'external-fallback');
     resumed.settings({});
+    answering(resumed, high);
     await resumed.event('turn.start', { turnId: 'later', text: 'Another' });
     await drain(resumed.step({ ...step, turnId: 'later', messageCount: 4 }));
     assert.equal(resumed.loop().decision.reason, 'reentry');
