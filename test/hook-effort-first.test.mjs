@@ -170,7 +170,8 @@ for (const [from, to] of [
       await command(h, 'pin high');
       const next = fixture({ autoPolicy: to }, h);
       const calls = answering(next, high);
-      const fallback = { ...tool, model: sonnet, effort: 23 };
+      // Echo the original model: a third model would trigger fallback even without suspension.
+      const fallback = { ...tool, effort: 23 };
       await drain(next.step(fallback));
       await drain(next.step({ ...fallback, index: 2 }));
       assert.deepEqual(next.requests, [fallback, { ...fallback, index: 2 }]);
@@ -180,6 +181,30 @@ for (const [from, to] of [
       await drain(next.step({ ...step, turnId: 'next' }));
       assert.equal(next.loop().decision.pinned, true);
       assert.equal(next.view().pendingPin, null);
+    });
+  }
+
+  for (const reply of ['failure', 'substitution', 'last substitution']) {
+    test(`${from} to ${to}: the next unpinned turn reenters from the actual ${reply} fallback`, async () => {
+      const h = fixture({ autoPolicy: from });
+      answering(h, high);
+      await start(h);
+      await drain(h.step(step, reply === 'failure' ? { stopReason: null, usage: null } : { usage: { model: opus } }));
+      assert.equal(h.requests[0].model, sonnet);
+      const next = fixture({ autoPolicy: to }, h);
+      if (reply !== 'last substitution') {
+        await drain(next.step({ ...tool, model: opus, effort: 'high' }));
+        assert.equal(next.requests[0].model, opus);
+        assert.equal(next.loop().auto.incumbentId, opus);
+        assert.equal(next.loop().auto.incumbentOrigin, 'external-fallback');
+        assert.deepEqual(next.loop().auto.state.votes, []);
+      }
+      await next.event('turn.start', { turnId: 'again', text: 'Another' });
+      await drain(next.step({ ...step, turnId: 'again', messageCount: 4 }));
+      assert.equal(next.loop().decision.reason, 'reentry');
+      assert.equal(next.requests.at(-1).model, step.model);
+      assert.equal(next.loop().auto.incumbentOrigin, null);
+      assert.equal(next.loop().auto.state.turn, 1);
     });
   }
 

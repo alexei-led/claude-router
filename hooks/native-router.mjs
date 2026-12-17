@@ -4549,7 +4549,10 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
     // A policy swap does not start a new turn. Keep the engine's fallback and one-turn
     // controls. The old generation forces fresh demand even on a running pin.
     const sameTurn = loop.activeEngine === cfg.routingEngine && loop.turnId === turnId;
-    const pinned = sameTurn && loop.auto?.savedPin;
+    const keepAuto =
+      loop.activeEngine === cfg.routingEngine &&
+      loop.auto &&
+      (sameTurn || loop.auto.fallback || loop.auto.incumbentOrigin === 'external-fallback');
     loop = {
       ...loop,
       lastRoute: fresh.lastRoute,
@@ -4561,7 +4564,20 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
       suspended: sameTurn && loop.suspended,
       reviewedAt: loop.requests,
       observedFrom: null,
-      auto: pinned ? { ...loop.auto, version: autoStateVersion(cfg) } : null,
+      // Preserve the physical owner until Auto can re-enter. stateFor reinitializes votes
+      // from the new generation; no advice or activity crosses the policy boundary.
+      auto: keepAuto
+        ? {
+            version: autoStateVersion(cfg),
+            generation: loop.generation,
+            state: initialAutoState({ demand: TIERS.indexOf(cfg.baselineTier) }),
+            incumbent: loop.auto.incumbent,
+            incumbentId: loop.auto.incumbentId,
+            incumbentOrigin: loop.auto.incumbentOrigin,
+            savedPin: loop.auto.savedPin,
+            fallback: loop.auto.fallback,
+          }
+        : null,
       shadow: undefined,
       generation: loop.generation + 1,
       activeEngine: cfg.routingEngine,
