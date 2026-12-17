@@ -393,7 +393,7 @@ If Opus replied at `high`, `/router effort up` requests Opus at `xhigh` for the 
 - The pane's **Effort −** and **+** do the same.
 - The band shows a pending change with the model, effort and cache class. `shared`, `separate`, `disabled` and `unknown` describe the provider's cache contract. They do not promise a hit.
 - Without a matched served reply, or with an unsupported level, the command says why and changes nothing. After a tool continuation changed the effort, wait for a new reply before stepping again. `/clear` forgets the last reply.
-- If the choice becomes unavailable at use, the band says `effort unavailable · your request` and Claude Code's request stands.
+- If the choice becomes unavailable at use, the band says `effort unavailable · your request` and Claude Code's request stands. Auto checks the [cold-write cap](configuration.md#policy-and-modes) again on tool steps. Recent cache misses can change the result.
 - It selects no other model and does not change the task's demand. A newer pin or effort choice replaces the pending one.
 
 ### The route line
