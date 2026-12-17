@@ -22,19 +22,36 @@ function measure(rows, field, successes) {
   return { known, perSuccess: priced && successes && Number.isFinite(known) ? known / successes : null };
 }
 
+// Keep the frozen task and repeat order, not the (randomized) execution order.
+function flips(plan, grades) {
+  const differences = [];
+  for (const { task, mode, repeat } of plan) {
+    const cell = { task, mode, repeat };
+    const candidatePassed = grades.get(key(cell, 'effort-first'));
+    for (const control of ARMS)
+      if (candidatePassed !== grades.get(key(cell, control)))
+        differences.push({ ...cell, control, candidatePassed });
+  }
+  return differences;
+}
+
 export function summarizeTrial(plan, rows) {
   const pending = new Set();
   for (const cell of plan) {
-    if (!cell.task || !cell.mode || !Number.isSafeInteger(cell.repeat) || cell.repeat < 1)
+    if (typeof cell.task !== 'string' || !cell.task || !['balanced', 'cost', 'quality'].includes(cell.mode) ||
+      !Number.isSafeInteger(cell.repeat) || cell.repeat < 1)
       throw new Error('Invalid trial plan cell');
     for (const arm of ARMS) pending.add(key(cell, arm));
   }
   if (!pending.size || pending.size !== plan.length * ARMS.length) throw new Error('Empty or duplicate trial plan');
 
+  const grades = new Map();
   let complete = true;
   for (const row of rows) {
     if (!ARMS.includes(row.arm)) throw new Error('Unknown trial arm');
-    if (!pending.delete(key(row, row.arm)) || typeof row.passed !== 'boolean') complete = false;
+    const id = key(row, row.arm);
+    if (!pending.delete(id) || typeof row.passed !== 'boolean') complete = false;
+    else grades.set(id, row.passed);
   }
   complete &&= pending.size === 0;
   const arms = {};
@@ -47,5 +64,5 @@ export function summarizeTrial(plan, rows) {
       cash: measure(attempts, 'cash', passed),
     };
   }
-  return { complete, arms };
+  return { complete, arms, discordances: complete ? flips(plan, grades) : null };
 }

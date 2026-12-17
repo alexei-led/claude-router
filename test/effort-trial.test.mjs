@@ -74,3 +74,26 @@ test('an empty or duplicate plan cannot define the denominator', () => {
   assert.throws(() => summarizeTrial([], []), /plan/);
   assert.throws(() => summarizeTrial([...plan, plan[0]], rows), /plan/);
 });
+
+test('equal totals cannot hide opposite outcomes by family or repeat', () => {
+  const cases = [...plan, ...plan.map((cell) => ({ ...cell, task: 'second' }))];
+  const input = [...rows, ...rows.map((row) => ({ ...row, task: 'second' }))].map((row) => ({
+    ...row,
+    passed: row.arm === 'effort-first' ? row.task === 'second' : row.task === 'first',
+  }));
+  const result = summarizeTrial(cases, input.reverse());
+  assert.equal(result.arms.table.passed, result.arms['effort-first'].passed);
+  assert.deepEqual(
+    result.discordances.filter((row) => row.control === 'table'),
+    cases.map((cell) => ({
+      ...cell,
+      control: 'table',
+      candidatePassed: cell.task === 'second',
+    })),
+  );
+  assert.equal(result.discordances.length, 16);
+});
+
+test('incomplete data cannot masquerade as zero discordances', () => {
+  assert.equal(summarizeTrial(plan, rows.slice(1)).discordances, null);
+});
