@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
+import { answering, band, CONFIG, drain, harness, JEV_KEY, press, start, step, texts } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
 const low = jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce');
@@ -300,14 +300,18 @@ for (const twice of [false, true]) {
   });
 }
 
-test('an excluded native model is not dispatched when the only alternative lacks the held effort', async () => {
-  const h = fixture({
+function restricted() {
+  return fixture({
     models: {
       haiku: { autoUse: { balanced: 'never' } },
       sonnet: { capability: { medium: 1 } },
       opus: { efforts: ['xhigh'], capability: { xhigh: 3 } },
     },
   });
+}
+
+test('an excluded native model is not dispatched when the only alternative lacks the held effort', async () => {
+  const h = restricted();
   await start(h);
   await drain(h.step(step));
   assert.equal(h.requests[0].model, sonnet);
@@ -317,17 +321,159 @@ test('an excluded native model is not dispatched when the only alternative lacks
   assert.equal(h.requests.length, 1);
 });
 
-test('a continuation that loses its write sends only the native request', async () => {
-  const h = fixture();
+test('a late correction opens an initially empty candidate pool before native refusal', async () => {
+  const h = restricted();
   await start(h);
   await drain(h.step(step));
   h.settings({ availableModels: ['opus'] });
+  const event = { ...tool };
   const { set } = h.$.state;
-  h.$.state.set = (ref, value, options) =>
-    ref.key === 'loops' ? { isSet: false, version: 9 } : set(ref, value, options);
+  h.$.state.set = async (ref, value, options) => {
+    const written = await set(ref, value, options);
+    if (ref.id === 'main' && value.decision?.reason === 'no-route-native') event.index = 0;
+    return written;
+  };
+  await drain(h.step(event));
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[1].model, opus);
+  assert.equal(h.requests[1].effort, 'xhigh');
+  assert.equal(h.view().routeSnapshot?.route, 'opus@xhigh');
+  assert.equal(h.loop().auto.state.turn, 1);
+});
+
+for (const failure of ['rejected', 'thrown']) {
+  test(`a ${failure} continuation write shows only the native request in both surfaces and the route line`, async () => {
+    const h = fixture();
+    await start(h);
+    await drain(h.step(step));
+    h.settings({ availableModels: ['opus'] });
+    const { set } = h.$.state;
+    const visible = [];
+    h.$.state.set = async (ref, value, options) => {
+      if (ref.key === 'view') visible.push(value);
+      if (ref.key === 'loops' && ref.id === 'main') {
+        if (failure === 'thrown') throw new Error('unavailable');
+        return { isSet: false, version: 9 };
+      }
+      return set(ref, value, options);
+    };
+    await drain(h.step(tool));
+    assert.deepEqual(h.requests, [step, tool]);
+    assert.equal(h.loop().requests, 1);
+    assert.ok(
+      !visible.some(
+        (view) =>
+          view.selectedModel === opus ||
+          view.lastSwitch?.to?.model === opus ||
+          view.routeSnapshot?.route?.startsWith('opus@'),
+      ),
+    );
+    const view = h.view();
+    assert.equal(view.selectedModel, tool.model);
+    assert.equal(view.actualModel, tool.model);
+    assert.equal(view.effort, tool.effort);
+    assert.equal(view.routeSnapshot, null);
+    assert.match((await band(h)).line, /Haiku/);
+    for (const surface of ['terminal', 'desktop'])
+      assert.match(texts(await h.render(undefined, surface)).join(' '), /Haiku/);
+    await h.event('turn.complete', { turnId: step.turnId });
+    const line = h.state.get('lines:rl-t1').value;
+    assert.equal(line.model, tool.model);
+    assert.equal(line.effort, tool.effort);
+  });
+}
+
+test('a rejected review write cannot publish its switch, advice, or request', async () => {
+  const h = fixture({ policy: { reviewEveryRequests: 1 } });
+  await start(h);
+  await drain(h.step(step));
+  answering(h, high);
   await drain(h.step(tool));
-  assert.deepEqual(h.requests, [step, tool]);
-  assert.equal(h.loop().requests, 1);
+  await tick();
+  const { set } = h.$.state;
+  let rejected = false;
+  const views = [];
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.key === 'view') views.push(value);
+    if (ref.id === 'main' && value.decision?.model === opus) {
+      rejected = true;
+      return { isSet: false, version: 99 };
+    }
+    return set(ref, value, options);
+  };
+  const incoming = { ...tool, index: 2, effort: 'low' };
+  await drain(h.step(incoming));
+  assert.equal(rejected, true);
+  assert.deepEqual(h.requests.at(-1), incoming);
+  assert.equal(h.view().effort, 'low');
+  assert.ok(!views.some((v) => v.lastSwitch?.to.model === opus || v.adviceChoice === 'high'));
+  assert.ok(!h.toasts.some((t) => t.includes('Opus')));
+});
+
+for (const action of ['pin high', 'effort up']) {
+  for (const interrupt of ['new turn', 'reload']) {
+    test(`${interrupt} after a successful decision write does not spend or lock ${action}`, async () => {
+      const h = fixture();
+      await start(h);
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: step.turnId });
+      await command(h, action);
+      await h.event('turn.start', { turnId: 'pending', text: 'Next' });
+      const { set } = h.$.state;
+      let interrupted = false;
+      const logs = [];
+      h.$.ui.log = (text) => logs.push(text);
+      h.$.state.set = async (ref, value, options) => {
+        const result = await set(ref, value, options);
+        if (!interrupted && ref.id === 'main' && value.decision?.pinned && result.isSet) {
+          interrupted = true;
+          if (interrupt === 'reload') await h.event('session.start', { cwd: '/fixture' });
+          else await h.event('turn.start', { turnId: 'replacement', text: 'Replacement' });
+        }
+        return result;
+      };
+      const event = { ...step, turnId: 'pending' };
+      await drain(h.step(event));
+      assert.equal(interrupted, true);
+      assert.deepEqual(h.requests.at(-1), event);
+      assert.notEqual(h.view().selectedModel, sonnet);
+      assert.ok(!logs.some((text) => text.startsWith('router decision ')));
+      if (action === 'pin high') {
+        assert.equal(h.view().pendingPin, 'high');
+        await press(h, 'pin', 'none');
+        assert.equal(h.view().pendingPin, null);
+      } else {
+        assert.equal(h.view().pendingEffort?.effort, 'high');
+        assert.match((await command(h, 'effort cancel')).text, /cancelled/);
+      }
+    });
+  }
+}
+
+test('a rejected reassessment write leaves the pin available for cancellation', async () => {
+  const h = fixture();
+  await start(h);
+  const read = h.$.settings.read;
+  h.$.settings.read = async () => null;
+  await drain(h.step(step));
+  h.$.settings.read = read;
+  await command(h, 'pin high');
+  const event = { ...step };
+  const { set } = h.$.state;
+  let writes = 0;
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.id === 'main' && value.decision?.pinned) {
+      if (++writes === 2) return { isSet: false, version: 8 };
+      event.index = 1;
+    }
+    return set(ref, value, options);
+  };
+  await drain(h.step(event));
+  assert.equal(writes, 2);
+  assert.deepEqual(h.requests, [step, event]);
+  assert.equal(h.view().pendingPin, 'high');
+  await press(h, 'pin', 'none');
+  assert.equal(h.view().pendingPin, null);
 });
 
 test('a rejected first decision cannot spend a pin or dispatch the discarded request', async () => {
