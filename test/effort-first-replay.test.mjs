@@ -371,7 +371,7 @@ test('off and on without a manual request reinitializes candidate from the nativ
       policy: { reviewEveryRequests: 0, minDwellRequests: 8 },
     }),
   );
-  answering(h, jevResponse('low', { low: 1 }));
+  answering(h, jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce'), jevResponse('low', { low: 1 }));
   await h.event('session.start', { cwd: '/fixture' });
   await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
   await drain(h.step(step));
@@ -388,6 +388,8 @@ test('off and on without a manual request reinitializes candidate from the nativ
   assert.equal(result.status, 'ok');
   assert.equal(result.rows[0].pair.model, 'claude-sonnet-5-5');
   assert.equal(result.rows[1].pair.model, 'claude-haiku-5-5');
+  assert.equal(result.rows[0].activity, 'code');
+  assert.equal(result.rows[1].activity, null);
 });
 
 test('effort override continuation uses the same learned cache evidence as live Auto', async (t) => {
