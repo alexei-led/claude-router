@@ -144,7 +144,9 @@ For ordinary work, Auto compares the qualified pairs on the current physical mod
 
 - If the current pair falls short, try the lowest adequate effort. If none qualifies, keep the classic target.
 - If demand fell below the last accepted demand, try the lowest adequate effort. Keep the current pair if an effort change risks cache loss.
-- Otherwise keep the adequate pair. Without usable advice, do not reduce effort on that pair.
+- Otherwise keep the adequate pair.
+
+Without usable advice, keep an adequate current pair. If it falls short, use the classic target. The [classifier outage rules](architecture.md#classifier-failures) still apply.
 
 A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
@@ -205,7 +207,9 @@ The adapter keeps its state in the main loop as `loop.auto`. A decision and its 
 | `savedPin`, `fallback` | What to restore after a one-turn pin |
 | `version`, `generation` | The schema version and the history that the state belongs to |
 
-A move compares the demand with `routedDemand`, not with the last turn's demand. A blocked move changes neither, so it stays pending. `same-route` accepts the new demand without a switch.
+A move compares voted demand with `routedDemand`, the last demand that the route accepted. A blocked move can change voted demand but leaves `routedDemand` unchanged. The move stays pending.
+
+Normally, `same-route` accepts the new demand without a switch. In effort-first Auto, a temporary effort hold can block a qualified upgrade. If the selected pair falls short, the higher demand stays pending. The next turn must still pass the upgrade tests.
 
 | Event | Effect |
 | --- | --- |
