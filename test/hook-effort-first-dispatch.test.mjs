@@ -128,3 +128,27 @@ for (const autoPolicy of ['classic', 'effort-first']) {
     });
   }
 }
+
+test('a hold discovered at the last check cannot consume a delayed effort override', async () => {
+  const h = fixture({ models: { haiku: { capability: { medium: 1 } } } });
+  await start(h);
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: step.turnId });
+  await command(h, 'effort up');
+  const event = { ...step, turnId: 'retry' };
+  await h.event('turn.start', { turnId: event.turnId, text: 'Another' });
+  const { read } = h.$.settings;
+  h.$.settings.read = async () => null;
+  await drain(h.step({ ...event }));
+  h.$.settings.read = read;
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    const result = await set(ref, value, options);
+    if (ref.id === 'main') event.index = 1;
+    return result;
+  };
+  await drain(h.step(event));
+  assert.deepEqual(h.requests.at(-1), event);
+  assert.equal(h.view().pendingEffort?.effort, 'high');
+  assert.notEqual(h.loop().decision.reason, 'effort-up');
+});

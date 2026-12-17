@@ -333,9 +333,10 @@ function createRouter(options) {
     lastRequested: /** @type {string | null} */ (null),
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
-    firstEffort: /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null} | null} */ (
-      null
-    ),
+    firstEffort:
+      /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, suspended?:boolean} | null} */ (
+        null
+      ),
     // The latest main turn's id: `StopFailure` carries none, and its failure row belongs to that turn.
     mainTurnId: /** @type {string | null} */ (null),
     // The main turn whose API error held something, and the main turn that completed on an error: the engine raises
@@ -2004,7 +2005,7 @@ async function contextOf($, loop) {
 const FIRST = { ...LOOP, id: 'first' };
 
 async function rememberFirstEffort($, router, request, send) {
-  if (router.sessionEpoch !== send.sessionEpoch || send.wire?.live() === false) return;
+  if (!send.current() || send.wire?.live() === false) return;
   router.lastServedEffort = null;
   if (request.index !== 0) return;
   const first = {
@@ -2018,23 +2019,41 @@ async function rememberFirstEffort($, router, request, send) {
 }
 
 async function knownFirstEffort($, router, cfg, e, sessionId) {
-  if (cfg.routingEngine !== 'auto' || !cfg.effortPerMessage || !(e.index > 0)) return true;
+  if (cfg.routingEngine !== 'auto' || !(e.index > 0)) return true;
   const matches = (pair) => pair?.sessionId === sessionId && pair.turnId === e.turnId;
   const previous = router.firstEffort;
-  if (matches(previous)) return true;
+  if (matches(previous)) return !previous?.suspended;
   const epoch = router.sessionEpoch;
   const first = (await $.state.get(FIRST).catch(() => null))?.value;
   if (router.sessionEpoch !== epoch) return false;
-  if (router.firstEffort !== previous) return matches(router.firstEffort);
+  if (router.firstEffort !== previous) return matches(router.firstEffort) && !router.firstEffort?.suspended;
+  if (!matches(first)) return !cfg.effortPerMessage;
   if (
-    !matches(first) ||
     typeof first.model !== 'string' ||
     !first.model ||
     !(first.effort === null || EFFORTS.includes(first.effort) || Number.isFinite(first.effort))
   )
     return false;
   router.firstEffort = first;
-  return true;
+  return !first.suspended;
+}
+
+// Failure and substitution are host facts even when a competing write owns the
+// main loop. A model echo on the next tool step does not end native fallback.
+async function suspendFirst($, router, send, request, response) {
+  const first = router.firstEffort;
+  if (
+    !send.autoConfig ||
+    !send.current() ||
+    first?.turnId !== request.turnId ||
+    first?.sessionId !== send.sessionId ||
+    first?.suspended
+  )
+    return;
+  const model = response.usage?.model;
+  if (response.stopReason !== null && (!model || isSameModel(request.model, model))) return;
+  router.firstEffort = { ...first, suspended: true };
+  await $.state.set(FIRST, router.firstEffort);
 }
 
 function servedEffortMatches(router, turnId, request, response) {
@@ -2063,7 +2082,6 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
   // This dispatch did not use the selected route.
   rememberDispatch(router, e.turnId, null);
   if (reason === 'manual') router.afterDown = null;
-  const ref = { ...LOOP, id: 'main' };
   const turn = router.turnConfigs.get(e.turnId) ?? { config: router.config, configured: router.config };
   const auto = turn.config.routingEngine === 'auto';
   const loop =
@@ -2125,7 +2143,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     if (compared) observed.yoursBy = compared.states;
     const pending = mergeAgentClears(router, observed);
     observed = pending.loop;
-    const written = await $.state.set(ref, observed, { ifVersion: version });
+    const written = await saveReply($, next, observed, version);
     // Recorded as soon as the loop took it: a failure below must not leave the request to read as unanswered.
     if (turn.config.routingEngine === 'shadow') {
       if (written.isSet) recordTraceResponse(router, e, e, response, compared?.ttl, at);
@@ -2288,7 +2306,9 @@ async function writeTurnDecision($, router, turnId, selected, version, generatio
   if (generation !== null) router.turnPins.set(turnId, generation);
   if (wire) wire.claim = generation;
   try {
-    const written = await $.state.set({ ...LOOP, id: 'main' }, selected, { ifVersion: version });
+    // The candidate is still provisional. Reserve this revision without publishing
+    // a new vote, pin or startup marker to an overlapping turn.
+    const written = await $.state.set({ ...LOOP, id: 'main' }, wire?.before ?? selected, { ifVersion: version });
     if (!written.isSet && router.turnPins.get(turnId) === generation) router.turnPins.delete(turnId);
     return written;
   } catch (error) {
@@ -2862,7 +2882,7 @@ async function publishReply(
 
 // A routed reply written to the loop at `loopVersion`, then published: the view's metrics and the reply's usage entry
 // for routing vs your model. A lost write publishes nothing.
-async function observeRouted($, router, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
+async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
   let observed = observeAndLearn(router, cfg, loop, {
@@ -2890,7 +2910,7 @@ async function observeRouted($, router, { turnId, cfg, loop, loopVersion, reques
   // pending clear never loses this reply's usage to a version conflict.
   const pending = mergeAgentClears(router, observed);
   observed = pending.loop;
-  const written = await $.state.set({ ...LOOP, id: 'main' }, observed, { ifVersion: loopVersion });
+  const written = await saveReply($, next, observed, loopVersion);
   if (!written.isSet) {
     if (cfg.routingEngine === 'shadow') router.trace?.reasons.add('gap');
     return;
@@ -4345,7 +4365,7 @@ async function publishDispatch($, router, request, send) {
   const { wire } = send;
   const consume = releaseClaim(router, request.turnId, send);
   if (!wire.live()) return;
-  const decision = wire.authorized;
+  const decision = wire.authorized?.loop.decision;
   if (!decision) {
     rememberDispatch(router, request.turnId, null);
     return updateView($, router, {
@@ -4375,18 +4395,36 @@ async function publishDispatch($, router, request, send) {
   });
 }
 
-// The last eligibility check has passed. Start both writes synchronously with the send;
-// neither the pane nor a slow state write can create another approval window.
+// Only the actual dispatch can make the ranked loop authoritative. Start its write
+// with the send, not when choosing, so a later lost reply cannot erase a sent pin.
+async function saveDispatch($, authorized) {
+  const written = await $.state
+    .set({ ...LOOP, id: 'main' }, authorized.loop, { ifVersion: authorized.version })
+    .catch(() => null);
+  return written?.isSet ? written.version : null;
+}
+
+// A competing writer owns the loop after a lost dispatch write. Never retry it
+// with the original version, or use the winner's version to store our reply.
+async function saveReply($, next, observed, version) {
+  const ifVersion = next.wire?.authorized ? await next.wire.commit : version;
+  if (ifVersion == null) return { isSet: false };
+  return $.state.set({ ...LOOP, id: 'main' }, observed, { ifVersion });
+}
+
 async function* forwardMain($, router, request, send, next) {
+  if (send.wire?.authorized && send.wire.live()) send.wire.commit = saveDispatch($, send.wire.authorized);
   const saved = rememberFirstEffort($, router, request, send).catch(() => {});
   const shown = send.wire ? publishDispatch($, router, request, send).catch(() => {}) : null;
   let response;
   try {
     response = yield* next(request);
   } finally {
+    await send.wire?.commit;
     await saved;
     await shown;
   }
+  await suspendFirst($, router, send, request, response).catch(() => {});
   // A lost decision write cannot update the winning loop. The request and its reply
   // still own the display until a newer turn takes over.
   if (send.wire?.live() && !send.wire.authorized && !send.wire.nativePass) {
@@ -4413,6 +4451,8 @@ async function* dispatchStep($, router, e, next, step) {
     return yield* sendRouted($, router, e, next, step);
   }
   if (!wire.live()) return yield* next(e);
+  // A corrected tool-step index cannot turn a pending command into this turn's override.
+  if (loop.decision.effortOverride && wire.claim != null && e.index > 0) return yield* next(e);
   if (!loop.decision.effortOverride && loop.decision.reason !== CLASSIFIER_OUTAGE) {
     const hold = wireHoldFor(router, cfg, e);
     if (wireChanged(loop.decision, wire.hold, hold)) {
@@ -4424,7 +4464,7 @@ async function* dispatchStep($, router, e, next, step) {
           noAdvice: loop.noAdvice,
           checkpointPrefix: loop.checkpointPrefix,
         });
-        const written = await $.state.set({ ...LOOP, id: 'main' }, changed, { ifVersion: loopVersion });
+        const written = await $.state.set({ ...LOOP, id: 'main' }, wire.before, { ifVersion: loopVersion });
         if (!written.isSet || !wire.live()) return yield* next(e);
         loop = changed;
         loopVersion = written.version;
@@ -4444,15 +4484,13 @@ async function* dispatchStep($, router, e, next, step) {
       const finalHold = wireHoldFor(router, cfg, e);
       if (!revised || wireChanged(loop.decision, hold, finalHold)) {
         // A second change cannot authorize an unranked pair or a recovery-only native model.
-        const fallback = { ...wire.before, hasRoutedDecision: true, turnId: e.turnId, decision: null, suspended: true };
-        const saved = await $.state.set({ ...LOOP, id: 'main' }, fallback, { ifVersion: loopVersion });
-        if (!saved.isSet || !wire.live()) return yield* next(e);
+        const fallback = { ...wire.before, turnId: e.turnId, decision: null, suspended: true };
         wire.nativePass = true;
-        return yield* passMain($, e, next, fallback, saved.version, nativeModel, 'no-route-native', router);
+        return yield* passMain($, e, next, fallback, loopVersion, nativeModel, 'no-route-native', router);
       }
     }
   }
-  wire.authorized = loop.decision;
+  wire.authorized = { loop, version: loopVersion };
   return yield* sendRouted($, router, e, next, { ...step, loop, loopVersion });
 }
 
@@ -4526,7 +4564,7 @@ async function* sendRouted($, router, e, next, step) {
   if (withheld?.length) yield* withheld.splice(0);
   if (!next.signal.aborted && (await $.session.id()) === sessionId) {
     rememberServedEffort(router, e.turnId, request, response);
-    await observeRouted($, router, { turnId: e.turnId, cfg, loop, loopVersion, request, response, nativeModel });
+    await observeRouted($, router, next, { turnId: e.turnId, cfg, loop, loopVersion, request, response, nativeModel });
   }
   // A traced request stopped before its reply is recorded as unanswered when the turn is written (settleTrace). One
   // stopped before it was traced, or answered under another session, leaves the trace short of what routing did.
@@ -4804,14 +4842,14 @@ function clearUntrustedObserved(loop, loaded, turnId) {
     : loop;
 }
 
-// A candidate review may have changed votes even when the route and checkpoint stayed put.
-// Commit that state before dispatch. A lost compare-and-set cannot safely be retried.
-async function commitContinuation($, router, next, step) {
+// For the candidate, protect the review with a version check but keep its result
+// local through the final hold check. Other engines commit the checkpoint as before.
+async function reserveContinuation($, router, next, step) {
   const { cfg, loop, loopVersion, sessionId, wire } = step;
   const invalidated = invalidateChangedRouteCheckpoint(loop);
   if (invalidated === loop && !wire) return step;
   if (next.signal.aborted || (await $.session.id()) !== sessionId || wire?.live() === false) return null;
-  const written = await $.state.set({ ...LOOP, id: 'main' }, invalidated, { ifVersion: loopVersion });
+  const written = await $.state.set({ ...LOOP, id: 'main' }, wire?.before ?? invalidated, { ifVersion: loopVersion });
   if (!written.isSet) {
     traceGap(router, cfg.routingEngine);
     return null;
@@ -4910,9 +4948,9 @@ async function* mainStep($, router, e, next) {
     loopVersion = selected.version;
   } else if (loop.decision.reason !== CLASSIFIER_OUTAGE) {
     loop = await continueMain($, router, cfg, loop, e, context, nativeModel, availableModels, wire);
-    const committed = await commitContinuation($, router, next, { cfg, loop, loopVersion, sessionId, wire });
-    if (!committed) return yield* next(e);
-    ({ loop, loopVersion } = committed);
+    const reserved = await reserveContinuation($, router, next, { cfg, loop, loopVersion, sessionId, wire });
+    if (!reserved) return yield* next(e);
+    ({ loop, loopVersion } = reserved);
   }
   if (
     cfg.routingEngine === 'auto' &&

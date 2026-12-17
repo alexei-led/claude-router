@@ -379,7 +379,7 @@ test('a late correction opens an initially empty candidate pool before native re
   const { set } = h.$.state;
   h.$.state.set = async (ref, value, options) => {
     const written = await set(ref, value, options);
-    if (ref.id === 'main' && value.decision?.reason === 'no-route-native') event.index = 0;
+    if (ref.id === 'main' && h.requests.length === 1) event.index = 0;
     return written;
   };
   await drain(h.step(event));
@@ -461,7 +461,7 @@ test('a rejected review write cannot publish its switch, advice, or request', as
   const views = [];
   h.$.state.set = async (ref, value, options) => {
     if (ref.key === 'view') views.push(value);
-    if (ref.id === 'main' && value.decision?.model === opus) {
+    if (ref.id === 'main' && h.requests.length === 2) {
       rejected = true;
       return { isSet: false, version: 99 };
     }
@@ -478,7 +478,7 @@ test('a rejected review write cannot publish its switch, advice, or request', as
 
 for (const action of ['pin high', 'effort up']) {
   for (const interrupt of ['new turn', 'reload']) {
-    test(`${interrupt} after a successful decision write does not spend or lock ${action}`, async () => {
+    test(`${interrupt} after a successful reservation does not spend or lock ${action}`, async () => {
       const h = fixture();
       await start(h);
       await drain(h.step(step));
@@ -491,7 +491,7 @@ for (const action of ['pin high', 'effort up']) {
       h.$.ui.log = (text) => logs.push(text);
       h.$.state.set = async (ref, value, options) => {
         const result = await set(ref, value, options);
-        if (!interrupted && ref.id === 'main' && value.decision?.pinned && result.isSet) {
+        if (!interrupted && ref.id === 'main' && h.requests.length === 1 && result.isSet) {
           interrupted = true;
           if (interrupt === 'reload') await h.event('session.start', { cwd: '/fixture' });
           else await h.event('turn.start', { turnId: 'replacement', text: 'Replacement' });
@@ -501,6 +501,7 @@ for (const action of ['pin high', 'effort up']) {
       const event = { ...step, turnId: 'pending' };
       await drain(h.step(event));
       assert.equal(interrupted, true);
+      assert.equal(h.loop().turnId, step.turnId);
       assert.deepEqual(h.requests.at(-1), event);
       assert.notEqual(h.view().selectedModel, sonnet);
       assert.ok(!logs.some((text) => text.startsWith('router decision ')));
@@ -528,7 +529,7 @@ test('a rejected reassessment write leaves the pin available for cancellation', 
   const { set } = h.$.state;
   let writes = 0;
   h.$.state.set = async (ref, value, options) => {
-    if (ref.id === 'main' && value.decision?.pinned) {
+    if (ref.id === 'main' && h.requests.length === 1) {
       if (++writes === 2) return { isSet: false, version: 8 };
       event.index = 1;
     }
@@ -540,6 +541,112 @@ test('a rejected reassessment write leaves the pin available for cancellation', 
   assert.equal(h.view().pendingPin, 'high');
   await press(h, 'pin', 'none');
   assert.equal(h.view().pendingPin, null);
+  h.$.state.set = set;
+  await drain(h.step({ ...tool, index: 2 }));
+  assert.deepEqual(h.requests.at(-1), { ...tool, index: 2 });
+  assert.ok(!h.loop()?.auto?.savedPin);
+  assert.ok(!h.loop()?.hasRoutedDecision);
+  await h.event('turn.start', { turnId: 'later', text: 'Another' });
+  await drain(h.step({ ...step, turnId: 'later' }));
+  assert.equal(h.loop().auto.state.turn, 1);
+  assert.equal(h.loop().decision.pinned, false);
+});
+
+for (const kind of ['failure', 'substitution']) {
+  test(`a lost continuation write and native ${kind} leave the rest of the turn with the engine`, async () => {
+    const h = fixture();
+    await start(h);
+    await drain(h.step(step));
+    h.settings({ availableModels: ['opus'] });
+    const { set } = h.$.state;
+    h.$.state.set = async (ref, value, options) =>
+      ref.id === 'main' ? { isSet: false, version: 99 } : set(ref, value, options);
+    await drain(h.step(tool, kind === 'failure' ? { stopReason: null, usage: null } : { usage: { model: sonnet } }));
+    assert.equal(h.loop().requests, 1);
+    h.$.state.set = set;
+    const resumed = kind === 'failure' ? h : fixture({}, h);
+    resumed.settings({ availableModels: ['opus'] });
+    const echo = { ...tool, index: 2, effort: 23 };
+    await drain(resumed.step(echo));
+    assert.deepEqual(resumed.requests.at(-1), echo);
+    assert.equal(resumed.loop().suspended, true);
+    resumed.settings({});
+    await resumed.event('turn.start', { turnId: 'later', text: 'Another' });
+    await drain(resumed.step({ ...step, turnId: 'later', messageCount: 4 }));
+    assert.equal(resumed.loop().decision.reason, 'reentry');
+  });
+}
+
+test('a competing hold at dispatch cannot be overwritten by the reply', async () => {
+  const h = fixture();
+  await start(h);
+  const { set } = h.$.state;
+  let won;
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.id === 'main' && value.decision && !won) {
+      const before = h.loop();
+      won = await set(ref, { ...before, held: { [sonnet]: { until: 999999 } } }, options);
+    }
+    return set(ref, value, options);
+  };
+  await drain(h.step(step));
+  assert.equal(won?.isSet, true);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.state.get('loops:main').version, won.version);
+  assert.ok(h.loop().held[sonnet]);
+  assert.equal(h.loop().decision, null);
+});
+
+test('a superseded first decision cannot spend startup or seed the next vote', async () => {
+  const h = fixture({ mode: 'quality' });
+  await start(h);
+  const { set } = h.$.state;
+  let interrupted = false;
+  h.$.state.set = async (ref, value, opts) => {
+    const result = await set(ref, value, opts);
+    if (!interrupted && ref.id === 'main' && result.isSet) {
+      interrupted = true;
+      await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
+    }
+    return result;
+  };
+  await drain(h.step(step));
+  assert.equal(interrupted, true);
+  assert.deepEqual(h.requests, [step]);
+  assert.ok(!h.loop()?.hasRoutedDecision);
+  assert.ok(!h.loop()?.auto);
+  await drain(h.step({ ...step, turnId: 'replacement' }));
+  assert.equal(h.requests[1].model, sonnet);
+  assert.equal(h.loop().decision.reason, 'startup');
+  assert.equal(h.loop().auto.state.turn, 1);
+});
+
+test('a superseded review cannot move the incumbent or contribute votes on the next turn', async () => {
+  const h = fixture({ policy: { reviewEveryRequests: 1 } });
+  await start(h);
+  await drain(h.step(step));
+  answering(h, high);
+  await drain(h.step(tool));
+  await tick();
+  const committed = structuredClone(h.loop().auto);
+  const { set } = h.$.state;
+  let interrupted = false;
+  h.$.state.set = async (ref, value, opts) => {
+    const result = await set(ref, value, opts);
+    if (!interrupted && ref.id === 'main' && result.isSet) {
+      interrupted = true;
+      await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
+    }
+    return result;
+  };
+  await drain(h.step({ ...tool, index: 2 }));
+  assert.equal(interrupted, true);
+  assert.equal(h.requests.at(-1).model, step.model);
+  assert.deepEqual(h.loop().auto, committed);
+  answering(h, low);
+  await drain(h.step({ ...step, turnId: 'replacement', messageCount: 4 }));
+  assert.equal(h.requests.at(-1).model, step.model);
+  assert.equal(h.loop().auto.state.turn, 2);
 });
 
 test('a rejected first decision cannot spend a pin or dispatch the discarded request', async () => {
@@ -548,7 +655,7 @@ test('a rejected first decision cannot spend a pin or dispatch the discarded req
   await command(h, 'pin high');
   const { set } = h.$.state;
   h.$.state.set = async (ref, value, options) =>
-    ref.key === 'loops' && value.hasRoutedDecision ? { isSet: false, version: 0 } : set(ref, value, options);
+    ref.id === 'main' ? { isSet: false, version: 0 } : set(ref, value, options);
   await drain(h.step(step));
   assert.deepEqual(h.requests, [step]);
   assert.equal(h.view().pendingPin, 'high');
