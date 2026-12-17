@@ -53,6 +53,8 @@ Require [Table fidelity](../../evaluation.md#read-the-report) before any compari
 
 A recorded effort hold depends on Table's first model. It cannot always determine the hold for a different first model. Current [trace inputs](../../../lib/replay-trace.mjs) also omit learned cache evidence. Supply host effort support and required cache facts in isolated fixtures. Otherwise mark affected comparisons unsupported.
 
+The candidate uses [replayEffortFirst](../../../lib/replay.mjs) only in isolated comparisons. It needs verified history restrictions, ordered steps from index zero, and one response per request. Each operation needs explicit host support and cache evidence. If an off/on interval removes the decision during a turn, the comparison stops without results. These limits do not change the existing export format.
+
 Replay fixes observed output lengths, failures, times, and tools. It cannot measure different answers, provider substitutions, or savings. Shadow serves Table, not a fixed model. Count one-step proposals separately by mode, profile, pin, and missing advice. Never count a proposal as a served request.
 
 ### Offline accounting

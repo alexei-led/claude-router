@@ -148,6 +148,8 @@ For ordinary work, Auto compares the qualified pairs on the current physical mod
 
 Without usable advice, keep an adequate current pair. If it falls short, use the classic target. The [classifier outage rules](architecture.md#classifier-failures) still apply.
 
+A held tool step can hide the target of an explicit mode or catalog change. That choice stays pending until Router can compare the alternatives without the hold.
+
 A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
 ### Move reasons
