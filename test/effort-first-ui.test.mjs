@@ -130,3 +130,54 @@ test('untrusted policy and target strings do not leak into the active pane', () 
   const tree = renderPanel(ELEMENTS, effort, { ...view, routeSnapshot: snapshot }, null, quiet, { columns: 160 });
   assert.doesNotMatch(JSON.stringify(tree), /private-text/);
 });
+
+test('effort-first reviews coalesce only when the target assessment is unchanged', () => {
+  const auto = {
+    policy: 'effort-first',
+    targetReason: 'effort-first',
+    route: 'sonnet@medium',
+    demand: 2,
+    requirement: 2,
+    capability: 2,
+    outcome: 'meets-demand',
+    move: 'dwell-held',
+    reason: 'same-demand',
+    headroom: false,
+  };
+  const review = (a, at) => ({ ...row(a), kind: 'review', at });
+  const first = review(auto, 1);
+  const same = addTurnRow([first], review(auto, 2));
+  assert.equal(same.length, 1);
+  assert.equal(same[0].n, 2);
+  assert.deepEqual([same[0].at, same[0].last], [1, 2]);
+  for (const [field, value] of Object.entries({
+    route: 'sonnet@low',
+    demand: 1.5,
+    requirement: 1.5,
+    capability: 1.5,
+    outcome: 'declared-below-demand',
+    move: 'downgrade-held',
+    reason: 'downgrade',
+    headroom: true,
+    targetReason: 'prefer-plan',
+  })) {
+    const result = addTurnRow([first], review({ ...auto, [field]: value }, 2));
+    assert.equal(result.length, 2, field);
+    assert.equal(result[0].auto[field], first.auto[field], field);
+  }
+});
+
+test('classic and shadow review coalescing retains its existing contract', () => {
+  const review = (extra, at) => ({ ...row({ route: 'sonnet@medium', demand: 2, ...extra }), kind: 'review', at });
+  assert.equal(addTurnRow([review({}, 1)], review({ route: 'sonnet@low', demand: 1 }, 2)).length, 1);
+  const shadow = (route, at) =>
+    decisionRow({
+      at,
+      kind: 'review',
+      engine: 'shadow',
+      decision: { model: 'claude-sonnet-5-5', effort: 'high' },
+      alt: { route },
+    });
+  assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@low', 2)).length, 2);
+  assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@medium', 2)).length, 1);
+});
