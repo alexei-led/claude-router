@@ -2670,7 +2670,7 @@ async function moveOnObserved($, router, cfg, loop, e, context, nativeModel) {
       facts,
     }),
   );
-  $.ui.toast(switchToast(cfg, currentLoop.decision, moved.decision, moved.decision.estimate));
+  announceSwitch($, null, cfg, currentLoop.decision, moved.decision);
   // Replies from here on are labelled with the moved activity; the classifier's answer stays as recorded.
   const turn = router.turnActivities.get(e.turnId);
   if (turn) router.turnActivities.set(e.turnId, { ...turn, label: moved.decision.activity });
@@ -3187,7 +3187,8 @@ function applyReviewLabel(router, turnId, decision) {
 
 function announceSwitch($, wire, cfg, previous, decision, cause = /** @type {string | null} */ (null)) {
   if (wire) wire.switchFrom = previous;
-  else $.ui.toast(switchToast(cfg, previous, decision, decision.estimate, cause));
+  else if (!isSameModel(previous.model, decision.model) && !isSameModel(decision.model, previous.model))
+    $.ui.toast(switchToast(cfg, previous, decision, decision.estimate, cause));
 }
 
 // A candidate choice is provisional until the last wire check. Do not log a route
@@ -4372,8 +4373,7 @@ async function publishDispatch($, router, request, send) {
   }
   const from = wire.switchFrom;
   if (from && !wire.start) applyReviewLabel(router, request.turnId, decision);
-  if (from && decision.route && (from.model !== decision.model || from.effort !== decision.effort))
-    announceSwitch($, null, send.autoConfig, from, decision);
+  if (from && decision.route) announceSwitch($, null, send.autoConfig, from, decision);
   for (const choice of wire.choices) addDecision(router, request.turnId, decisionRow(choice));
   return updateView($, router, {
     ...wire.view,
@@ -4772,6 +4772,7 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
     );
   await traceContinuation($, router, cfg, loop, e, traceInput, effortMessages);
   await choiceView($, router, wire, {
+    phase: 'routed',
     ...continuationView(cfg, loop.decision, context),
     routeSnapshot: routeSnapshot(cfg.routingEngine, loop.decision, assessment.evidence, assessment.alt),
   });

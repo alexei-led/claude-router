@@ -47,6 +47,8 @@ test('a held continuation ranks feasible pairs and retains the first request acr
   assert.equal(resumed.loop().decision.auto.route, 'opus@high');
   assert.equal(resumed.requests[0].model, opus);
   assert.equal(resumed.requests[0].effort, 'high');
+  assert.equal(resumed.view().phase, 'routed');
+  assert.match(texts(await resumed.render()).join(' '), /Auto target opus@high/);
 });
 
 test('an ordinary upgrade takes adequate effort on the current model and keeps it on the tool step', async () => {
@@ -88,6 +90,28 @@ test('a review cannot use a high rating for a medium request or vote again on it
   assert.equal(h.requests.at(-1).model, opus);
   assert.equal(h.requests.at(-1).effort, 'medium');
 });
+
+for (const autoPolicy of ['classic', 'effort-first']) {
+  test(`an effort-only ${autoPolicy} review is not announced as a model switch`, async () => {
+    const h = fixture({
+      autoPolicy,
+      policy: { reviewEveryRequests: 1 },
+      models: { haiku: { capability: { medium: 1, high: 3 } } },
+    });
+    h.env.set('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1');
+    h.settings({ availableModels: ['haiku'] });
+    await start(h);
+    await drain(h.step(step));
+    answering(h, high);
+    await drain(h.step(tool));
+    await tick();
+    await drain(h.step({ ...tool, index: 2 }));
+    assert.equal(h.requests.at(-1).model, step.model);
+    assert.equal(h.requests.at(-1).effort, 'high');
+    assert.equal(h.view().effort, 'high');
+    assert.ok(!h.toasts.some((note) => note.startsWith('Model changed:')));
+  });
+}
 
 test('a temporary tier pin refits a held request without consuming votes or replacing its saved route', async () => {
   const h = fixture();
@@ -382,6 +406,23 @@ for (const failure of ['rejected', 'thrown']) {
     assert.equal(line.effort, tool.effort);
   });
 }
+
+test('a substitute after a lost write shows the requested effort only for the requested model', async () => {
+  const h = fixture();
+  await start(h);
+  await drain(h.step(step));
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) =>
+    ref.id === 'main' ? { isSet: false, version: 99 } : set(ref, value, options);
+  await drain(h.step(tool, { usage: { model: sonnet } }));
+  assert.equal(h.view().actualModel, sonnet);
+  assert.equal(h.view().selectedModel, tool.model);
+  assert.equal(h.view().effort, 'medium');
+  await h.event('turn.complete', { turnId: step.turnId });
+  const line = h.state.get('lines:rl-t1').value;
+  assert.equal(line.model, sonnet);
+  assert.equal(line.effort, null);
+});
 
 test('a rejected review write cannot publish its switch, advice, or request', async () => {
   const h = fixture({ policy: { reviewEveryRequests: 1 } });
