@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { replayEffortFirst } from '../lib/replay.mjs';
 import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
 const model = 'claude-opus-5-5';
@@ -40,5 +41,62 @@ for (const confirmed of [true, false]) {
     assert.equal(h.requests.at(-1).effort, confirmed ? 'xhigh' : 'medium');
     assert.equal(accepted, 2);
     assert.equal(h.loop().auto.state.routedDemand, confirmed ? 3 : 2);
+  });
+}
+
+for (const change of ['mode', 'catalog']) {
+  test(`a held tool step cannot spend a pending ${change} choice`, async () => {
+    const exercise = async (routingEngine) => {
+      const h = harness(JEV_KEY);
+      h.version(WIRE_EFFORT_FROM);
+      h.model(model);
+      const both = { availableModels: ['opus', 'haiku'] };
+      h.settings(change === 'mode' ? both : { availableModels: ['opus'] });
+      h.files.set(
+        CONFIG,
+        JSON.stringify({
+          routingEngine,
+          autoPolicy: 'effort-first',
+          activityRouting: 'off',
+          models: { haiku: { capability: { high: change === 'mode' ? 1.5 : 2 } }, opus: { capability: { medium: 2 } } },
+          policy: { minDwellRequests: 2, reviewEveryRequests: 0 },
+        }),
+      );
+      answering(h, medium);
+      await h.event('session.start', { cwd: '/fixture' });
+      for (const turnId of ['first', 'change', 'next']) {
+        if (turnId === 'change') {
+          if (change === 'mode') await h.event('command.run', { command: 'router', args: 'mode cost' });
+          else h.settings(both);
+        }
+        await h.event('turn.start', { turnId, text: 'Synthetic' });
+        await drain(h.step({ ...step, turnId, model }));
+        if (turnId === 'change') {
+          if (routingEngine === 'auto') assert.equal(h.loop().decision.reason, 'dwell-held');
+          await drain(h.step({ ...step, turnId, model, index: 1 }));
+          if (routingEngine === 'auto') assert.equal(h.loop().decision.reason, 'same-route');
+        }
+        await h.event('turn.complete', { turnId });
+      }
+      return h;
+    };
+    const h = await exercise('auto');
+    const record = traceOf(await exercise('shadow'));
+    const side = Object.fromEntries(
+      record.events
+        .filter((e) => e.type === 'request')
+        .map((e) => [e.seq, e.operations.map(() => ({ effortPerMessage: true, learned: { models: {} } }))]),
+    );
+    const replay = replayEffortFirst(record, side);
+    assert.equal(replay.status, 'ok');
+    assert.deepEqual(
+      replay.rows.map((r) => r.pair),
+      h.requests.map(({ model, effort }) => ({ model, effort })),
+    );
+    assert.deepEqual(
+      h.requests.map((r) => r.model),
+      [model, model, model, 'claude-haiku-5-5'],
+    );
+    assert.equal(h.loop().auto.changeCause, null);
   });
 }
