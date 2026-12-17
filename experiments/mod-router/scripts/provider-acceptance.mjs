@@ -21,7 +21,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && req.url === '/advice' && active?.advice) {
-    const choice = active.advice.shift();
+    const choice = active.advice[active.adviceCalls++];
     res.writeHead(200, { 'content-type': 'application/json' }).end(
       JSON.stringify({
         answers: {
@@ -272,7 +272,7 @@ async function runAuto(root, url, autoPolicy) {
   await writeFile(join(config, 'router.json'), JSON.stringify(profile));
   const file = join(dir, 'probe.txt');
   await writeFile(file, 'Synthetic Auto fixture.\n');
-  active = { requests: [], file, advice: ['medium', 'high'] };
+  active = { requests: [], file, advice: ['medium', 'high'], adviceCalls: 0 };
   const model = 'claude-opus-5-5';
   const results = await runSession(dir, url, {
     model,
@@ -282,7 +282,7 @@ async function runAuto(root, url, autoPolicy) {
   });
   assert.equal(results.length, 2);
   assert.ok(results.every((r) => !r.is_error));
-  assert.equal(active.advice.length, 0);
+  assert.equal(active.adviceCalls, 2, 'one classifier call per user turn, none on tool continuations');
   const [next, effort] = autoPolicy === 'classic' ? ['claude-haiku-5-5', 'high'] : [model, 'xhigh'];
   assert.deepEqual(
     active.requests.map((r) => [r.model, r.effort, r.afterTool]),
