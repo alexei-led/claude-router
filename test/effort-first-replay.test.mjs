@@ -516,6 +516,14 @@ test('candidate rejects an unrecorded native first step before a delayed effort 
   h.$.settings.read = read;
   await drain(h.step({ ...step, turnId: 't2', index: 1 }));
   await h.event('turn.complete', { turnId: 't2' });
+  assert.equal(h.requests.at(-1).effort, step.effort);
+  assert.ok(h.view().pendingEffort);
+  // Neither native step records an operation. The next recorded turn flushes the gap.
+  await h.event('turn.start', { turnId: 't3', text: 'Next user task' });
+  await drain(h.step({ ...step, turnId: 't3' }));
+  await h.event('turn.complete', { turnId: 't3' });
+  assert.equal(h.loop().decision.reason, 'effort-up');
+  assert.equal(h.view().pendingEffort, null);
   const record = traceOf(h);
   assert.ok(record.incomplete.includes('gap'));
   const result = replayEffortFirst(record, evidence(record));
