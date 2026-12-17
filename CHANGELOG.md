@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current behavior.
+
 ## 1.42.1 (2026-12-17)
 
 - A classifier key that a project's `.claude/settings.json` or `settings.local.json` sets in `env`, such as `TYPESAFE_API_KEY`, is no longer used. A cloned repository could turn a classifier on with its own key, so your prompts went out under its account. A key you saved with `/plugin configure router` still works in that project.

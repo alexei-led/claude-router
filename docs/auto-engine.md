@@ -94,7 +94,7 @@ An accepted `execute` phase lowers the effective demand by half a level. The dis
 | Reason | The route is excluded because |
 | --- | --- |
 | `model-missing` | Its alias is not in the catalog |
-| `effort-unsupported` | The model does not list the effort |
+| `effort-unsupported` | The model does not list the effort, or effort-first cannot send it on this step |
 | `history-incompatible` | It crosses a `requiresOwnHistory` boundary |
 | `unavailable` | `availableModels` blocks it, or a request exceeded its window in this history |
 | `mode-excluded` | `autoUse` forbids the model in this mode |
@@ -112,7 +112,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 
 | Outcome | Selected route |
 | --- | --- |
-| `meets-demand` | Cheapest route at or above the requirement |
+| `meets-demand` | Cheapest route at or above the requirement, unless [effort-first](#effort-first) selects a different pair |
 | `declared-below-demand` | Cheapest route at the highest capability available |
 | `cash-capped` | The same route as `declared-below-demand`. A sufficient route failed only `cash-cap` |
 | `unknown-only` | Cheapest unrated route, because no rated route passes |
@@ -133,6 +133,20 @@ A target reason says what narrowed the choice:
 | `escalation` | Only routes stronger than the current one compete |
 | `escalation-unknown` | No stronger rated route exists, so an unrated one is tried |
 | `escalation-exhausted` | No other route is left |
+
+### Effort first
+
+The optional [Auto policy](configuration.md#auto-policy) changes target selection, not demand or move thresholds. On a tool step, it excludes efforts that [Claude Code cannot send](../lib/wire-effort.mjs) before it compares candidates.
+
+The classic target wins on startup, pins, keywords, explicit mode or catalog changes, forced moves, external reentry, escalation, and recovery. Payment and quality preferences also take priority. An unrated current pair or a shortage of rated candidates keeps the classic fallback.
+
+For ordinary work, Auto compares the qualified pairs on the current physical model:
+
+- If the current pair falls short, try the lowest adequate effort. If none qualifies, keep the classic target.
+- If demand fell below the last accepted demand, try the lowest adequate effort. Keep the current pair if an effort change risks cache loss.
+- Otherwise keep the adequate pair. Without usable advice, do not reduce effort on that pair.
+
+A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
 ### Move reasons
 

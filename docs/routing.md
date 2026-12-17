@@ -142,6 +142,7 @@ Three engines choose the route. Select one with `/router engine table|shadow|aut
 | `auto` | A model and effort chosen from every configured model by demand, capability and the mode preset | Decision rows with demand, target and outcome | Your models differ in cost or billing and you rate their capability |
 
 - `auto` does not use the route table, activity cells or mode policy patches. The mode becomes a preset. Pins still obey its hard limits.
+- With [effort-first](configuration.md#auto-policy), Auto tries to keep the current model for ordinary work. The default Auto policy is `classic`.
 - A target is not a move. The gates still protect the running route.
 - `shadow` needs a fresh conversation for a complete trace ([export and replay](evaluation.md#export-and-replay)).
 - To go back, run `/router engine table`, or press Undo.
