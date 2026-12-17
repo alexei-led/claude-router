@@ -340,10 +340,10 @@ stateDiagram-v2
 | --- | --- | --- |
 | `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
-| `loops`, id `first` | Auto dispatch | Session and turn IDs, model, and effort of the first request on a host with per-message effort |
+| `loops`, id `first` | Auto dispatch | First request on hosts with per-message effort. Also records fallback suspension after a failure or model substitution |
 | `lines`, id `rl-<turn>` | `placeRouteLine` | What one route line shows |
 
-Auto overwrites `first` at dispatch, independently of the response. After a reload, a continuation can use only a valid record for its session and turn. If Auto needs this record but cannot establish the first effort, it uses the native fallback rules.
+On hosts with per-message effort, Auto records the first model and effort at dispatch. A failed or substituted reply can suspend routing for the turn even if the main loop write fails. After a reload, a continuation can use only a valid record for its session and turn. If Auto needs this record but cannot establish the first effort, it uses the native fallback rules.
 
 Main loop writes carry `ifVersion`. A write that lost to a newer one changes nothing, and its result is dropped. The `router` object in the hook holds the rest: turn configs, classifier clients, the goal and unwritten rows. A reload starts it over.
 

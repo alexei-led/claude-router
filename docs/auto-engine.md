@@ -190,7 +190,7 @@ If `autoUse` also excludes that native request, the step returns `No eligible mo
 
 ## State
 
-The adapter keeps its state in the main loop as `loop.auto`. A decision and its state go to `$.state` in one versioned write.
+The adapter keeps its state in the main loop as `loop.auto`. Classic Auto writes its decision and state together before dispatch. The effort-first policy reserves a version with the previous state. A reservation contains no proposed vote, route, or pin. Only dispatch can write the new decision. If that write loses a race, the reply cannot replace the winning state.
 
 | Field | Content |
 | --- | --- |
