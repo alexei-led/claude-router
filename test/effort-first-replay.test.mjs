@@ -334,3 +334,55 @@ for (const [change, pin] of [
     assert.equal(result.rows[4].pair.model, 'claude-haiku-5-5');
   });
 }
+
+for (const index of [0, 2]) {
+  test(`candidate rejects a continuation with repeated or missing index ${index}`, async () => {
+    const record = await capture();
+    const requests = record.events.filter((event) => event.type === 'request');
+    const request = requests[1];
+    request.index = index;
+    record.events.find((event) => event.type === 'response' && event.requestSeq === request.seq).index = index;
+    assert.deepEqual(replayTable(record).mismatches, []);
+    const result = replayEffortFirst(record, evidence(record));
+    assert.equal(result.status, 'unsupported');
+    assert.equal(result.reason, 'request-sequence-invalid');
+    assert.equal(result.rows, undefined);
+  });
+}
+
+test('candidate rejects a duplicate response without simulating it twice', async () => {
+  const record = await capture();
+  const response = record.events.filter((event) => event.type === 'response').at(-1);
+  record.events.push({ ...structuredClone(response), seq: record.events.at(-1).seq + 1 });
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'request-response-invalid');
+  assert.equal(result.rows, undefined);
+});
+
+test('candidate rejects a repeated first index after a valid continuation', async () => {
+  const record = await capture();
+  const request = structuredClone(record.events.filter((event) => event.type === 'request').at(-1));
+  const response = structuredClone(
+    record.events.find((event) => event.type === 'response' && event.requestSeq === request.seq),
+  );
+  request.seq = record.events.at(-1).seq + 1;
+  request.index = 0;
+  response.seq = request.seq + 1;
+  response.requestSeq = request.seq;
+  response.index = 0;
+  record.events.push(request, response);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'request-sequence-invalid');
+  assert.equal(result.rows, undefined);
+});
+
+test('candidate blocks missing response evidence', async () => {
+  const record = await capture();
+  const index = record.events.findIndex((event) => event.type === 'response');
+  record.events.splice(index, 1);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.rows, undefined);
+});
