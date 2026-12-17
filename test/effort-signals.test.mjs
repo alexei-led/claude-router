@@ -122,17 +122,22 @@ test('synthetic operation floors change shadow startup decisions but can both he
   };
   // Labels and minima are deliberately synthetic, not classifier accuracy or real task grades.
   const cases = [
-    { task: 'describe', signal: 'describe', required: 1, floor: 1 },
-    { task: 'design', signal: 'design', required: 3, floor: 3 },
-    { task: 'describe', signal: 'design', required: 1, floor: 3 }, // opposing label
-    { task: 'design', signal: 'unknown', required: 3, floor: 1 },
+    { task: 'describe', signal: 'describe', required: 1 },
+    { task: 'design', signal: 'design', required: 3 },
+    { task: 'describe', signal: 'design', required: 1 }, // opposing label
+    { task: 'design', signal: 'unknown', required: 3 },
   ];
   const counts = { changed: 0, baselineMiss: 0, projectedMiss: 0, falseEscalation: 0 };
   for (const item of cases) {
-    const project = ({ floor }) =>
-      proposeAutoRoute({ ...input, state: initialAutoState({ demand: floor, routedDemand: 1 }) });
-    const baseline = project({ floor: 1 });
+    const project = ({ signal }) =>
+      proposeAutoRoute({ ...input, state: initialAutoState({ demand: signal === 'design' ? 3 : 1, routedDemand: 1 }) });
+    const baseline = project({ signal: 'unknown' });
     const projected = project(item);
+    assert.deepEqual(
+      project({ ...item, signal: 'unknown' }).move,
+      baseline.move,
+      'unknown must use the baseline floor',
+    );
     const capacity = (decision) => config.models[decision.move.route.model].capability.default;
     const before = capacity(baseline);
     const after = capacity(projected);
@@ -140,10 +145,9 @@ test('synthetic operation floors change shadow startup decisions but can both he
     counts.baselineMiss += Number(before < item.required);
     counts.projectedMiss += Number(after < item.required);
     counts.falseEscalation += Number(before >= item.required && after > before);
-    // No duration or horizon field enters this projection, and no cost estimate for a horizon exists.
-    const short = { ...item, duration: 'one-request', remaining: 'bounded' };
-    const unknown = { ...item, duration: 'unknown', remaining: 'unknown' };
-    assert.deepEqual(project(short).move, project(unknown).move, item.task);
+    for (const signal of ['describe', 'apply', 'unknown', 'invalid'])
+      assert.deepEqual(project({ signal }).move, baseline.move, signal);
+    assert.equal(project({ signal: 'design' }).move.route.model, 'strong');
   }
   assert.deepEqual(counts, { changed: 2, baselineMiss: 2, projectedMiss: 1, falseEscalation: 1 });
 });
