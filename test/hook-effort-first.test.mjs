@@ -113,25 +113,153 @@ test('a temporary tier pin refits a held request without consuming votes or repl
   assert.equal(h.requests.at(-1).model, step.model);
 });
 
-test('switching either way between Auto policies resets votes but not observations or spent startup', async () => {
+for (const [from, to] of [
+  ['classic', 'effort-first'],
+  ['effort-first', 'classic'],
+]) {
+  test(`switching from ${from} to ${to} resets votes but not startup eligibility or observations`, async () => {
+    const h = fixture({ autoPolicy: from, mode: 'quality' });
+    await start(h);
+    await drain(h.step(step));
+    assert.equal(h.loop().decision.reason, 'startup');
+    assert.equal(h.requests[0].model, sonnet);
+    const generation = h.loop().generation;
+    const next = fixture({ autoPolicy: to, mode: 'quality' }, h);
+    await drain(next.step({ ...step, turnId: 'next' }));
+    assert.equal(next.loop().auto.state.turn, 1);
+    assert.ok(next.loop().generation > generation);
+    assert.equal(next.loop().requests, 2);
+    assert.ok(next.loop().models[sonnet]);
+    assert.equal(next.loop().decision.reason, 'no-evidence');
+    assert.equal(next.requests[0].model, step.model);
+    assert.equal(next.loop().decision.auto.policy, to === 'classic' ? undefined : to);
+  });
+
+  for (const response of ['failed', 'substituted']) {
+    test(`a ${response} request keeps native fallback ownership from ${from} to ${to}`, async () => {
+      const h = fixture({ autoPolicy: from });
+      await start(h);
+      await drain(
+        h.step(step, response === 'failed' ? { stopReason: null, usage: null } : { usage: { model: sonnet } }),
+      );
+      assert.equal(h.loop().suspended, true);
+      await command(h, 'pin high');
+      const next = fixture({ autoPolicy: to }, h);
+      const calls = answering(next, high);
+      const fallback = { ...tool, model: sonnet, effort: 23 };
+      await drain(next.step(fallback));
+      await drain(next.step({ ...fallback, index: 2 }));
+      assert.deepEqual(next.requests, [fallback, { ...fallback, index: 2 }]);
+      assert.equal(next.view().pendingPin, 'high');
+      assert.equal(calls.length, 0);
+      await next.event('turn.start', { turnId: 'next', text: 'Next' });
+      await drain(next.step({ ...step, turnId: 'next' }));
+      assert.equal(next.loop().decision.pinned, true);
+      assert.equal(next.view().pendingPin, null);
+    });
+  }
+
+  test(`the first effort survives a mid-turn policy change from ${from} to ${to}`, async () => {
+    const h = fixture({ autoPolicy: from });
+    await start(h);
+    await drain(h.step(step));
+    assert.equal(h.requests[0].effort, 'medium');
+    await command(h, 'pin high');
+    const next = fixture({ autoPolicy: to }, h);
+    const calls = answering(next, high);
+    next.settings({ availableModels: ['sonnet'] });
+    await drain(next.step(tool));
+    assert.equal(next.requests[0].model, sonnet);
+    assert.equal(next.requests[0].effort, 'medium');
+    assert.equal(next.view().effort, 'medium');
+    assert.equal(next.loop().decision.effort, 'medium');
+    assert.equal(next.view().pendingPin, 'high');
+    assert.equal(calls.length, 0);
+  });
+
+  for (const choice of ['pin high', 'effort up']) {
+    test(`${choice} retains its first effort and temporary ownership from ${from} to ${to}`, async () => {
+      const h = fixture({ autoPolicy: from });
+      await start(h);
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: step.turnId });
+      await command(h, choice);
+      await h.event('turn.start', { turnId: 'chosen', text: 'Next' });
+      await drain(h.step({ ...step, turnId: 'chosen' }));
+      const first = h.requests.at(-1);
+      assert.equal(first.effort, 'high');
+      await command(h, 'pin low');
+      const next = fixture({ autoPolicy: to }, h);
+      const calls = answering(next, low);
+      await drain(next.step({ ...tool, turnId: 'chosen' }));
+      assert.equal(next.requests[0].model, first.model);
+      assert.equal(next.requests[0].effort, first.effort);
+      assert.equal(next.view().pendingPin, 'low');
+      assert.equal(calls.length, 0);
+      assert.equal(next.loop().decision.pinned, true);
+      if (choice === 'pin high') {
+        assert.equal(next.loop().auto.state.turn, 0);
+        assert.equal(next.loop().auto.incumbentId, step.model);
+      }
+    });
+  }
+}
+
+test('a lost response write cannot clear the first sent effort across reload', async () => {
   const h = fixture();
   await start(h);
+  await command(h, 'pin high');
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) =>
+    ref.key === 'loops' && ref.id === 'main' && value.requests > 0
+      ? { isSet: false, version: 2 }
+      : set(ref, value, options);
   await drain(h.step(step));
-  const generation = h.loop().generation;
-  const classic = fixture({ autoPolicy: 'classic' }, h);
-  await drain(classic.step({ ...step, turnId: 'classic' }));
-  assert.equal(classic.loop().decision.auto.policy, undefined);
-  assert.equal(classic.loop().auto.state.turn, 1);
-  assert.ok(classic.loop().generation > generation);
-  assert.equal(classic.loop().requests, 2);
-  assert.equal(classic.loop().hasRoutedDecision, true);
-  const classicGeneration = classic.loop().generation;
-  const candidate = fixture({}, classic);
-  await drain(candidate.step({ ...step, turnId: 'again' }));
-  assert.equal(candidate.loop().auto.state.turn, 1);
-  assert.equal(candidate.loop().requests, 3);
-  assert.ok(candidate.loop().generation > classicGeneration);
+  assert.equal(h.requests[0].effort, 'high');
+  assert.equal(h.loop().requests, 0);
+  const next = fixture({}, h);
+  next.settings({ availableModels: ['opus'] });
+  await drain(next.step(tool));
+  assert.equal(next.requests[0].model, opus);
+  assert.equal(next.requests[0].effort, 'high');
+  assert.equal(next.loop().decision.auto.route, 'opus@high');
 });
+
+for (const failure of ['write', 'read', 'absent', 'malformed', 'other session', 'other turn', 'clear']) {
+  test(`an unverified first effort after reload passes through instead of choosing a new effort: ${failure}`, async () => {
+    const h = fixture();
+    await start(h);
+    await command(h, 'pin high');
+    const { set } = h.$.state;
+    if (failure === 'write')
+      h.$.state.set = async (ref, value, options) => {
+        if (ref.key === 'loops' && ref.id === 'first') throw new Error('unavailable');
+        return set(ref, value, options);
+      };
+    await drain(h.step(step));
+    assert.equal(h.requests[0].effort, 'high');
+    const next = fixture({}, h);
+    if (failure === 'read') {
+      const { get } = next.$.state;
+      next.$.state.get = async (ref) => {
+        if (ref.key === 'loops' && ref.id === 'first') throw new Error('unavailable');
+        return get(ref);
+      };
+    }
+    if (failure === 'absent') next.state.delete('loops:first');
+    if (failure === 'malformed') next.state.get('loops:first').value.effort = 'bogus';
+    if (failure === 'other session') next.$.session.id = async () => 's2';
+    if (failure === 'clear') {
+      await next.event('session.end', { reason: 'clear' });
+      next.clear();
+    }
+    next.settings({ availableModels: ['opus'] });
+    const incoming = failure === 'other turn' ? { ...tool, turnId: 'another' } : tool;
+    await drain(next.step(incoming));
+    assert.deepEqual(next.requests, [incoming]);
+    assert.equal(next.view().routeSnapshot, null);
+  });
+}
 
 // Simulate a host correcting the step index between selection and dispatch. A tool step
 // carries the first effort; a first step can instead take the newly selected high effort.

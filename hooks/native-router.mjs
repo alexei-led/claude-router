@@ -17,7 +17,7 @@ import {
   initialAutoState,
   selectTarget,
 } from '../lib/auto-engine.mjs';
-import { adviceActivity, autoRoute, liveEvidence, observeAutoFallback } from '../lib/auto-route.mjs';
+import { adviceActivity, autoRoute, autoStateVersion, liveEvidence, observeAutoFallback } from '../lib/auto-route.mjs';
 import { renderBand, renderRouteLine, switchToast } from '../lib/band.mjs';
 import { cacheLossOf } from '../lib/cache-loss.mjs';
 import { emptyLearned, mergeLearned, readLearned, storedLearned } from '../lib/cache-model.mjs';
@@ -333,7 +333,9 @@ function createRouter(options) {
     lastRequested: /** @type {string | null} */ (null),
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
-    firstEffort: /** @type {{turnId:string, model:string, effort:string | number | null} | null} */ (null),
+    firstEffort: /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null} | null} */ (
+      null
+    ),
     // The latest main turn's id: `StopFailure` carries none, and its failure row belongs to that turn.
     mainTurnId: /** @type {string | null} */ (null),
     // The main turn whose API error held something, and the main turn that completed on an error: the engine raises
@@ -1989,10 +1991,41 @@ async function contextOf($, loop) {
   }
 }
 
-// Persist only the sent pair for a hot reload inside this turn, not the engine event.
-function rememberFirstEffort(cfg, observed, request) {
-  if (effortFirst(cfg) && request.index === 0)
-    observed.firstEffort = { turnId: request.turnId, model: request.model, effort: request.effort ?? null };
+// The first pair is a fact about dispatch, not the response or the policy. Keep a single
+// session record outside the loop CAS, which can lose a race with a hold while the model runs.
+const FIRST = { ...LOOP, id: 'first' };
+
+async function rememberFirstEffort($, router, request, send) {
+  router.lastServedEffort = null;
+  if (request.index !== 0) return;
+  const first = {
+    sessionId: send.sessionId,
+    turnId: request.turnId,
+    model: request.model,
+    effort: request.effort ?? null,
+  };
+  router.firstEffort = first;
+  if (send.autoConfig?.effortPerMessage) await $.state.set(FIRST, first);
+}
+
+async function knownFirstEffort($, router, cfg, e, sessionId) {
+  if (cfg.routingEngine !== 'auto' || !cfg.effortPerMessage || !(e.index > 0)) return true;
+  const matches = (pair) => pair?.sessionId === sessionId && pair.turnId === e.turnId;
+  const previous = router.firstEffort;
+  if (matches(previous)) return true;
+  const epoch = router.sessionEpoch;
+  const first = (await $.state.get(FIRST).catch(() => null))?.value;
+  if (router.sessionEpoch !== epoch) return false;
+  if (router.firstEffort !== previous) return matches(router.firstEffort);
+  if (
+    !matches(first) ||
+    typeof first.model !== 'string' ||
+    !first.model ||
+    !(first.effort === null || EFFORTS.includes(first.effort) || Number.isFinite(first.effort))
+  )
+    return false;
+  router.firstEffort = first;
+  return true;
 }
 
 function servedEffortMatches(router, turnId, request, response) {
@@ -2051,7 +2084,6 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
       now: at,
       ttl: await cacheTtlOf($),
     });
-    rememberFirstEffort(cfg, observed, e);
     const suspends = ['no-route-native', 'native-fallback'].includes(reason);
     // An outage turn ran a model routing did not select, so it becomes auto's incumbent too. Its later steps stay the
     // outage's, so nothing is suspended.
@@ -2802,7 +2834,6 @@ async function observeRouted($, router, { turnId, cfg, loop, loopVersion, reques
     now: at,
     ttl: await cacheTtlOf($),
   });
-  rememberFirstEffort(cfg, observed, request);
   if (response.stopReason === null) observed.suspended = true;
   if (cfg.routingEngine === 'auto' && response.usage?.model && !isSameModel(request.model, response.usage.model))
     observed = observeAutoFallback(cfg, observed, {
@@ -4243,8 +4274,6 @@ function rememberDispatch(router, turnId, request) {
 // reload, a new main turn, compaction or an off/on interval fences a pending decision.
 function stepWire(router, cfg, e, turn, loop, next) {
   if (!effortFirst(cfg)) return null;
-  if (e.index > 0 && loop.firstEffort?.turnId === e.turnId && !router.firstEffort)
-    router.firstEffort = loop.firstEffort;
   const { goalEpoch, offSwitches } = router;
   return {
     hold: wireHoldFor(router, cfg, e),
@@ -4396,33 +4425,35 @@ async function* sendRouted($, router, e, next, step) {
   return response;
 }
 
-function resetEngine(router, cfg, configured, model, previous) {
+function resetEngine(router, cfg, configured, { model, turnId }, previous) {
   let loop = previous;
   // Engine state is incompatible, but physical cache/usage observations remain valid across engine changes.
   const changed = loop.activeEngine !== cfg.routingEngine || effortFirst(cfg) !== (loop.autoPolicy === 'effort-first');
   if ((cfg.routingEngine === 'auto' || loop.activeEngine === 'auto') && changed) {
     const fresh = emptyLoop(configured, model);
+    // A policy swap does not start a new turn. Keep the engine's fallback and one-turn
+    // controls. The old generation forces fresh demand even on a running pin.
+    const sameTurn = loop.activeEngine === cfg.routingEngine && loop.turnId === turnId;
+    const pinned = sameTurn && loop.auto?.savedPin;
     loop = {
       ...loop,
       lastRoute: fresh.lastRoute,
       lastActivity: fresh.lastActivity,
       route: fresh.route,
       state: fresh.state,
-      turnId: null,
-      decision: null,
-      suspended: false,
+      turnId: sameTurn ? loop.turnId : null,
+      decision: sameTurn ? loop.decision : null,
+      suspended: sameTurn && loop.suspended,
       reviewedAt: loop.requests,
       observedFrom: null,
-      auto: null,
+      auto: pinned ? { ...loop.auto, version: autoStateVersion(cfg) } : null,
       shadow: undefined,
       generation: loop.generation + 1,
       activeEngine: cfg.routingEngine,
     };
     if (effortFirst(cfg)) loop.autoPolicy = cfg.autoPolicy;
-    else {
-      delete loop.autoPolicy;
-      delete loop.firstEffort;
-    }
+    else delete loop.autoPolicy;
+    delete loop.firstEffort;
     for (const review of router.reviews.values()) review.controller.abort();
     router.reviews.clear();
     router.decisions.clear();
@@ -4662,6 +4693,7 @@ async function* mainStep($, router, e, next) {
   const saved = await savedMode($, router);
   const mode = saved ?? view.mode;
   next.autoConfig = activeAutoConfig(cfg, mode, view);
+  next.sessionId = sessionId;
   const freshTrace =
     router.traceFreshSession === sessionId ||
     (router.traceClearSession !== null && router.traceClearSession !== sessionId);
@@ -4674,7 +4706,7 @@ async function* mainStep($, router, e, next) {
   // The session's model names its tier in the configured routes: a mode's table can run it at another tier.
   let loop = prepareLoop(loaded.value ?? emptyLoop(turn.configured, e.model), e.messageCount);
   loop = clearUntrustedObserved(loop, loaded.value, e.turnId);
-  loop = resetEngine(router, cfg, turn.configured, e.model, loop);
+  loop = resetEngine(router, cfg, turn.configured, e, loop);
   if (loaded.value && loop.generation !== loaded.value.generation) clearGoal(router);
   if (cfg.routingEngine === 'shadow' && router.config.routingEngine === 'shadow') {
     await ensureTrace($, router, e, turn, loop, Boolean(loaded.value), freshTrace);
@@ -4685,7 +4717,10 @@ async function* mainStep($, router, e, next) {
   if (view.phase === 'unavailable' || mode === 'manual') {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'manual', router);
   }
-  if (loop.turnId === e.turnId && isNativeFallback(loop, e.model)) {
+  if (
+    (loop.turnId === e.turnId && isNativeFallback(loop, e.model)) ||
+    !(await knownFirstEffort($, router, cfg, e, sessionId))
+  ) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);
   }
   const wire = stepWire(router, cfg, e, turn, loop, next);
@@ -5427,13 +5462,13 @@ export function register(on, options) {
     const send = async function* (request) {
       if (excluded(request)) throw blocked;
       sent = true;
-      // An unobserved pass-through must not leave an older reply available for an effort command.
-      if (!e.agentId) {
-        router.lastServedEffort = null;
-        if (request.index === 0)
-          router.firstEffort = { turnId: e.turnId, model: request.model, effort: request.effort ?? null };
+      // Start the write at dispatch without introducing an await before next.
+      const saved = e.agentId ? null : rememberFirstEffort($, router, request, send).catch(() => {});
+      try {
+        return yield* next(request);
+      } finally {
+        if (saved !== null) await saved;
       }
-      return yield* next(request);
     };
     // The frozen policy is already authoritative if a state read fails before mainStep refreshes it.
     send.autoConfig = e.agentId
