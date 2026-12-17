@@ -98,6 +98,8 @@ for (const reload of [false, true]) {
     await drain(h.step(fallback));
     h.$.state.set = set;
     assert.deepEqual(h.requests[1], fallback);
+    assert.equal(h.view().actualModel, opus);
+    assert.equal(h.view().effort, null, 'Opus only lists xhigh, not the held high');
     assert.equal(h.loop().suspended, false);
     const next = reload ? fixture(h) : h;
     const echo = { ...tool, index: 2, effort: 17 };
@@ -106,3 +108,19 @@ for (const reload of [false, true]) {
     assert.equal(next.loop().suspended, true);
   });
 }
+
+test('a per-step host can suspend a resumed turn without a first-effort record', async () => {
+  const h = fixture();
+  h.env.set('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1');
+  await pinned(h);
+  await h.event('session.start', { cwd: '/fixture' });
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) =>
+    ref.id === 'main' ? { isSet: false, version: 99 } : set(ref, value, options);
+  const fallback = { ...tool, model: opus };
+  await drain(h.step(fallback));
+  h.$.state.set = set;
+  const echo = { ...tool, index: 2 };
+  await drain(h.step(echo));
+  assert.deepEqual(h.requests.at(-1), echo);
+});

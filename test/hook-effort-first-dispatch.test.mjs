@@ -152,3 +152,72 @@ test('a hold discovered at the last check cannot consume a delayed effort overri
   assert.equal(h.view().pendingEffort?.effort, 'high');
   assert.notEqual(h.loop().decision.reason, 'effort-up');
 });
+
+test('an index-zero retry after an abandoned reservation gets its own choice', async () => {
+  const h = fixture();
+  await start(h);
+  const { read } = h.$.settings;
+  h.$.settings.read = async () => null;
+  await drain(h.step(step));
+  h.$.settings.read = read;
+  await command(h, 'pin high');
+  const delayed = { ...step };
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.id === 'main') {
+      if (delayed.index === 1) return { isSet: false, version: 9 };
+      delayed.index = 1;
+    }
+    return set(ref, value, options);
+  };
+  await drain(h.step(delayed));
+  h.$.state.set = set;
+  assert.equal(h.view().pendingPin, 'high');
+  await command(h, 'pin low');
+  const event = { ...step };
+  await drain(h.step(event));
+  assert.equal(h.loop().decision.requestedPin, 'low');
+  assert.equal(h.requests.at(-1).model, step.model);
+  assert.equal(h.view().pendingPin, null);
+});
+
+for (const action of ['pin high', 'effort up']) {
+  test(`${action} waits for the final write and survives a late tool-step correction`, async () => {
+    const h = fixture({ models: { haiku: { capability: { medium: 1 } } } });
+    await start(h);
+    await drain(h.step(step));
+    await h.event('turn.complete', { turnId: step.turnId });
+    await command(h, action);
+    const event = { ...step, turnId: 'pending' };
+    await h.event('turn.start', { turnId: event.turnId, text: 'New' });
+    const before = structuredClone(h.loop().auto);
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const { set } = h.$.state;
+    h.$.state.set = async (ref, value, options) => {
+      if (ref.id === 'main' && value.turnId === event.turnId && value.decision?.pinned) {
+        entered.resolve();
+        await release.promise;
+      }
+      return set(ref, value, options);
+    };
+    const pending = drain(h.step(event));
+    await entered.promise;
+    const sent = h.requests.length;
+    const showing = h.view().phase;
+    event.index = 1;
+    release.resolve();
+    await pending;
+    assert.equal(sent, 1);
+    assert.equal(showing, 'choosing');
+    assert.deepEqual(h.requests.at(-1), event);
+    assert.deepEqual(h.loop().auto, before);
+    assert.equal(h.loop().turnId, step.turnId);
+    assert.equal(h.view().pendingPin ?? h.view().pendingEffort?.effort, 'high');
+    await h.event('turn.start', { turnId: 'next', text: 'Next' });
+    await drain(h.step({ ...step, turnId: 'next' }));
+    assert.equal(h.loop().decision.pinned, true);
+    assert.equal(h.view().pendingPin, null);
+    assert.equal(h.view().pendingEffort, null);
+  });
+}

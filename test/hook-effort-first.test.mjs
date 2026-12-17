@@ -322,13 +322,13 @@ for (const twice of [false, true]) {
     await tick();
     const event = { ...tool, index: 0 };
     const { set } = h.$.state;
-    let corrections = 0;
+    let writes = 0;
     h.$.state.set = async (ref, value, options) => {
       const written = await set(ref, value, options);
       if (ref.key === 'loops' && value.decision?.route && h.requests.length === 2) {
-        if (corrections === 0) event.index = 2;
-        else if (twice) event.index = 0;
-        corrections++;
+        writes++;
+        if (writes === 1) event.index = 2;
+        else if (twice && writes === 2) event.index = 0;
       }
       return written;
     };
@@ -337,9 +337,10 @@ for (const twice of [false, true]) {
     assert.equal(h.requests.length, 3);
     assert.equal(h.requests[2].model, twice ? step.model : opus);
     assert.equal(h.requests[2].effort, 'medium');
-    assert.equal(corrections, 2);
+    // A second correction restores the reservation instead of selecting a third time.
+    assert.equal(writes, twice ? 3 : 2);
+    assert.equal(h.loop().auto.state.turn, twice ? 1 : 2);
     if (twice) assert.equal(h.loop().suspended, true);
-    else assert.equal(h.loop().auto.state.turn, 2);
     await h.event('turn.complete', { turnId: step.turnId });
     const rows = h.preferences.get('decisions:v1:s1').rows;
     assert.ok(!rows.some((row) => row.route === `${sonnet}@high`));
@@ -519,7 +520,7 @@ for (const action of ['pin high', 'effort up']) {
   }
 }
 
-test('a rejected reassessment write leaves the pin available for cancellation', async () => {
+test('a pin captured before an index correction waits for a new prompt', async () => {
   const h = fixture();
   await start(h);
   const read = h.$.settings.read;
@@ -532,13 +533,13 @@ test('a rejected reassessment write leaves the pin available for cancellation', 
   let writes = 0;
   h.$.state.set = async (ref, value, options) => {
     if (ref.id === 'main' && h.requests.length === 1) {
-      if (++writes === 2) return { isSet: false, version: 8 };
+      writes++;
       event.index = 1;
     }
     return set(ref, value, options);
   };
   await drain(h.step(event));
-  assert.equal(writes, 2);
+  assert.equal(writes, 1);
   assert.deepEqual(h.requests, [step, event]);
   assert.equal(h.view().pendingPin, 'high');
   await press(h, 'pin', 'none');
@@ -582,24 +583,126 @@ for (const kind of ['failure', 'substitution']) {
   });
 }
 
-test('a competing hold at dispatch cannot be overwritten by the reply', async () => {
+for (const result of ['lost', 'thrown']) {
+  test(`a ${result} final write preserves the winning hold, pin and native substitute`, async () => {
+    const h = fixture();
+    await start(h);
+    await command(h, 'pin high');
+    const { set } = h.$.state;
+    const logs = [];
+    h.$.ui.log = (text) => logs.push(text);
+    let won;
+    h.$.state.set = async (ref, value, options) => {
+      if (ref.id === 'main' && value.decision?.model === sonnet && !won) {
+        won = await set(ref, { ...h.loop(), held: { [sonnet]: { until: Date.now() + 60000 } } }, options);
+        if (result === 'thrown') throw new Error('write failed');
+      }
+      return set(ref, value, options);
+    };
+    await drain(h.step(step, { usage: { model: opus } }));
+    assert.equal(won?.isSet, true);
+    assert.deepEqual(h.requests, [step]);
+    assert.equal(h.state.get('loops:main').version, won.version);
+    assert.ok(h.loop().held[sonnet]);
+    assert.equal(h.loop().decision, null);
+    assert.equal(h.view().pendingPin, 'high');
+    assert.equal(h.view().selectedModel, step.model);
+    assert.equal(h.view().actualModel, opus);
+    assert.equal(h.view().routeSnapshot, null);
+    assert.ok(!logs.some((text) => text.startsWith('router decision ')));
+    assert.match((await band(h)).line, /Opus/);
+    await h.event('turn.complete', { turnId: step.turnId });
+    const line = h.state.get('lines:rl-t1')?.value;
+    assert.equal(line?.model, opus);
+    assert.equal(line?.effort, null);
+    await press(h, 'pin', 'none');
+    assert.equal(h.view().pendingPin, null);
+    await h.event('turn.start', { turnId: 'next', text: 'Fresh' });
+    await drain(h.step({ ...step, turnId: 'next' }));
+    assert.equal(h.loop().decision.pinned, false);
+    assert.equal(h.loop().auto.state.turn, 1);
+  });
+}
+
+for (const [model, native] of [
+  [step.model, step.model],
+  [step.model, `${step.model}[1m]`],
+  [step.model, 'haiku'],
+  ['claude-haiku-4-5', 'claude-haiku-4-5-20251001'],
+  ['claude-haiku-4-5-20251001', 'claude-haiku-4-5'],
+]) {
+  test(`a final hold on ${model} cannot be retried through native ${native}`, async () => {
+    const h = fixture({
+      models: { haiku: { id: model, capability: { medium: 3 } }, opus: { capability: {} }, sonnet: { capability: {} } },
+    });
+    h.model(model);
+    await start(h);
+    await command(h, 'pin high');
+    const { set } = h.$.state;
+    let won;
+    h.$.state.set = async (ref, value, options) => {
+      if (ref.id === 'main' && value.decision?.pinned && !won)
+        won = await set(ref, { ...h.loop(), held: { [model]: { until: Date.now() + 60000 } } }, options);
+      return set(ref, value, options);
+    };
+    const reply = await drain(h.step({ ...step, model: native }));
+    assert.equal(won?.isSet, true);
+    assert.deepEqual(h.requests, []);
+    assert.match(reply.answer, /No eligible model/);
+    assert.equal(h.view().pendingPin, 'high');
+    assert.notEqual(h.view().phase, 'choosing');
+    assert.equal(h.state.get('loops:main').version, won.version);
+    assert.equal(h.loop().decision, null);
+  });
+}
+
+test('a substituted reply after an acknowledged pin survives a lost response write in the display only', async () => {
   const h = fixture();
   await start(h);
+  await command(h, 'pin high');
   const { set } = h.$.state;
   let won;
   h.$.state.set = async (ref, value, options) => {
-    if (ref.id === 'main' && value.decision && !won) {
-      const before = h.loop();
-      won = await set(ref, { ...before, held: { [sonnet]: { until: 999999 } } }, options);
-    }
+    if (ref.id === 'main' && value.requests === 1 && !won)
+      won = await set(ref, { ...h.loop(), held: { [step.model]: { until: Date.now() + 60000 } } }, options);
     return set(ref, value, options);
   };
-  await drain(h.step(step));
-  assert.equal(won?.isSet, true);
-  assert.equal(h.requests.length, 1);
+  await drain(h.step(step, { usage: { model: opus } }));
+  assert.deepEqual(h.requests, [{ ...step, model: sonnet, effort: 'high' }]);
   assert.equal(h.state.get('loops:main').version, won.version);
-  assert.ok(h.loop().held[sonnet]);
+  assert.ok(h.loop().held[step.model]);
+  assert.equal(h.loop().auto.savedPin.pin, 'high');
+  assert.equal(h.view().pendingPin, null);
+  assert.equal(h.view().selectedModel, sonnet);
+  assert.equal(h.view().actualModel, opus);
+  assert.match((await band(h)).line, /Opus/);
+  await h.event('turn.complete', { turnId: step.turnId });
+  const line = h.state.get('lines:rl-t1').value;
+  assert.equal(line.model, opus);
+  assert.equal(line.effort, null);
+});
+
+test('a successful final write superseded before dispatch cannot seed the replacement turn', async () => {
+  const h = fixture({ mode: 'quality' });
+  await start(h);
+  const { set } = h.$.state;
+  let interrupted = false;
+  h.$.state.set = async (ref, value, options) => {
+    const result = await set(ref, value, options);
+    if (!interrupted && ref.id === 'main' && value.decision?.model === sonnet && result.isSet) {
+      interrupted = true;
+      await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
+    }
+    return result;
+  };
+  await drain(h.step(step));
+  assert.ok(interrupted);
+  assert.deepEqual(h.requests, [step]);
+  assert.equal(h.loop().hasRoutedDecision, false);
   assert.equal(h.loop().decision, null);
+  await drain(h.step({ ...step, turnId: 'replacement' }));
+  assert.equal(h.requests.at(-1).model, sonnet);
+  assert.equal(h.loop().decision.reason, 'startup');
 });
 
 test('a superseded first decision cannot spend startup or seed the next vote', async () => {
@@ -652,6 +755,28 @@ test('a superseded review cannot move the incumbent or contribute votes on the n
   await drain(h.step({ ...step, turnId: 'replacement', messageCount: 4 }));
   assert.equal(h.requests.at(-1).model, step.model);
   assert.equal(h.loop().auto.state.turn, 2);
+});
+
+test('a same-index retry cannot reuse a cancelled pin or stale availability after a lost final write', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  const { set } = h.$.state;
+  let attempt = 0;
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.id === 'main' && ++attempt === 2) return { isSet: false, version: 88 };
+    return set(ref, value, options);
+  };
+  await drain(h.step(step));
+  assert.equal(h.view().pendingPin, 'high');
+  await press(h, 'pin', 'none');
+  h.settings({ availableModels: ['opus'] });
+  const calls = answering(h, low);
+  await drain(h.step(step));
+  assert.equal(calls.length, 1);
+  assert.equal(h.requests.at(-1).model, opus);
+  assert.equal(h.loop().decision.pinned, false);
+  assert.equal(h.loop().auto.savedPin, null);
 });
 
 test('a rejected first decision cannot spend a pin or dispatch the discarded request', async () => {
