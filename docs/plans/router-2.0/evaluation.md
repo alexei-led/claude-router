@@ -55,6 +55,14 @@ A recorded effort hold depends on Table's first model. It cannot always determin
 
 Replay fixes observed output lengths, failures, times, and tools. It cannot measure different answers, provider substitutions, or savings. Shadow serves Table, not a fixed model. Count one-step proposals separately by mode, profile, pin, and missing advice. Never count a proposal as a served request.
 
+### Offline accounting
+
+[Trial accounting](../../../experiments/adaptive/effort-trial.mjs) takes a frozen list of task, mode, and repeat combinations. For each combination, supply one row per arm: `table`, `classic`, `effort-first`, `fixed`, and `effort-only`. Do not pool different modes or task weights in one comparison.
+
+Give each row an independent boolean grade in `passed`. Use null for an interruption. Include retries in `charges`. Each charge separates `cash` from list-price `equivalent` in US dollars. Each measure has four distinct amounts: `main`, `classifier`, `tools`, and `subagents`. Set a known absence to zero and an unknown amount to null.
+
+The [test cases](../../../test/effort-trial.test.mjs) show the input format. Missing or duplicate rows block all ratios. Missing prices block the affected ratio but preserve known spend. This function does not run an agent or authorize a comparison.
+
 ## Independent trial
 
 The [existing harness](../../evaluation.md#benchmark-harness) tests mechanics. Its installed-release smoke cannot establish checkout provenance. The [paired adapter](../paired-benchmark.md#full-paired-run-isolation) is disabled. Do not pool the separate adaptive design with this trial.
