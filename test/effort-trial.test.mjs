@@ -97,3 +97,21 @@ test('equal totals cannot hide opposite outcomes by family or repeat', () => {
 test('incomplete data cannot masquerade as zero discordances', () => {
   assert.equal(summarizeTrial(plan, rows.slice(1)).discordances, null);
 });
+
+test('multiple routing modes cannot be pooled into one trial', () => {
+  for (const first of ['cost', 'balanced', 'quality']) {
+    for (const other of ['cost', 'balanced', 'quality'].filter((mode) => mode !== first)) {
+      const mixed = [...plan.map((cell) => ({ ...cell, mode: first })), { ...plan[0], mode: other }];
+      const mixedRows = [
+        ...rows.map((row) => ({ ...row, mode: first })),
+        ...rows.slice(0, arms.length).map((row) => ({ ...row, mode: other })),
+      ];
+      assert.throws(() => summarizeTrial(mixed, mixedRows), /mode/i);
+    }
+  }
+  for (const mode of ['cost', 'balanced', 'quality']) {
+    const one = plan.map((cell) => ({ ...cell, mode }));
+    const oneRows = rows.map((row) => ({ ...row, mode }));
+    assert.equal(summarizeTrial(one, oneRows).complete, true);
+  }
+});

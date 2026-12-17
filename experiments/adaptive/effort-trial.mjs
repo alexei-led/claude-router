@@ -44,6 +44,7 @@ export function summarizeTrial(plan, rows) {
     for (const arm of ARMS) pending.add(key(cell, arm));
   }
   if (!pending.size || pending.size !== plan.length * ARMS.length) throw new Error('Empty or duplicate trial plan');
+  if (new Set(plan.map((cell) => cell.mode)).size !== 1) throw new Error('Trial plan must use one routing mode');
 
   const grades = new Map();
   let complete = true;
