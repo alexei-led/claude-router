@@ -159,3 +159,43 @@ for (const [preferred, credits, mode, pressure] of [
     assert.equal(result.target.reason, preferred);
   });
 }
+
+test('an unsupported native effort does not displace a valid default on a model without effort levels', () => {
+  const config = loadConfig({ provider: 'mimo', userFile: { routingEngine: 'auto', autoPolicy: 'effort-first' } });
+  const result = proposeAutoRoute(
+    fixture({
+      config,
+      nativeModel: config.models.flash.id,
+      availableModels: [config.models.flash.id],
+      incumbent: { model: 'flash', effort: 'low' },
+      startup: true,
+    }),
+  );
+  assert.deepEqual(result.move.route, { model: 'flash', effort: null });
+});
+
+test('an unsupported synthetic incumbent cannot displace a declared effort on another alias', () => {
+  const input = fixture({ incumbent: { model: 'opus', effort: 'high' }, pin: 'high' });
+  const { models } = input.config;
+  models.opus.efforts = ['medium'];
+  models.opus.capability = { medium: 2 };
+  models.copy = { ...models.opus, efforts: ['high'], capability: { high: 3 } };
+  input.availableModels = [models.opus.id];
+  assert.deepEqual(proposeAutoRoute(input).move.route, { model: 'copy', effort: 'high' });
+});
+
+test('a numeric native effort remains retainable even without named efforts', () => {
+  const config = loadConfig({ provider: 'mimo', userFile: { routingEngine: 'auto', autoPolicy: 'effort-first' } });
+  const incumbent = { model: 'flash', effort: 42 };
+  const result = proposeAutoRoute(
+    fixture({
+      config,
+      nativeModel: config.models.flash.id,
+      availableModels: [config.models.flash.id],
+      incumbent,
+      startup: true,
+    }),
+  );
+  assert.deepEqual(result.move.route, incumbent);
+  assert.equal(result.move.reason, 'same-route');
+});
