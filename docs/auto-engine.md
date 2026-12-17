@@ -213,7 +213,7 @@ A move compares the demand with `routedDemand`, not with the last turn's demand.
 | Compaction, rewind or `/clear` | The state starts over. A compaction or rewind keeps a running pin's saved route |
 | Engine change or `/router off` | The state is dropped. The cache observations stay |
 | Claude Code's fallback | The model that answered becomes the current route. Demand, votes and holds stay |
-| Hot reload | The state survives |
+| Hot reload | Compatible state survives. A change of `autoPolicy` resets demand and votes. Physical observations stay. Startup does not run again. |
 
 The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `autoTuning` and the allowed aliases. A hold, cache warmth and a response's dated model ID do not count as a catalog change.
 
@@ -221,7 +221,7 @@ The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.
 
-A `start` or `review` decision row then carries `alt`. An `auto` row carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
+A `start` or `review` decision row then carries `alt`. An `auto` row adds `policy: "effort-first"` only for that policy. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
 
 | Field | Meaning |
 | --- | --- |

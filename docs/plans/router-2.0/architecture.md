@@ -6,7 +6,7 @@ Extend the existing Auto decision, not the host or the set of engines. Keep one 
 
 ## Selection
 
-Use an offline input for the first experiments. For an isolated trial, propose one profile field, `autoPolicy`. The values are `classic` and `effort-first`. Absence means `classic`. For invalid values, report only the field name. This field does not exist today.
+The baseline at `8999d187` did not have `autoPolicy`. The candidate implements this [profile setting](../../configuration.md#auto-policy). With no selection, Auto uses `classic`. For invalid values, report only the field name.
 
 Apply `effort-first` only when the effective engine is `auto`. Do not add it to [project overrides](../../../lib/project-routing.mjs). A project can already select the engine. Show the effective engine and policy together. Use a dedicated profile for the trial so that a project cannot activate the candidate in a normal profile.
 

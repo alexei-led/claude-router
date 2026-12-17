@@ -1,6 +1,6 @@
 # Router 2.0: when to change models
 
-Approved scope and design: test the optional `effort-first` policy in Auto. Implementation, live runs, and default changes need separate approval.
+Approved scope and design: test the optional `effort-first` policy in Auto. The candidate is available for evaluation. It does not change the default.
 
 Test whether Router can reduce the cost per successful task without losing correct results. Keep the main model when a change of effort meets the requirement. Switch when the task needs a different capability. Keep Auto's payment and quality preferences. Test other switches for savings offline only.
 

@@ -2,7 +2,7 @@
 
 [Decision brief](README.md) · [Contracts](architecture.md) · [Rules](policy.md) · [Acceptance](evaluation.md)
 
-Only M0 has approval. Each milestone produces evidence for the next decision. No milestone authorizes a live run or publication.
+The candidate implements M1 through M5 with the limits below. The [loopback test](../../evaluation.md#provider-checks) uses synthetic answers. It does not replace the M6 trial or authorize a release.
 
 ```mermaid
 flowchart LR
@@ -40,6 +40,8 @@ Exit when the harness detects an intentional mismatch, missing usage, a failed g
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Classifier lead, M2 | Use isolated synthetic advice. Compare the current fields with operation, then duration and remaining work, one change at a time. Test identical topics with different actions. | Report changed decisions, false escalations, missed risks, and unknown rates. Prove no change to the serving request or shared classifier call.                                 |
 | Cost lead, M3       | Compare stay, effort, switch, and return at 1, 3, 6, 10, and 20 requests away. Vary time and next context independently.                                                        | Reconcile the [cost cases](evaluation.md#offline-acceptance) against hand calculations. Report sensitivity to output, prefix reuse, and rework. Keep unsupported cases unknown. |
+
+The [signal tests](../../../test/effort-signals.test.mjs) compare the effect of a synthetic operation label on startup. For duration and remaining work, they show only that the extra fields do not affect live decisions. Separate projections for those fields remain open.
 
 Synthetic advice tests the decision, not classifier accuracy. Keep new fields and optional price switches out of M4 even if simulations look favorable. Report unsupported costs as unknown. Both experiments can give negative results without blocking M4.
 
