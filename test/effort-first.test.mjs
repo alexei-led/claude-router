@@ -46,6 +46,10 @@ test('a supported increase on the current model wins over a cheaper model, only 
 
 test('a cheaper alternative cannot displace an adequate pair at unchanged demand', () => {
   const input = fixture({ advice: advice('medium', { medium: 1 }) });
+  input.config.models.haiku.capability.high = 2;
+  input.config.cache.mode = 'disabled';
+  const control = proposeAutoRoute({ ...input, config: { ...input.config, autoPolicy: 'classic' } });
+  assert.equal(control.move.reason, 'cheaper');
   assert.deepEqual(proposeAutoRoute(input).move.route, low);
   for (const unknown of [null, advice('uncertain', { uncertain: 1 })])
     assert.deepEqual(proposeAutoRoute({ ...input, advice: unknown }).move.route, low);
@@ -124,3 +128,34 @@ test('a wire hold cannot weaken the capability requirement on a model that takes
   input.config.models.haiku.id = 'other-provider';
   assert.deepEqual(proposeAutoRoute(input).move.route, cheap);
 });
+
+test('a second alias cannot qualify the incumbent with a conflicting rating for the same request', () => {
+  const input = fixture();
+  const { models } = input.config;
+  delete models.opus.capability.xhigh;
+  models.copy = { ...models.opus, id: `${models.opus.id}[1m]`, capability: { medium: 3 } };
+  const result = proposeAutoRoute(input);
+  assert.deepEqual(result.target.route, cheap);
+  assert.deepEqual(result.move.route, cheap);
+  assert.equal(result.move.reason, 'upgrade');
+  const incumbent = result.candidates.find((c) => c.incumbent);
+  assert.equal(result.candidates.filter((c) => c.requestKey === incumbent.requestKey).length, 1);
+});
+
+for (const [preferred, credits, mode, pressure] of [
+  ['prefer-plan', 'opus', 'balanced', false],
+  ['plan-pressure', 'haiku', 'balanced', true],
+  ['credit-gap', 'haiku', 'balanced', false],
+  ['quality-headroom', null, 'quality', false],
+]) {
+  test(`${preferred} takes priority over keeping an adequate incumbent`, () => {
+    const input = fixture({ mode, advice: advice('medium', { medium: 1 }) });
+    const { models } = input.config;
+    models.opus.capability = { medium: mode === 'quality' ? 2.5 : 2 };
+    if (credits) models[credits].billing = 'credits';
+    input.facts.planPressure = pressure;
+    const result = proposeAutoRoute(input);
+    assert.deepEqual(result.target.route, cheap);
+    assert.equal(result.target.reason, preferred);
+  });
+}
