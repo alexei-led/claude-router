@@ -760,3 +760,56 @@ test('reviews held for different move reasons stay separate rows', () => {
     ['downgrade-pending', 'dwell-held'],
   );
 });
+
+test('Auto numeric native targets roundtrip only canonical finite numbers', () => {
+  for (const effort of [0, -1, 17, 1.25, 1e21, 1e-7]) {
+    const route = `model@${effort}`;
+    for (const policy of [undefined, 'effort-first']) {
+      const auto = { route, policy, move: 'same-route' };
+      const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto }, engine: 'auto' });
+      const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, auto }] }).rows[0];
+      for (const value of [row, stored]) {
+        assert.equal(value.auto.route, route, route);
+        assert.ok(decisionLines([value])[0].includes(`target ${route} `), route);
+      }
+    }
+  }
+});
+
+test('numeric Auto targets retain bounds and reject noncanonical or private text', () => {
+  for (const route of [
+    'model@01',
+    'model@-0',
+    'model@1.0',
+    'model@+1',
+    'model@1e3',
+    'model@1e999',
+    'model@NaN',
+    'model@Infinity',
+    'model@ 1',
+    'secret\ntext@17',
+    `${'m'.repeat(65)}@17`,
+    `${'m'.repeat(64)}@1.234567e+100`,
+  ]) {
+    const auto = { route, move: 'same-route', prompt: 'private prompt' };
+    const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto }, engine: 'auto' });
+    const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, auto }] }).rows[0];
+    assert.equal(row.auto.route, null, route);
+    assert.equal(stored.auto.route, null, route);
+    assert.doesNotMatch(JSON.stringify([row, stored]), /private prompt/);
+  }
+  const route = `${'m'.repeat(64)}@17`;
+  const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto: { route } }, engine: 'auto' });
+  assert.equal(row.auto.route, route);
+});
+
+test('numeric Auto targets do not broaden Shadow proposals', () => {
+  const alt = { route: 'model@17', serve: 'model@17', blocked: [{ route: 'model@17', reasons: ['cash-cap'] }] };
+  const row = decisionRow({ at: T, kind: 'start', decision, engine: 'shadow', alt });
+  const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, alt }] }).rows[0];
+  for (const value of [row, stored]) {
+    assert.equal(value.alt.route, null);
+    assert.equal(Object.hasOwn(value.alt, 'serve'), false);
+    assert.equal(Object.hasOwn(value.alt, 'blocked'), false);
+  }
+});
