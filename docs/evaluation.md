@@ -184,6 +184,8 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 `npm run test:providers` covers provider selection through a `--settings` environment layer, model and effort switches, tool continuations, missing and invalid profiles, and omitted cache-creation counters. On a managed machine, use an environment without the host's managed settings. A temporary `HOME` alone does not exclude machine policy. `CLAUDE_NATIVE_BIN` can point to an isolated launcher.
 
+**Auto policies.** The same loopback test supplies two fixed classifier answers and synthetic capability ratings. Both policies start on Opus at `medium`. On the second turn, classic Auto switches to Haiku at `high`. Effort-first stays on Opus at `xhigh`. The test checks the model and effort on each request, including the tool continuations. It disables experimental betas. It does not measure provider behavior, answer quality, or savings.
+
 **Native fallback into a spend cap.** With the real engine and a loopback API, a synthetic Sol request refused with HTTP 404 reaches Sonnet through `--fallback-model`. Sonnet's HTTP 429 spend-limit error then ends the turn. A separate Claude Code 2.1.332 probe used HTTP 529 for Sol. Print and terminal modes both showed the Sonnet step with no usage and a null `stopReason`. The turn then ended with `reason: "error"`.
 
 In both modes, `cc-plugin-sec-default` bypassed the router's user-tier `classic.StopFailure` hook. Router recorded no hold, and the next prompt hit Sol and Sonnet again.

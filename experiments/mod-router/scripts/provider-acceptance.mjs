@@ -20,6 +20,18 @@ const server = createServer(async (req, res) => {
     res.writeHead(503).end('This loopback probe does not proxy external requests.');
     return;
   }
+  if (req.method === 'POST' && req.url === '/advice' && active?.advice) {
+    const choice = active.advice.shift();
+    res.writeHead(200, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        answers: {
+          route: { type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } },
+          continuation: { type: 'noul', noul: 0 },
+        },
+      }),
+    );
+    return;
+  }
   if (req.method !== 'POST' || !req.url.startsWith('/v1/messages') || req.url.includes('count_tokens')) {
     res.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":100,"data":[]}');
     return;
@@ -84,7 +96,11 @@ const server = createServer(async (req, res) => {
   res.end();
 });
 
-async function runSession(dir, url, { model, prompts, settings, nativeFallback, expectedExitCode = 0 }) {
+async function runSession(
+  dir,
+  url,
+  { model, prompts, settings, nativeFallback, effort = 'low', expectedExitCode = 0 },
+) {
   const home = join(dir, 'home');
   const config = join(home, '.claude');
   const tools = nativeFallback ? '' : 'Read';
@@ -134,7 +150,7 @@ async function runSession(dir, url, { model, prompts, settings, nativeFallback, 
       model,
       ...(nativeFallback ? ['--fallback-model', nativeFallback] : []),
       '--effort',
-      'low',
+      effort,
       '-p',
     ],
     { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] },
@@ -240,6 +256,46 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
   return { provider, configured: Boolean(profile), requests: active.requests, passed: true };
 }
 
+// A fixed classifier script isolates the effect of the policy on the actual Messages requests.
+async function runAuto(root, url, autoPolicy) {
+  const dir = join(root, autoPolicy);
+  const config = join(dir, 'home', '.claude');
+  await mkdir(config, { recursive: true });
+  const profile = {
+    routingEngine: 'auto',
+    autoPolicy,
+    activityRouting: 'off',
+    classifiers: { jev: { endpoint: `${url}/advice`, keyOption: null } },
+    models: { haiku: { capability: { high: 3 } } },
+    policy: { reviewEveryRequests: 0, upgradeVotes: 1 },
+  };
+  await writeFile(join(config, 'router.json'), JSON.stringify(profile));
+  const file = join(dir, 'probe.txt');
+  await writeFile(file, 'Synthetic Auto fixture.\n');
+  active = { requests: [], file, advice: ['medium', 'high'] };
+  const model = 'claude-opus-5-5';
+  const results = await runSession(dir, url, {
+    model,
+    effort: 'medium',
+    settings: {},
+    prompts: ['Read the fixture, then reply OK.', 'Read the fixture again, then reply OK.'],
+  });
+  assert.equal(results.length, 2);
+  assert.ok(results.every((r) => !r.is_error));
+  assert.equal(active.advice.length, 0);
+  const [next, effort] = autoPolicy === 'classic' ? ['claude-haiku-5-5', 'high'] : [model, 'xhigh'];
+  assert.deepEqual(
+    active.requests.map((r) => [r.model, r.effort, r.afterTool]),
+    [
+      [model, 'medium', false],
+      [model, 'medium', true],
+      [next, effort, false],
+      [next, effort, true],
+    ],
+  );
+  return { autoPolicy, requests: active.requests, passed: true };
+}
+
 // This checks the real native handoff only. The Router's hold and next route require StopFailure delivery, which
 // the isolated CLI did not provide (docs/evaluation.md, "Compatibility checks"); test/failover-native.test.ts supplies that event explicitly.
 async function runNativeFallback(root, url) {
@@ -278,6 +334,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 try {
   const url = `http://127.0.0.1:${server.address().port}`;
   const reports = [];
+  for (const policy of ['classic', 'effort-first']) reports.push(await runAuto(root, url, policy));
   for (const scenario of [
     { provider: 'deepseek', profile: '{}', expectedHigh: 'deepseek-flash' },
     { provider: 'zai', profile: '{}', expectedHigh: 'glm-5.4' },
