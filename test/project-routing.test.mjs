@@ -4,6 +4,12 @@ import { loadConfig, resolveRoute } from '../lib/config.mjs';
 import { modeRoute } from '../lib/modes.mjs';
 import { applyRoutingEdits, applyRoutingPatch, routingEdits } from '../lib/project-routing.mjs';
 
+test('neither local nor stored project settings can change the Auto policy', () => {
+  const base = loadConfig();
+  for (const stored of [false, true])
+    assert.throws(() => applyRoutingPatch(base, { autoPolicy: 'effort-first' }, stored), /unsupported setting/);
+});
+
 const WRITES = [
   {
     name: 'a changed leaf keeps its old value',
