@@ -1,6 +1,6 @@
 // Offline synthetic comparisons only. Each action supplies every request and all non-request costs.
 import { routeSpec } from '../../lib/config.mjs';
-import { cachePolicy, inputBounds, maxWriteMultiplier, nextContextTokens, ratesAt } from '../../lib/cost.mjs';
+import { cachePolicy, inputBounds, maxWriteMultiplier, nextContextTokens, ratesAt, routeCacheKey } from '../../lib/cost.mjs';
 
 const validRange = (r) => r && Number.isFinite(r.min) && Number.isFinite(r.max) && r.min >= 0 && r.max >= r.min;
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -28,9 +28,14 @@ function requestCost(config, request) {
   if (![rates.input, rates.cacheRead, rates.output].every((v) => Number.isFinite(v) && v > 0)) return null;
   const bounds = inputBounds(config, route, tokens, facts, at);
   const cache = cachePolicy(config, model.id);
+  // Missing or inconsistent cursors cannot establish reuse within a finite lookback.
+  const state = facts.models[routeCacheKey(config, route, facts.effort)];
+  const countersKnown = Number.isSafeInteger(facts.requests) && Number.isSafeInteger(state?.requests) &&
+    state.requests <= facts.requests;
+  const unknownLookback = cache.mode !== 'disabled' && Number.isFinite(cache.lookbackRequests) && !countersKnown;
   // inputBounds' automatic maximum is an expectation, not a worst-case bound.
   const miss = (rates.input * maxWriteMultiplier(cache) * tokens) / 1e6;
-  const max = Math.max(bounds.max, miss * (request.uncertainPrefix || cache.mode === 'automatic' ? 1 : 0));
+  const max = Math.max(bounds.max, miss * (request.uncertainPrefix || cache.mode === 'automatic' || unknownLookback ? 1 : 0));
   const result = { min: bounds.min + (rates.output * output.min) / 1e6, max: max + (rates.output * output.max) / 1e6 };
   return validRange(result) ? result : null;
 }

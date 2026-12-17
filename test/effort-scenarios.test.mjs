@@ -179,3 +179,44 @@ test('automatic caches price the full miss even when the fixture declares a know
   near(result.change.max, (100_000 * model.input) / 1e6);
   assert.equal(compareScenarios(config, Array(1)).eligible, false);
 });
+
+test('finite lookback requires consistent request counters for reuse', () => {
+  const good = request(DEFAULTS, haiku);
+  const key = routeCacheKey(DEFAULTS, haiku);
+  const make = (current, previous) => ({
+    ...good,
+    facts: { ...good.facts, requests: current, models: { [key]: { ...good.facts.models[key], requests: previous } } },
+  });
+  for (const [current, previous] of [
+    [undefined, 19],
+    [20, undefined],
+    [undefined, undefined],
+    [19, 20],
+    [20.5, 19],
+    [20, 19.5],
+  ]) {
+    const result = compare(scenario([request(DEFAULTS, sonnet)], [make(current, previous)]));
+    assert.equal(result.eligible, false, `${current}, ${previous}`);
+    if (result.scenarios[0].status === 'priced')
+      near(
+        result.scenarios[0].change.max,
+        (100_000 * DEFAULTS.models.haiku.input * Math.max(...Object.values(DEFAULTS.cache.writeMultiplier))) / 1e6,
+      );
+  }
+  assert.equal(compare(scenario([request(DEFAULTS, sonnet)], [make(20, 19)])).eligible, true);
+});
+
+test('missing counters do not prevent disabled or unlimited-lookback cache pricing', () => {
+  for (const mode of ['disabled', 'explicit']) {
+    const cache = { ...DEFAULTS.cache, mode, lookbackRequests: null };
+    const config = { ...DEFAULTS, models: { ...DEFAULTS.models, haiku: { ...DEFAULTS.models.haiku, cache } } };
+    const r = request(config, haiku);
+    const key = routeCacheKey(config, haiku);
+    delete r.facts.requests;
+    delete r.facts.models[key].requests;
+    const result = compare(scenario([r], [r]), config).scenarios[0];
+    assert.equal(result.status, 'priced');
+    const rate = mode === 'disabled' ? config.models.haiku.input : config.models.haiku.cacheRead;
+    near(result.change.max, (100_000 * rate) / 1e6);
+  }
+});
