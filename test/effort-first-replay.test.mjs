@@ -65,9 +65,11 @@ test('candidate replay refuses a turn whose first request is absent', async () =
   const record = await capture();
   const request = record.events.find((event) => event.type === 'request');
   request.index = 1;
+  record.events.find((event) => event.type === 'response' && event.requestSeq === request.seq).index = 1;
+  assert.deepEqual(replayTable(record).mismatches, []);
   const result = replayEffortFirst(record, evidence(record));
   assert.equal(result.status, 'unsupported');
-  assert.equal(result.reason, 'incomplete-trace');
+  assert.equal(result.reason, 'first-request-missing');
   assert.equal(result.rows, undefined);
 });
 
@@ -173,4 +175,214 @@ test('candidate continuation uses its own 5.x first effort when Table started on
   const missing = replayEffortFirst(record, side);
   assert.equal(missing.status, 'unsupported');
   assert.equal(missing.rows, undefined);
+});
+
+for (const excluded of [true, false])
+  test(`an operation-free outage continuation ${excluded ? 'blocks reassessment' : 'allows native pass-through'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const h = harness(JEV_KEY);
+    h.model('claude-opus-5-5');
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: 'shadow',
+        mode: 'cost',
+        models: { opus: excluded ? { autoUse: { cost: 'never' } } : {} },
+        policy: { reviewEveryRequests: 0 },
+      }),
+    );
+    answering(h, jevResponse('low', { low: 1 }));
+    await h.event('session.start', { cwd: '/fixture' });
+    async function turn(id, steps = 1) {
+      const text = 'Synthetic';
+      await h.submit({ text, origin: { kind: 'composer' }, wait: false }, () =>
+        h.event('turn.start', { turnId: id, text }),
+      );
+      for (let index = 0; index < steps; index++)
+        await drain(h.step({ ...step, turnId: id, index, model: 'claude-opus-5-5' }));
+      await h.event('turn.complete', { turnId: id, isAborted: false });
+    }
+    await turn('first');
+    answering(h, {});
+    for (const id of ['f1', 'f2', 'f3']) {
+      await turn(id);
+      t.mock.timers.tick(61_000);
+    }
+    await turn('outage', 2);
+    const record = traceOf(h);
+    const table = replayTable(record);
+    assert.deepEqual(table.mismatches, []);
+    const last = record.events.filter((event) => event.type === 'request').at(-1);
+    assert.equal(last.operations.length, 0);
+    const result = replayEffortFirst(record, evidence(record));
+    if (excluded) {
+      assert.equal(result.status, 'unsupported');
+      assert.equal(result.reason, 'continuation-evidence-missing');
+      assert.equal(result.rows, undefined);
+    } else {
+      assert.equal(result.status, 'ok');
+      assert.equal(result.rows.at(-1).reason, 'classifier-unavailable');
+      assert.equal(result.rows.at(-1).pair.model, 'claude-opus-5-5');
+    }
+  });
+
+test('manual effort replay uses learned misses when enforcing the Auto cash cap', async () => {
+  const h = harness(JEV_KEY);
+  const model = 'deepseek-flash[1m]';
+  h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
+  h.model(model);
+  h.files.set(
+    '/fixture/team/deepseek-router.json',
+    JSON.stringify({
+      routingEngine: 'shadow',
+      mode: 'quality',
+      baselineTier: 'low',
+      models: { flash: { capability: { low: 1, high: 2, max: 3 }, input: 10, billing: 'credits' } },
+      routes: { low: { model: 'flash', effort: 'low' } },
+      cache: { mode: 'automatic', effortScope: 'shared' },
+      policy: { reviewEveryRequests: 0, cashCapUsd: 0 },
+      modes: { quality: { policy: { cashCapUsd: 100 } } },
+    }),
+  );
+  answering(h, jevResponse('low', { low: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+  await drain(h.step({ ...step, model, effort: 'low' }));
+  await h.event('turn.complete', { turnId: 't1' });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await h.event('turn.start', { turnId: 't2', text: 'Continue' });
+  await drain(h.step({ ...step, turnId: 't2', model, effort: 'low' }));
+  await h.event('turn.complete', { turnId: 't2' });
+  const record = traceOf(h);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const last = record.events.filter((event) => event.type === 'request').at(-1);
+  assert.ok(last.operations[0].effortOverride);
+  const side = evidence(record);
+  const warm = replayEffortFirst(record, side);
+  assert.equal(warm.rows.at(-1).reason, 'effort-up');
+  side[last.seq][0].learned = {
+    models: {
+      'deepseek-flash': {
+        at: last.at,
+        gap: [
+          [0, 3],
+          [0, 0],
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ],
+        away: [
+          [0, 0],
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ],
+      },
+    },
+  };
+  const cold = replayEffortFirst(record, side);
+  assert.equal(cold.status, 'ok');
+  assert.equal(cold.rows.at(-1).reason, 'effort-unavailable');
+  assert.notEqual(cold.rows.at(-1).pair.effort, 'max');
+});
+
+test('a blocked catalog change remains pending until a later cheaper move passes dwell', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-opus-5-5');
+  h.settings({ availableModels: ['opus'] });
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      activityRouting: 'off',
+      models: { haiku: { capability: { high: 2 } }, opus: { capability: { medium: 2 } } },
+      policy: { minDwellRequests: 2, reviewEveryRequests: 0 },
+    }),
+  );
+  answering(h, jevResponse('medium', { medium: 1 }, 0));
+  await h.event('session.start', { cwd: '/fixture' });
+  for (let i = 1; i <= 4; i++) {
+    if (i === 2) h.settings({ availableModels: ['opus', 'haiku'] });
+    const turnId = `t${i}`;
+    await h.event('turn.start', { turnId, text: 'Synthetic' });
+    h.messages(async () => [user('Synthetic')]);
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5', effort: 'medium' }));
+    await h.event('turn.complete', { turnId });
+  }
+  const record = traceOf(h);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.equal(result.rows[1].reason, 'dwell-held');
+  assert.equal(result.rows[2].reason, 'dwell-held');
+  assert.equal(result.rows[3].pair.model, 'claude-haiku-5-5');
+});
+
+test('pending cause survives a pinned turn and then clears when its move succeeds', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-opus-5-5');
+  h.settings({ availableModels: ['opus'] });
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      activityRouting: 'off',
+      models: { haiku: { capability: { high: 2 } }, opus: { capability: { medium: 2 } } },
+      policy: { minDwellRequests: 2, reviewEveryRequests: 0 },
+    }),
+  );
+  answering(h, jevResponse('medium', { medium: 1 }, 0));
+  await h.event('session.start', { cwd: '/fixture' });
+  for (let i = 1; i <= 5; i++) {
+    if (i === 2) h.settings({ availableModels: ['opus', 'haiku'] });
+    if (i === 3) await h.event('command.run', { command: 'router', args: 'pin medium' });
+    const turnId = `t${i}`;
+    await h.event('turn.start', { turnId, text: 'Synthetic' });
+    h.messages(async () => [user('Synthetic')]);
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5', effort: 'medium' }));
+    await h.event('turn.complete', { turnId });
+  }
+  const record = traceOf(h);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.equal(result.rows[1].reason, 'dwell-held');
+  assert.equal(result.rows[2].pinned, true);
+  assert.equal(result.rows[3].pair.model, 'claude-haiku-5-5');
+  assert.equal(result.rows[4].pair.model, 'claude-haiku-5-5');
+});
+
+test('a blocked mode change remains pending after the mode has already been recorded', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-opus-5-5');
+  h.settings({ availableModels: ['opus'] });
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      activityRouting: 'off',
+      models: { haiku: { capability: { high: 2 } }, opus: { capability: { medium: 2 } } },
+      policy: { minDwellRequests: 2, reviewEveryRequests: 0 },
+      modes: { cost: { policy: { minDwellRequests: 2 } } },
+    }),
+  );
+  answering(h, jevResponse('medium', { medium: 1 }, 0));
+  await h.event('session.start', { cwd: '/fixture' });
+  for (let i = 1; i <= 4; i++) {
+    if (i === 2) {
+      h.settings({ availableModels: ['opus', 'haiku'] });
+      await h.event('command.run', { command: 'router', args: 'mode cost' });
+    }
+    const turnId = `t${i}`;
+    await h.event('turn.start', { turnId, text: 'Synthetic' });
+    h.messages(async () => [user('Synthetic')]);
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5', effort: 'medium' }));
+    await h.event('turn.complete', { turnId });
+  }
+  const record = traceOf(h);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.equal(result.rows[1].reason, 'dwell-held');
+  assert.equal(result.rows[3].pair.model, 'claude-haiku-5-5');
 });
