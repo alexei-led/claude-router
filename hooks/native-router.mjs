@@ -293,6 +293,7 @@ function createRouter(options) {
   return {
     options,
     initialized: false,
+    sessionEpoch: 0,
     initializing: null,
     // router.json failed to load at this session's start: it is not read again before the next start.
     loadFailed: false,
@@ -1592,6 +1593,17 @@ async function setPin($, router, tier) {
   await updateView($, router, { pendingPin: tier, pendingEffort: null });
   if (router.config.routingEngine === 'shadow') traceControl(router);
   return `${tier} pinned for the next turn and its tool continuations.`;
+}
+
+async function unpin($, router) {
+  if (!router.view?.pendingPin) return;
+  if ([...router.turnPins.values()].includes(router.pinPresses)) {
+    $.ui.toast('The pin is already being applied.');
+    return;
+  }
+  router.pinPresses += 1;
+  await updateView($, router, { pendingPin: null, notice: null });
+  if (router.config.routingEngine === 'shadow') traceControl(router);
 }
 
 async function setEffort($, router, value) {
@@ -3832,7 +3844,7 @@ function paneActions($, router, view) {
     pin: async (tier) => {
       await updateView($, router, { notice: await setPin($, router, tier) });
     },
-    unpin: () => updateView($, router, { pendingPin: null, notice: null }),
+    unpin: () => unpin($, router),
     effort: async (value) => {
       const result = await setEffort($, router, value);
       // A queued change already has a live indicator. A static success notice would outlast it.
@@ -4229,7 +4241,7 @@ function rememberDispatch(router, turnId, request) {
 
 // A reload can resume a turn without a turn.start. Freeze its config here too, so completion,
 // reload, a new main turn, compaction or an off/on interval fences a pending decision.
-function stepWire(router, cfg, e, turn, loop, signal) {
+function stepWire(router, cfg, e, turn, loop, next) {
   if (!effortFirst(cfg)) return null;
   if (e.index > 0 && loop.firstEffort?.turnId === e.turnId && !router.firstEffort)
     router.firstEffort = loop.firstEffort;
@@ -4239,7 +4251,9 @@ function stepWire(router, cfg, e, turn, loop, signal) {
     before: loop,
     choices: [],
     live: () =>
-      !signal.aborted &&
+      !next.signal.aborted &&
+      router.initialized &&
+      router.sessionEpoch === next.sessionEpoch &&
       router.turnConfigs.get(e.turnId) === turn &&
       router.goalEpoch === goalEpoch &&
       router.offSwitches === offSwitches,
@@ -4249,6 +4263,7 @@ function stepWire(router, cfg, e, turn, loop, signal) {
 async function* dispatchStep($, router, e, next, step) {
   const { cfg, sessionId, nativeModel, context, wire } = step;
   let { loop, loopVersion } = step;
+  if (router.sessionEpoch !== next.sessionEpoch) return yield* next(e);
   const pinPresses = router.turnPins.get(e.turnId);
   if (pinPresses !== undefined) {
     router.turnPins.delete(e.turnId);
@@ -4514,6 +4529,7 @@ function traceGap(router, engine) {
 // for that window and is merged into that write (clearAgentHeld), so it cannot move the version this step's own
 // decision and reply writes need.
 async function* stepMain($, router, e, next) {
+  next.sessionEpoch = router.sessionEpoch;
   if (!(await ensureInitialized($, router))) return yield* next(e);
   if (e.agentId) return yield* stepAgent($, router, e, next);
   router.mainInFlight += 1;
@@ -4672,10 +4688,10 @@ async function* mainStep($, router, e, next) {
   if (loop.turnId === e.turnId && isNativeFallback(loop, e.model)) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);
   }
-  const wire = stepWire(router, cfg, e, turn, loop, next.signal);
+  const wire = stepWire(router, cfg, e, turn, loop, next);
   // Settings that cannot be read may hold an availableModels list, so the step goes out as Claude Code built it.
   const [context, settings] = await Promise.all([contextOf($, loop), $.settings.read().catch(() => null)]);
-  if (!settings) {
+  if (!settings || router.sessionEpoch !== next.sessionEpoch) {
     traceGap(router, cfg.routingEngine);
     return yield* next(e);
   }
@@ -4696,7 +4712,7 @@ async function* mainStep($, router, e, next) {
       availableModels,
     });
     if (!selected) {
-      if (wire) return yield* next(e);
+      if (wire || router.sessionEpoch !== next.sessionEpoch) return yield* next(e);
       if (!next.signal.aborted && (await $.session.id()) === sessionId && router.view?.activeTurnId === e.turnId) {
         const reserved = await $.state.set(ref, loop, { ifVersion: loopVersion });
         if (reserved.isSet) return yield* passMain($, e, next, loop, reserved.version, nativeModel, 'manual', router);
@@ -4742,13 +4758,7 @@ async function initializeSession($, router) {
     const project = await loadProjectRouting($, loaded, overlay);
     const { config } = project.preference;
     const existing = await readView($, router);
-    // A successful reload adopts this config even for the current turn; stale jobs must not route with the old engine.
     Object.assign(router, { config, project, view: existing, projectUndo: null });
-    for (const controller of router.controllers) controller.abort();
-    router.decisions.clear();
-    router.turnConfigs.clear();
-    for (const review of router.reviews.values()) review.controller.abort();
-    router.reviews.clear();
     const sameClassifier = existing.health?.classifier === router.config.classifier;
     clientOf(router, router.config.classifier).restore(sameClassifier ? existing.health : null);
     const base = await $.env.get('ANTHROPIC_BASE_URL');
@@ -5291,6 +5301,14 @@ async function completeTurn($, router, e) {
 
 // A session start loads router.json again, a failed load included, and toasts when routing is unavailable.
 async function startSession($, router, e) {
+  // Invalidate work before the first await: even an unreadable profile supersedes the old one.
+  router.sessionEpoch += 1;
+  for (const controller of router.controllers) controller.abort();
+  for (const review of router.reviews.values()) review.controller.abort();
+  router.reviews.clear();
+  router.decisions.clear();
+  router.turnConfigs.clear();
+  router.turnPins.clear();
   router.modelTyped = false;
   router.trace = null;
   router.traceOperations.clear();
@@ -5311,6 +5329,7 @@ async function startSession($, router, e) {
   router.audience = e;
   // A clear queued by a previous session's agent says nothing about this session's holds.
   router.agentClears.clear();
+  await router.projectWrite?.catch(() => {});
   const sessionId = await $.session.id();
   // Lazy profile loading is not a lifecycle signal; only a real Mod start can establish freshness.
   router.traceFreshSession = router.traceStartedSession !== sessionId ? sessionId : null;
@@ -5327,7 +5346,6 @@ export function register(on, options) {
   // session.start before the first prompt and drops a press on the band meanwhile, and the band shows the mode and a
   // turn routes without it.
   on('session.start', async ($, e, next) => {
-    await router.projectWrite?.catch(() => {});
     await startSession($, router, e).catch(() => {});
     $.clock.after(0, () => refreshAfterStart($, router).catch(() => {}));
     return next(e);
@@ -5565,7 +5583,7 @@ export function register(on, options) {
               back: () => showView($, {}),
               mode: (mode) => changeMode($, router, mode),
               pin: async (tier) => $.ui.toast(await setPin($, router, tier)),
-              unpin: () => updateView($, router, { pendingPin: null }),
+              unpin: () => unpin($, router),
               // On a graphical surface the band's Set up opens the pane on how to add the credentials.
               key: async (press) => {
                 if (!isGraphical(press?.surface ?? e.surface)) return openKeySettings($);
