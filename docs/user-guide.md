@@ -108,7 +108,7 @@ Routing is off:
 | --- | --- |
 | `▂▄▆█ Haiku 5.5   ready   balanced` | Routing is on and waits for the first turn |
 | `▂▄▆█ choosing…   Jev ≤ 1.5 s` | The classifier runs. The spinner says `Choosing model` |
-| `⏵ next ▂▄▆ Opus·medium ✕` | A pin waits for the next turn. **✕** cancels it |
+| `⏵ next ▂▄▆ Opus·medium ✕` | A pin waits for the next turn. **✕** cancels it unless Router already started to apply it |
 | `⚠ Jev: no API key [ Set up ]` | The classifier lacks a setting. Routing keeps the model |
 | `⚠ Clef 2: no account ID [ Set up ]` | Clef has its token but no account ID |
 | `⚠ Jev timed out [ Details ]` | The classifier failed or is paused. **Details** opens the pane |

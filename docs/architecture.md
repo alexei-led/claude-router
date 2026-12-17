@@ -340,9 +340,12 @@ stateDiagram-v2
 | --- | --- | --- |
 | `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
+| `loops`, id `first` | Auto dispatch | Session and turn IDs, model, and effort of the first request on a host with per-message effort |
 | `lines`, id `rl-<turn>` | `placeRouteLine` | What one route line shows |
 
-Loop writes carry `ifVersion`. A write that lost to a newer one changes nothing, and its result is dropped. The `router` object in the hook holds the rest: turn configs, classifier clients, the goal and unwritten rows. A reload starts it over.
+Auto overwrites `first` at dispatch, independently of the response. After a reload, a continuation can use only a valid record for its session and turn. If Auto needs this record but cannot establish the first effort, it uses the native fallback rules.
+
+Main loop writes carry `ifVersion`. A write that lost to a newer one changes nothing, and its result is dropped. The `router` object in the hook holds the rest: turn configs, classifier clients, the goal and unwritten rows. A reload starts it over.
 
 ### `$.store` keys
 
@@ -386,7 +389,7 @@ Loop writes carry `ifVersion`. A write that lost to a newer one changes nothing,
 | Compaction, rewind, branch | Votes and checkpoints clear. The running turn keeps its route or pin | Cleared | Cleared |
 | Change to or from `auto` | Engine state clears | Kept | Cleared |
 | `/router off` | Kept for `table` and `shadow`, dropped for `auto` | Kept | Kept |
-| Hot reload | Kept | Kept | Cleared |
+| Hot reload | Kept for the same policy. An Auto policy change resets votes but preserves an active pin or fallback. | Kept | Cleared |
 
 A compaction or rewind keeps the model holds.
 

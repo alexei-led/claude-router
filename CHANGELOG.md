@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current behavior.
+- With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current selection policy.
+- If you cancel a queued pin while Router reads the conversation, it no longer uses that pin. If the pin is already in use, Router tells you.
+- A profile reload cancels pending routing decisions even if the new profile cannot load. Auto also remembers the first effort across a reload during a tool step.
 
 ## 1.42.1 (2026-12-17)
 
