@@ -3083,7 +3083,7 @@ async function startTurn($, router, e) {
   const epoch = ++router.goalEpoch;
   router.goalTurnId = e.turnId;
   router.mainTurnId = e.turnId;
-  if (!(await ensureInitialized($, router)) || epoch !== router.goalEpoch) return;
+  if (!(await ensureInitialized($, router))) return;
   await fixTurnConfig($, router, e.turnId);
   const text = clip(stripReminders(e.text), router.config.context.maxTextChars);
   const origin = originOfTurn(router, e.text);
@@ -4820,8 +4820,7 @@ async function commitContinuation($, router, next, step) {
 }
 
 async function* passUndecided($, router, e, next, { cfg, loop, loopVersion, nativeModel }) {
-  if (next.wire || router.sessionEpoch !== next.sessionEpoch || router.goalEpoch !== next.goalEpoch)
-    return yield* next(e);
+  if (next.wire || router.sessionEpoch !== next.sessionEpoch) return yield* next(e);
   if (!next.signal.aborted && (await $.session.id()) === next.sessionId && router.view?.activeTurnId === e.turnId) {
     const reserved = await $.state.set({ ...LOOP, id: 'main' }, loop, { ifVersion: loopVersion });
     if (reserved.isSet) return yield* passMain($, e, next, loop, reserved.version, nativeModel, 'manual', router);
