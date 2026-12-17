@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
@@ -9,6 +10,7 @@ const tool = { ...step, index: 1, messageCount: 3 };
 
 function fixture(config = {}) {
   const h = harness(JEV_KEY);
+  h.version(WIRE_EFFORT_FROM);
   h.files.set(
     CONFIG,
     JSON.stringify({
@@ -55,4 +57,74 @@ for (const autoPolicy of ['classic', 'effort-first']) {
     assert.equal(h.requests.at(-1).effort, 'medium');
     assert.equal(h.loop().decision.reason, 'effort-unavailable');
   });
+}
+
+for (const interrupt of ['turn.start', 'off/on']) {
+  test(`a step overtaken by ${interrupt} during its first loop read leaves the new pin alone`, async () => {
+    const h = fixture();
+    await start(h);
+    const entered = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const { get } = h.$.state;
+    h.$.state.get = async (ref) => {
+      const snapshot = await get(ref);
+      if (ref.id === 'main') {
+        h.$.state.get = get;
+        entered.resolve();
+        await resume.promise;
+      }
+      return snapshot;
+    };
+    const old = drain(h.step(step));
+    await entered.promise;
+    const replacement = { ...step, turnId: 'replacement' };
+    if (interrupt === 'turn.start') await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
+    else {
+      await command(h, 'off');
+      await command(h, 'on');
+    }
+    await command(h, 'pin high');
+    resume.resolve();
+    await old;
+    assert.deepEqual(h.requests, [step]);
+    assert.equal(h.view().pendingPin, 'high');
+    assert.ok(!h.loop()?.hasRoutedDecision);
+    if (interrupt !== 'turn.start') await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
+    await drain(h.step(replacement));
+    assert.equal(h.requests[1].model, 'claude-opus-5-5');
+    assert.equal(h.view().pendingPin, null);
+  });
+}
+
+for (const autoPolicy of ['classic', 'effort-first']) {
+  for (const failed of ['settings', 'decision write']) {
+    test(`${autoPolicy}: a failed first ${failed} does not spend an effort override on a tool step`, async () => {
+      const h = fixture({ autoPolicy, models: { haiku: { capability: { medium: 1 } } } });
+      await start(h);
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: step.turnId });
+      await command(h, 'effort up');
+      const request = { ...step, turnId: 'miss' };
+      await h.event('turn.start', { turnId: 'miss', text: 'Next' });
+      const { set } = h.$.state;
+      const { read } = h.$.settings;
+      if (failed === 'settings') h.$.settings.read = async () => null;
+      else
+        h.$.state.set = async (ref, value, options) =>
+          ref.id === 'main' ? { isSet: false, version: 99 } : set(ref, value, options);
+      await drain(h.step(request));
+      h.$.settings.read = read;
+      h.$.state.set = set;
+      assert.equal(h.view().pendingEffort?.effort, 'high');
+      const follow = { ...request, index: 1 };
+      await drain(h.step(follow));
+      assert.deepEqual(h.requests.slice(1), [request, follow]);
+      assert.equal(h.view().pendingEffort?.effort, 'high');
+      assert.notEqual(h.loop()?.decision?.reason, 'effort-up');
+      await h.event('turn.start', { turnId: 'again', text: 'Try again' });
+      await drain(h.step({ ...request, turnId: 'again' }));
+      assert.equal(h.requests.at(-1).effort, 'high');
+      assert.equal(h.view().pendingEffort, null);
+    });
+  }
 }

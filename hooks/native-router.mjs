@@ -3080,10 +3080,10 @@ async function flushUsage($, router, turnId, switched) {
 async function startTurn($, router, e) {
   // Each turn reads the account holds again, another session's included (accountHoldsOf).
   router.accountHolds = null;
-  if (!(await ensureInitialized($, router))) return;
   const epoch = ++router.goalEpoch;
   router.goalTurnId = e.turnId;
   router.mainTurnId = e.turnId;
+  if (!(await ensureInitialized($, router)) || epoch !== router.goalEpoch) return;
   await fixTurnConfig($, router, e.turnId);
   const text = clip(stripReminders(e.text), router.config.context.maxTextChars);
   const origin = originOfTurn(router, e.text);
@@ -4319,18 +4319,12 @@ function rememberDispatch(router, turnId, request) {
 // reload, a new main turn, compaction or an off/on interval fences a pending decision.
 function stepWire(router, cfg, e, turn, loop, next) {
   if (!effortFirst(cfg)) return null;
-  const { goalEpoch, offSwitches } = router;
   return {
     hold: wireHoldFor(router, cfg, e),
     before: loop,
     choices: [],
     live: () =>
-      !next.signal.aborted &&
-      router.initialized &&
-      router.sessionEpoch === next.sessionEpoch &&
-      router.turnConfigs.get(e.turnId) === turn &&
-      router.goalEpoch === goalEpoch &&
-      router.offSwitches === offSwitches,
+      !next.signal.aborted && router.initialized && next.current() && router.turnConfigs.get(e.turnId) === turn,
   };
 }
 
@@ -4409,7 +4403,7 @@ async function* forwardMain($, router, request, send, next) {
 async function* dispatchStep($, router, e, next, step) {
   const { cfg, sessionId, nativeModel, context, wire } = step;
   let { loop, loopVersion } = step;
-  if (router.sessionEpoch !== next.sessionEpoch) return yield* next(e);
+  if (!next.current()) return yield* next(e);
   if (!wire) {
     const pinPresses = router.turnPins.get(e.turnId);
     if (pinPresses !== undefined) {
@@ -4691,9 +4685,18 @@ function traceGap(router, engine) {
 // for that window and is merged into that write (clearAgentHeld), so it cannot move the version this step's own
 // decision and reply writes need.
 async function* stepMain($, router, e, next) {
+  // Capture ownership before even lazy profile loading. An old request must never
+  // claim a replacement turn's intent after a read, reload or off/on interval.
   next.sessionEpoch = router.sessionEpoch;
+  next.goalEpoch = router.goalEpoch;
+  const { offSwitches } = router;
+  next.current = () =>
+    router.sessionEpoch === next.sessionEpoch &&
+    router.goalEpoch === next.goalEpoch &&
+    router.offSwitches === offSwitches;
   if (!(await ensureInitialized($, router))) return yield* next(e);
   if (e.agentId) return yield* stepAgent($, router, e, next);
+  if (!next.current()) return yield* next(e);
   router.mainInFlight += 1;
   try {
     return yield* mainStep($, router, e, next);
@@ -4816,6 +4819,17 @@ async function commitContinuation($, router, next, step) {
   return { loop: invalidated, loopVersion: written.version };
 }
 
+async function* passUndecided($, router, e, next, { cfg, loop, loopVersion, nativeModel }) {
+  if (next.wire || router.sessionEpoch !== next.sessionEpoch || router.goalEpoch !== next.goalEpoch)
+    return yield* next(e);
+  if (!next.signal.aborted && (await $.session.id()) === next.sessionId && router.view?.activeTurnId === e.turnId) {
+    const reserved = await $.state.set({ ...LOOP, id: 'main' }, loop, { ifVersion: loopVersion });
+    if (reserved.isSet) return yield* passMain($, e, next, loop, reserved.version, nativeModel, 'manual', router);
+  }
+  traceGap(router, cfg.routingEngine);
+  return yield* next(e);
+}
+
 async function* mainStep($, router, e, next) {
   // A main request goes out as Claude Code built it unless sendRouted routes it, so its model is the one a failure
   // holds (holdFailedModel) until sendRouted names another.
@@ -4825,6 +4839,7 @@ async function* mainStep($, router, e, next) {
   if (effortFirst(cfg) && !router.turnConfigs.has(e.turnId)) router.turnConfigs.set(e.turnId, turn);
   const [sessionId, nativeModel, view] = await Promise.all([$.session.id(), $.session.model(), readView($, router)]);
   const saved = await savedMode($, router);
+  if (!next.current()) return yield* next(e);
   const mode = saved ?? view.mode;
   next.autoConfig = activeAutoConfig(cfg, mode, view);
   next.sessionId = sessionId;
@@ -4836,12 +4851,16 @@ async function* mainStep($, router, e, next) {
   if (e.index === 0) await rememberStepMode($, router, e, saved, sessionId, mode);
   const ref = { ...LOOP, id: 'main' };
   const loaded = await $.state.get(ref);
+  if (!next.current()) return yield* next(e);
   let loopVersion = loaded.version;
   // The session's model names its tier in the configured routes: a mode's table can run it at another tier.
   let loop = prepareLoop(loaded.value ?? emptyLoop(turn.configured, e.model), e.messageCount);
   loop = clearUntrustedObserved(loop, loaded.value, e.turnId);
   loop = resetEngine(router, cfg, turn.configured, e, loop);
-  if (loaded.value && loop.generation !== loaded.value.generation) clearGoal(router);
+  if (loaded.value && loop.generation !== loaded.value.generation) {
+    clearGoal(router);
+    next.goalEpoch = router.goalEpoch; // This step reset its own history.
+  }
   if (cfg.routingEngine === 'shadow' && router.config.routingEngine === 'shadow') {
     await ensureTrace($, router, e, turn, loop, Boolean(loaded.value), freshTrace);
     router.traceOperations.delete(e.turnId);
@@ -4861,7 +4880,7 @@ async function* mainStep($, router, e, next) {
   next.wire = wire;
   // Settings that cannot be read may hold an availableModels list, so the step goes out as Claude Code built it.
   const [context, settings] = await Promise.all([contextOf($, loop), $.settings.read().catch(() => null)]);
-  if (!settings || router.sessionEpoch !== next.sessionEpoch) {
+  if (!settings || !next.current() || wire?.live() === false) {
     traceGap(router, cfg.routingEngine);
     return yield* next(e);
   }
@@ -4869,6 +4888,12 @@ async function* mainStep($, router, e, next) {
   if (loop.turnId !== e.turnId) {
     // Pair the live pending choice with its generation at the decision boundary, after async settings reads.
     const intent = pendingIntent(router, view);
+    // A native first step already fixed this turn's effort. A queued command belongs
+    // to a new prompt, not the first tool step on which routing happens to recover.
+    if (e.index > 0 && (wire || intent.explicit)) {
+      traceGap(router, cfg.routingEngine);
+      return yield* next(e);
+    }
     const selected = await decisionOf($, router, e, next.signal, {
       sessionId,
       intent,
@@ -4881,15 +4906,7 @@ async function* mainStep($, router, e, next) {
       nativeModel,
       availableModels,
     });
-    if (!selected) {
-      if (wire || router.sessionEpoch !== next.sessionEpoch) return yield* next(e);
-      if (!next.signal.aborted && (await $.session.id()) === sessionId && router.view?.activeTurnId === e.turnId) {
-        const reserved = await $.state.set(ref, loop, { ifVersion: loopVersion });
-        if (reserved.isSet) return yield* passMain($, e, next, loop, reserved.version, nativeModel, 'manual', router);
-      }
-      traceGap(router, cfg.routingEngine);
-      return yield* next(e);
-    }
+    if (!selected) return yield* passUndecided($, router, e, next, { cfg, loop, loopVersion, nativeModel });
     loop = selected.loop;
     loopVersion = selected.version;
   } else if (loop.decision.reason !== CLASSIFIER_OUTAGE) {
