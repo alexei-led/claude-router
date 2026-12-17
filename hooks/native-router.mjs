@@ -4744,6 +4744,7 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
             contextTokens: context.tokens,
             historyMeasured: loop.historyMeasured !== false,
             models: loop.models,
+            learned: router.learned,
             requests: loop.requests,
             lastRequest: loop.lastRequest,
           }),
