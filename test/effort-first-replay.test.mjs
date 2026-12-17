@@ -386,3 +386,33 @@ test('candidate blocks missing response evidence', async () => {
   assert.equal(result.status, 'unsupported');
   assert.equal(result.rows, undefined);
 });
+
+test('off and on without a manual request reinitializes candidate from the native model', async () => {
+  const h = harness(JEV_KEY);
+  h.settings({ availableModels: ['sonnet'] });
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      models: { haiku: { capability: { medium: 1, high: 1 } }, sonnet: { capability: { high: 1 } } },
+      policy: { reviewEveryRequests: 0, minDwellRequests: 8 },
+    }),
+  );
+  answering(h, jevResponse('low', { low: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: 't1' });
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await h.event('command.run', { command: 'router', args: 'on' });
+  h.settings({ availableModels: ['sonnet', 'haiku'] });
+  await h.event('turn.start', { turnId: 't2', text: 'Synthetic' });
+  await drain(h.step({ ...step, turnId: 't2' }));
+  await h.event('turn.complete', { turnId: 't2' });
+  const record = traceOf(h);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.equal(result.rows[0].pair.model, 'claude-sonnet-5-5');
+  assert.equal(result.rows[1].pair.model, 'claude-haiku-5-5');
+});
