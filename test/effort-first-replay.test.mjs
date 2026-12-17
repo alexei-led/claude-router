@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { replayEffortFirst, replayTable } from '../lib/replay.mjs';
-import { drain, shadowHarness, step, traceOf } from './harness.mjs';
+import { replayAuto, replayEffortFirst, replayTable } from '../lib/replay.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, shadowHarness, step, traceOf } from './harness.mjs';
+import { assistant, jevResponse, user } from './helpers.mjs';
 
 async function capture() {
   const h = shadowHarness();
@@ -77,4 +78,36 @@ test('candidate first request can differ from Table without changing Table repla
   assert.equal(result.status, 'ok');
   assert.notEqual(result.rows[0].pair.model, table.rows[0].pair.model);
   assert.deepEqual(replayTable(record), table);
+});
+
+test('integrated candidate keeps the current model where classic Auto switches for the same demand', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-opus-5-5');
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'shadow',
+      models: { haiku: { capability: { high: 3 } } },
+      policy: { upgradeVotes: 1, downgradeVotes: 1, minDwellRequests: 0, reviewEveryRequests: 0 },
+    }),
+  );
+  answering(h, jevResponse('medium', { medium: 1 }), jevResponse('high', { high: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  for (const i of [1, 2]) {
+    const turnId = `t${i}`;
+    await h.event('turn.start', { turnId, text: 'Synthetic task' });
+    h.messages(async () =>
+      i === 1 ? [user('Synthetic task')] : [user('Synthetic task'), assistant('done'), user('Continue')],
+    );
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5', effort: 'medium', messageCount: i === 1 ? 1 : 3 }));
+    await h.event('turn.complete', { turnId });
+  }
+  const record = traceOf(h);
+  const table = replayTable(record);
+  assert.deepEqual(table.mismatches, []);
+  const classic = replayAuto(record, table.rows);
+  const candidate = replayEffortFirst(record, evidence(record));
+  assert.equal(candidate.status, 'ok');
+  assert.deepEqual(classic[1].pair, { model: 'claude-haiku-5-5', effort: 'high' });
+  assert.deepEqual(candidate.rows[1].pair, { model: 'claude-opus-5-5', effort: 'xhigh' });
 });
