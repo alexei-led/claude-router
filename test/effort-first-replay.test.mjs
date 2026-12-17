@@ -360,33 +360,6 @@ test('candidate rejects a duplicate response without simulating it twice', async
   assert.equal(result.rows, undefined);
 });
 
-test('candidate rejects a repeated first index after a valid continuation', async () => {
-  const record = await capture();
-  const request = structuredClone(record.events.filter((event) => event.type === 'request').at(-1));
-  const response = structuredClone(
-    record.events.find((event) => event.type === 'response' && event.requestSeq === request.seq),
-  );
-  request.seq = record.events.at(-1).seq + 1;
-  request.index = 0;
-  response.seq = request.seq + 1;
-  response.requestSeq = request.seq;
-  response.index = 0;
-  record.events.push(request, response);
-  const result = replayEffortFirst(record, evidence(record));
-  assert.equal(result.status, 'unsupported');
-  assert.equal(result.reason, 'request-sequence-invalid');
-  assert.equal(result.rows, undefined);
-});
-
-test('candidate blocks missing response evidence', async () => {
-  const record = await capture();
-  const index = record.events.findIndex((event) => event.type === 'response');
-  record.events.splice(index, 1);
-  const result = replayEffortFirst(record, evidence(record));
-  assert.equal(result.status, 'unsupported');
-  assert.equal(result.rows, undefined);
-});
-
 test('off and on without a manual request reinitializes candidate from the native model', async () => {
   const h = harness(JEV_KEY);
   h.settings({ availableModels: ['sonnet'] });
@@ -415,4 +388,136 @@ test('off and on without a manual request reinitializes candidate from the nativ
   assert.equal(result.status, 'ok');
   assert.equal(result.rows[0].pair.model, 'claude-sonnet-5-5');
   assert.equal(result.rows[1].pair.model, 'claude-haiku-5-5');
+});
+
+test('effort override continuation uses the same learned cache evidence as live Auto', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const model = 'deepseek-flash[1m]';
+  const learned = (misses) => ({
+    models: {
+      'deepseek-flash': {
+        at: 1_000_000,
+        gap: [
+          [0, misses],
+          [0, 0],
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ],
+        away: [
+          [0, 0],
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ],
+      },
+    },
+  });
+  async function run(engine) {
+    const preferences = new Map([['cache:learned:v1', learned(1)]]);
+    const h = harness(JEV_KEY, preferences);
+    h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
+    h.model(model);
+    h.files.set(
+      '/fixture/team/deepseek-router.json',
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+        mode: 'quality',
+        baselineTier: 'low',
+        models: { flash: { capability: { low: 1, high: 2, max: 3 }, input: 10, billing: 'credits' } },
+        routes: { low: { model: 'flash', effort: 'low' } },
+        cache: { mode: 'automatic', effortScope: 'shared' },
+        policy: { reviewEveryRequests: 0, cashCapUsd: 0 },
+        modes: { quality: { policy: { cashCapUsd: 100 } } },
+      }),
+    );
+    answering(h, jevResponse('low', { low: 1 }));
+    const response = {
+      usage: {
+        model,
+        input_tokens: 1000,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        output_tokens: 10,
+      },
+    };
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+    await drain(h.step({ ...step, model, effort: 'low' }, response));
+    await h.event('turn.complete', { turnId: 't1' });
+    await h.event('command.run', { command: 'router', args: 'effort up' });
+    await h.event('turn.start', { turnId: 't2', text: 'Synthetic' });
+    await drain(h.step({ ...step, turnId: 't2', model, effort: 'low' }, response));
+    await drain(h.step({ ...step, turnId: 't2', index: 1, model, effort: 'low' }, response));
+    const reason = h.loop().decision.reason;
+    await h.event('turn.complete', { turnId: 't2' });
+    return { h, reason };
+  }
+  const shadow = await run('shadow');
+  const live = await run('auto');
+  const record = traceOf(shadow.h);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const requests = record.events.filter((event) => event.type === 'request');
+  const side = evidence(record);
+  for (const event of requests) for (const item of side[event.seq]) item.learned = learned(event.index === 1 ? 2 : 1);
+  const result = replayEffortFirst(record, side);
+  assert.equal(result.status, 'ok');
+  assert.equal(result.rows.at(-1).reason, 'effort-unavailable');
+  assert.equal(live.reason, 'effort-unavailable');
+  assert.deepEqual(result.rows.at(-1).pair, {
+    model: live.h.requests.at(-1).model,
+    effort: live.h.requests.at(-1).effort,
+  });
+});
+
+test('candidate rejects a repeated first index after a valid continuation', async () => {
+  const record = await capture();
+  const request = structuredClone(record.events.filter((event) => event.type === 'request').at(-1));
+  const response = structuredClone(
+    record.events.find((event) => event.type === 'response' && event.requestSeq === request.seq),
+  );
+  request.seq = record.events.at(-1).seq + 1;
+  request.index = 0;
+  response.seq = request.seq + 1;
+  response.requestSeq = request.seq;
+  response.index = 0;
+  record.events.push(request, response);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'request-sequence-invalid');
+  assert.equal(result.rows, undefined);
+});
+
+test('candidate blocks missing response evidence', async () => {
+  const record = await capture();
+  const index = record.events.findIndex((event) => event.type === 'response');
+  record.events.splice(index, 1);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.rows, undefined);
+});
+
+test('candidate rejects an unrecorded native first step before a delayed effort decision', async () => {
+  const h = shadowHarness();
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: 't1' });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  const read = h.$.settings.read;
+  h.$.settings.read = async () => {
+    throw new Error('synthetic settings failure');
+  };
+  await h.event('turn.start', { turnId: 't2', text: 'Synthetic' });
+  await drain(h.step({ ...step, turnId: 't2' }));
+  h.$.settings.read = read;
+  await drain(h.step({ ...step, turnId: 't2', index: 1 }));
+  await h.event('turn.complete', { turnId: 't2' });
+  const record = traceOf(h);
+  assert.ok(record.incomplete.includes('gap'));
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'unsupported');
+  assert.equal(result.reason, 'incomplete-trace');
+  assert.equal(result.rows, undefined);
 });
