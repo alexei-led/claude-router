@@ -126,3 +126,56 @@ test('automatic and disabled cache modes preserve a full-miss uncertainty bound'
     if (mode === 'disabled') near(priced.min, priced.max);
   }
 });
+
+test('omitted or malformed prefix uncertainty cannot make a switch qualify', () => {
+  for (const mode of ['explicit', 'automatic']) {
+    const config = {
+      ...DEFAULTS,
+      models: { ...DEFAULTS.models, haiku: { ...DEFAULTS.models.haiku, cache: { ...DEFAULTS.cache, mode } } },
+    };
+    const base = request(config, haiku);
+    for (const value of [undefined, null, 'false', 0]) {
+      const change = { ...base, uncertainPrefix: value };
+      const result = compare(scenario([request(config, sonnet)], [change]), config);
+      assert.equal(result.eligible, false, `${mode}: ${String(value)}`);
+      assert.equal(result.scenarios[0].status, 'unknown');
+    }
+  }
+});
+
+test('malformed requests and invalid numeric inputs fail closed without throwing', () => {
+  const good = request(DEFAULTS, haiku);
+  const malformed = [
+    null,
+    {},
+    { ...good, route: { model: 'missing' } },
+    { ...good, facts: { ...good.facts, contextTokens: -1 } },
+    { ...good, facts: { ...good.facts, contextTokens: NaN } },
+    { ...good, facts: { ...good.facts, lastRequest: { tokens: -1, outputTokens: 2 } } },
+    {
+      ...good,
+      facts: {
+        ...good.facts,
+        models: { [routeCacheKey(DEFAULTS, haiku)]: { prefixTokens: -5, lastAt: now, requests: 19 } },
+      },
+    },
+    { ...good, output: { min: 3, max: 2 } },
+  ];
+  for (const bad of malformed) {
+    const s = scenario([request(DEFAULTS, sonnet)], [bad]);
+    assert.doesNotThrow(() => compare(s));
+    assert.equal(compare(s).eligible, false);
+    assert.equal(compare(s).scenarios[0].status, 'unknown');
+  }
+  assert.doesNotThrow(() => compareScenarios(DEFAULTS, [null]));
+  assert.equal(compareScenarios(DEFAULTS, [null]).eligible, false);
+});
+
+test('automatic caches price the full miss even when the fixture declares a known prefix', () => {
+  const model = { ...DEFAULTS.models.haiku, cache: { ...DEFAULTS.cache, mode: 'automatic' } };
+  const config = { ...DEFAULTS, models: { ...DEFAULTS.models, haiku: model } };
+  const known = request(config, haiku, { uncertainPrefix: false });
+  const result = compare(scenario([known], [known]), config).scenarios[0];
+  near(result.change.max, (100_000 * model.input) / 1e6);
+  assert.equal(compareScenarios(config, Array(1)).eligible, false);
+});
