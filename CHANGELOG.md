@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.42.1 (2026-12-17)
 
 - A classifier key that a project's `.claude/settings.json` or `settings.local.json` sets in `env`, such as `TYPESAFE_API_KEY`, is no longer used. A cloned repository could turn a classifier on with its own key, so your prompts went out under its account. A key you saved with `/plugin configure router` still works in that project.
 - Router also masks GitHub `ghs_`, `ghu_` and `ghr_` tokens, Stripe live keys, npm tokens, AWS temporary key IDs (`ASIA`), JSON web tokens, `*_PASSWD=` lines and the password in a URL such as `postgres://user:password@host` before it sends text to the classifier.
