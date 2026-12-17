@@ -1604,8 +1604,9 @@ async function setPin($, router, tier) {
   return `${tier} pinned for the next turn and its tool continuations.`;
 }
 
-async function unpin($, router) {
-  if (!router.view?.pendingPin) return;
+async function unpin($, router, rendered) {
+  // A surface can mount from session state before this copy of the hook has a cached view.
+  if (!(router.view ?? rendered).pendingPin) return;
   if ([...router.turnPins.values()].includes(router.pinPresses)) {
     $.ui.toast('The pin is already being applied.');
     return;
@@ -3918,7 +3919,7 @@ function paneActions($, router, view) {
     pin: async (tier) => {
       await updateView($, router, { notice: await setPin($, router, tier) });
     },
-    unpin: () => unpin($, router),
+    unpin: () => unpin($, router, view),
     effort: async (value) => {
       const result = await setEffort($, router, value);
       // A queued change already has a live indicator. A static success notice would outlast it.
@@ -5729,7 +5730,7 @@ export function register(on, options) {
               back: () => showView($, {}),
               mode: (mode) => changeMode($, router, mode),
               pin: async (tier) => $.ui.toast(await setPin($, router, tier)),
-              unpin: () => unpin($, router),
+              unpin: () => unpin($, router, view),
               // On a graphical surface the band's Set up opens the pane on how to add the credentials.
               key: async (press) => {
                 if (!isGraphical(press?.surface ?? e.surface)) return openKeySettings($);

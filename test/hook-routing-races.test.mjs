@@ -12,6 +12,17 @@ const cancel = {
 };
 
 for (const [surface, unpin] of Object.entries(cancel)) {
+  test(`a freshly mounted ${surface} can cancel a saved pin before session initialization`, async () => {
+    const prior = harness(JEV_KEY);
+    await start(prior);
+    await prior.event('command.run', { command: 'router', args: 'pin low' });
+    const h = harness(JEV_KEY, prior.preferences, prior.state);
+    const cancelPin = await unpin(h);
+    assert.equal(h.view().pendingPin, 'low');
+    await cancelPin();
+    assert.equal(h.view().pendingPin, null);
+  });
+
   test(`unpin in the ${surface} cancels a captured pin before the decision claims it`, async () => {
     const h = harness(JEV_KEY);
     const calls = answering(h, jevResponse('low', { low: 1 }));
