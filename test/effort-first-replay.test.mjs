@@ -685,3 +685,27 @@ test('unverified history blocks a candidate cross-model selection without changi
   assert.equal(result.reason, 'history-unverified');
   assert.equal(result.rows, undefined);
 });
+
+test('a candidate native fallback cannot claim the incoming effort over a different held effort', async () => {
+  const h = shadowHarness({
+    models: {
+      haiku: { capability: { medium: 1 } },
+      sonnet: { capability: { high: 3 } },
+      opus: { efforts: ['xhigh'], capability: { xhigh: 3 } },
+    },
+    policy: { reviewEveryRequests: 0 },
+  });
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await drain(h.step(step));
+  h.settings({ availableModels: ['opus'] });
+  await drain(h.step({ ...step, index: 1 }));
+  await h.event('turn.complete', { turnId: 't1' });
+  const record = traceOf(h);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.rows[0].pair, { model: 'claude-sonnet-5-5', effort: 'high' });
+  assert.equal(result.rows[1].reason, 'no-route-native');
+  assert.deepEqual(result.rows[1].pair, { model: step.model, effort: 'high' });
+});

@@ -237,6 +237,7 @@ import {
 import {
   holdWireEffort,
   holdWirePair,
+  observedNativePair,
   takesEffortPerMessage,
   wireEffortSupported,
   wireHoldOf,
@@ -2085,11 +2086,7 @@ function nativeObservation(router, send, request) {
   if (!cfg?.effortPerMessage || !(request.index > 0) || !takesEffortPerMessage(request.model)) return request;
   const first = router.firstEffort;
   if (first?.sessionId !== send.sessionId || first?.turnId !== request.turnId) return { ...request, effort: null };
-  const hold = wireHoldFor(router, cfg, request);
-  if (!hold) return request;
-  const efforts = modelSpec(cfg, request.model)?.efforts;
-  const supported = efforts?.includes(hold.effort) || (efforts?.length && Number.isFinite(hold.effort));
-  return { ...request, effort: supported ? hold.effort : null };
+  return observedNativePair(cfg, request, wireHoldFor(router, cfg, request));
 }
 
 function nativeReason(loop, reason) {
