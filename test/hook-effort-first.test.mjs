@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
+import { jevResponse } from './helpers.mjs';
+
+const low = jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce');
+const high = jevResponse('high', { high: 1 }, 0, { code: 1 }, 'produce');
+const command = (h, args) => h.event('command.run', { command: 'router', args });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const tool = { ...step, index: 1, messageCount: 3 };
+const opus = 'claude-opus-5-5';
+const sonnet = 'claude-sonnet-5-5';
+
+function fixture(overrides = {}, previous = undefined) {
+  const h = harness(JEV_KEY, previous?.preferences, previous?.state);
+  h.version(WIRE_EFFORT_FROM);
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'auto',
+      autoPolicy: 'effort-first',
+      models: {
+        haiku: { capability: { medium: 1 } },
+        sonnet: { capability: { medium: 2, high: 3 } },
+        opus: { capability: { medium: 3, xhigh: 3 } },
+      },
+      policy: { reviewEveryRequests: 0 },
+      ...overrides,
+    }),
+  );
+  answering(h, low);
+  return h;
+}
+
+test('a held continuation ranks feasible pairs and retains the first request across a Mod reload', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  await drain(h.step(step));
+  assert.equal(h.loop().decision.auto.policy, 'effort-first');
+  assert.equal(h.requests[0].effort, 'high');
+  const resumed = fixture({}, h);
+  resumed.settings({ availableModels: ['opus'] });
+  await drain(resumed.step(tool));
+  assert.equal(resumed.loop().auto.state.turn, 0);
+  assert.equal(resumed.loop().decision.auto.route, 'opus@high');
+  assert.equal(resumed.requests[0].model, opus);
+  assert.equal(resumed.requests[0].effort, 'high');
+});
+
+test('an ordinary upgrade takes adequate effort on the current model and keeps it on the tool step', async () => {
+  const h = fixture({ models: { haiku: { capability: { high: 3 } } }, policy: { upgradeVotes: 1 } });
+  h.model(opus);
+  const calls = answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce'), high);
+  await start(h);
+  await drain(h.step({ ...step, model: opus }));
+  await h.event('turn.start', { turnId: 'next', text: 'SYNTHETIC PRIVATE INPUT' });
+  const next = { ...step, turnId: 'next', model: opus };
+  await drain(h.step(next));
+  assert.equal(h.loop().decision.auto.targetReason, 'effort-first');
+  await drain(h.step({ ...next, index: 1 }));
+  assert.deepEqual(
+    h.requests.map(({ model, effort }) => [model, effort]),
+    [
+      [opus, 'medium'],
+      [opus, 'xhigh'],
+      [opus, 'xhigh'],
+    ],
+  );
+  assert.equal(calls.length, 2);
+  assert.equal(h.loop().auto.state.turn, 2);
+  assert.doesNotMatch(JSON.stringify(h.loop()), /SYNTHETIC PRIVATE INPUT/);
+});
+
+test('a review cannot use a high rating for a medium request or vote again on its continuation', async () => {
+  const h = fixture({ policy: { reviewEveryRequests: 1 } });
+  await start(h);
+  await drain(h.step(step));
+  answering(h, high);
+  await drain(h.step(tool));
+  await tick();
+  await drain(h.step({ ...tool, index: 2 }));
+  assert.equal(h.loop().auto.state.turn, 2);
+  assert.equal(h.loop().auto.state.demand, 3);
+  assert.equal(h.loop().decision.auto.route, 'opus@medium');
+  assert.equal(h.loop().auto.incumbent.model, 'opus');
+  assert.equal(h.requests.at(-1).model, opus);
+  assert.equal(h.requests.at(-1).effort, 'medium');
+});
+
+test('a temporary tier pin refits a held request without consuming votes or replacing its saved route', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  await drain(h.step(step));
+  assert.equal(h.requests[0].model, sonnet);
+  assert.equal(h.requests[0].effort, 'high');
+  const generation = h.loop().generation;
+  await h.event('session.compact', { trigger: 'manual' });
+  h.settings({ availableModels: ['opus'] });
+  await drain(h.step(tool));
+  assert.ok(h.loop().generation > generation);
+  assert.equal(h.loop().decision.auto.route, 'opus@high');
+  assert.equal(h.requests.at(-1).effort, 'high');
+  assert.equal(h.loop().auto.state.turn, 0);
+  assert.equal(h.loop().auto.savedPin.pin, 'high');
+  h.settings({});
+  await h.event('turn.start', { turnId: 'next', text: 'Next' });
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.loop().auto.savedPin, null);
+  assert.equal(h.loop().auto.state.turn, 1);
+  assert.equal(h.requests.at(-1).model, step.model);
+});
+
+test('switching either way between Auto policies resets votes but not observations or spent startup', async () => {
+  const h = fixture();
+  await start(h);
+  await drain(h.step(step));
+  const generation = h.loop().generation;
+  const classic = fixture({ autoPolicy: 'classic' }, h);
+  await drain(classic.step({ ...step, turnId: 'classic' }));
+  assert.equal(classic.loop().decision.auto.policy, undefined);
+  assert.equal(classic.loop().auto.state.turn, 1);
+  assert.ok(classic.loop().generation > generation);
+  assert.equal(classic.loop().requests, 2);
+  assert.equal(classic.loop().hasRoutedDecision, true);
+  const classicGeneration = classic.loop().generation;
+  const candidate = fixture({}, classic);
+  await drain(candidate.step({ ...step, turnId: 'again' }));
+  assert.equal(candidate.loop().auto.state.turn, 1);
+  assert.equal(candidate.loop().requests, 3);
+  assert.ok(candidate.loop().generation > classicGeneration);
+});
+
+// Simulate a host correcting the step index between selection and dispatch. A tool step
+// carries the first effort; a first step can instead take the newly selected high effort.
+for (const twice of [false, true]) {
+  test(`a late hold change ${twice ? 'followed by a second change falls back' : 'refits once'} without a second vote`, async () => {
+    const h = fixture({ policy: { reviewEveryRequests: 1 } });
+    const calls = answering(h, low, high);
+    await start(h);
+    await drain(h.step(step));
+    await drain(h.step(tool));
+    await tick();
+    const event = { ...tool, index: 0 };
+    const { set } = h.$.state;
+    let corrections = 0;
+    h.$.state.set = async (ref, value, options) => {
+      const written = await set(ref, value, options);
+      if (ref.key === 'loops' && value.decision?.route && h.requests.length === 2) {
+        if (corrections === 0) event.index = 2;
+        else if (twice) event.index = 0;
+        corrections++;
+      }
+      return written;
+    };
+    await drain(h.step(event));
+    assert.equal(calls.length, 2);
+    assert.equal(h.requests.length, 3);
+    assert.equal(h.requests[2].model, twice ? step.model : opus);
+    assert.equal(h.requests[2].effort, 'medium');
+    assert.equal(corrections, 2);
+    if (twice) assert.equal(h.loop().suspended, true);
+    else assert.equal(h.loop().auto.state.turn, 2);
+    await h.event('turn.complete', { turnId: step.turnId });
+    const rows = h.preferences.get('decisions:v1:s1').rows;
+    assert.ok(!rows.some((row) => row.route === `${sonnet}@high`));
+    if (!twice) assert.ok(rows.some((row) => row.route === `${opus}@medium`));
+    assert.ok(!h.toasts.some((toast) => toast.includes('Sonnet')));
+    if (!twice) assert.equal(h.view().routeSnapshot?.route, 'opus@medium');
+  });
+}
+
+test('an excluded native model is not dispatched when the only alternative lacks the held effort', async () => {
+  const h = fixture({
+    models: {
+      haiku: { autoUse: { balanced: 'never' } },
+      sonnet: { capability: { medium: 1 } },
+      opus: { efforts: ['xhigh'], capability: { xhigh: 3 } },
+    },
+  });
+  await start(h);
+  await drain(h.step(step));
+  assert.equal(h.requests[0].model, sonnet);
+  h.settings({ availableModels: ['opus'] });
+  const result = await drain(h.step(tool));
+  assert.match(result.answer, /No eligible model/);
+  assert.equal(h.requests.length, 1);
+});
+
+test('a continuation that loses its write sends only the native request', async () => {
+  const h = fixture();
+  await start(h);
+  await drain(h.step(step));
+  h.settings({ availableModels: ['opus'] });
+  const { set } = h.$.state;
+  h.$.state.set = (ref, value, options) =>
+    ref.key === 'loops' ? { isSet: false, version: 9 } : set(ref, value, options);
+  await drain(h.step(tool));
+  assert.deepEqual(h.requests, [step, tool]);
+  assert.equal(h.loop().requests, 1);
+});
+
+test('a rejected first decision cannot spend a pin or dispatch the discarded request', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) =>
+    ref.key === 'loops' && value.hasRoutedDecision ? { isSet: false, version: 0 } : set(ref, value, options);
+  await drain(h.step(step));
+  assert.deepEqual(h.requests, [step]);
+  assert.equal(h.view().pendingPin, 'high');
+  assert.equal(h.loop()?.hasRoutedDecision ?? false, false);
+});
+
+test('a stale answer after reload cannot send an effort-first route under classic Auto', async () => {
+  const h = fixture();
+  const answer = Promise.withResolvers();
+  h.http(() => answer.promise);
+  await start(h);
+  const pending = drain(h.step(step));
+  await tick();
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto' }));
+  await h.event('session.start', { cwd: '/fixture' });
+  answer.resolve({ ok: true, status: 200, headers: {}, text: JSON.stringify(high) });
+  await pending;
+  assert.deepEqual(h.requests, [step]);
+  assert.ok(!h.loop()?.auto);
+});
+
+test('manual control cancels pending classification and sends only the native request', async () => {
+  const h = fixture();
+  const answer = Promise.withResolvers();
+  h.http(() => answer.promise);
+  await start(h);
+  const pending = drain(h.step(step));
+  await tick();
+  await command(h, 'off');
+  answer.resolve({ ok: true, status: 200, headers: {}, text: JSON.stringify(high) });
+  await pending;
+  assert.deepEqual(h.requests, [step]);
+  assert.equal(h.view().mode, 'manual');
+  assert.ok(!h.loop()?.auto);
+});
