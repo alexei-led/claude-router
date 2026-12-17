@@ -98,6 +98,18 @@ test('credentials fill endpoint settings and report what is missing, key first',
       { cloudflare_api_token: 't', cloudflare_account_id: '../x?y' },
       { apiKey: 't', endpoint: cloudflare('..%2Fx%3Fy'), missing: null },
     ],
+    [
+      'an account of two dots, which encoding keeps and the URL parser resolves as a path step',
+      clef,
+      { cloudflare_api_token: 't', cloudflare_account_id: '..' },
+      { apiKey: 't', endpoint: null, missing: 'missing-account' },
+    ],
+    [
+      'an account of one dot',
+      clef,
+      { cloudflare_api_token: 't', cloudflare_account_id: '.' },
+      { apiKey: 't', endpoint: null, missing: 'missing-account' },
+    ],
   ]) {
     assert.deepEqual(await resolveCredentials(entry, async (option) => settings[option]), expected, name);
   }

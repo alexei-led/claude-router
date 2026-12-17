@@ -5,6 +5,7 @@
 - A classifier key that a project's `.claude/settings.json` or `settings.local.json` sets in `env`, such as `TYPESAFE_API_KEY`, is no longer used. A cloned repository could turn a classifier on with its own key, so your prompts went out under its account. A key you saved with `/plugin configure router` still works in that project.
 - Router also masks GitHub `ghs_`, `ghu_` and `ghr_` tokens, Stripe live keys, npm tokens, AWS temporary key IDs (`ASIA`), JSON web tokens, `*_PASSWD=` lines and the password in a URL such as `postgres://user:password@host` before it sends text to the classifier.
 - An agent file in a project's `.claude/agents` whose frontmatter pads a line with whitespace around a stray carriage return no longer stalls subagent routing. Router read such a line in time that grew with the cube of its length, so a cloned repository could hang the spawn of an agent for minutes.
+- A classifier endpoint setting of `.` or `..`, such as the Cloudflare account ID, counts as missing. The URL parser read it as a path step, so the request and your token went to another Cloudflare API path.
 
 ## 1.42.0 (2026-12-16)
 
