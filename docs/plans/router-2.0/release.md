@@ -8,7 +8,7 @@ The [first design](README.md) describes that baseline experiment. The next relea
 
 The [1.43.0 coding comparison](../../reports/router-1.43.0-go.md) found no difference in Auto starting routes. The new [goal-first experiment](../../auto-engine.md#goal-first) changes one startup choice using existing advice. The hook, replay and [loopback checks](../../evaluation.md#compatibility-checks) exercise the difference. The [session report](../../user-guide.md) reads existing counters.
 
-[Work projections and episode costs](evaluation.md#public-development-cases) remain offline. Independent grading, runtime isolation and a publication decision remain open. No evidence here supports changing the default.
+[Work projections and episode costs](evaluation.md#public-development-cases) remain offline. The [local rehearsal](../../reports/router-2-rehearsal.md) checked the minimum host, dispatch and public grader controls. Independent grading, live spending controls and a publication decision remain open. No evidence here supports changing the default.
 
 ## Acceptance criteria
 

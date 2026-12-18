@@ -188,6 +188,8 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 **Goal-first startup.** A second loopback pair supplies the same medium code-reasoning answer to both policies. Effort-first starts on Opus at `medium`. Goal-first starts on Opus at `xhigh`. Both take `xhigh` on the second turn. In each run, `/router report` counts four priced replies without another classifier call or model request. These are synthetic responses, unlike the [1.43.0 Go workload](reports/router-1.43.0-go.md).
 
+**Six configurations.** The [candidate rehearsal](reports/router-2-rehearsal.md) checks 48 fresh sessions per client. It verifies the loaded checkout, the initial model request, tool continuation and session report. A separate container run checks the public Go tests with good and broken solutions. These checks do not grade an agent.
+
 **Native fallback into a spend cap.** With the real engine and a loopback API, a synthetic Sol request refused with HTTP 404 reaches Sonnet through `--fallback-model`. Sonnet's HTTP 429 spend-limit error then ends the turn. A separate Claude Code 2.1.332 probe used HTTP 529 for Sol. Print and terminal modes both showed the Sonnet step with no usage and a null `stopReason`. The turn then ended with `reason: "error"`.
 
 In both modes, `cc-plugin-sec-default` bypassed the router's user-tier `classic.StopFailure` hook. Router recorded no hold, and the next prompt hit Sol and Sonnet again.
