@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { checkoutProof } from '../experiments/adaptive/checkout-proof.mjs';
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'router-checkout-proof-'));
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' });
+  for (const dir of ['.claude-plugin', 'hooks', 'lib']) mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, '.claude-plugin/plugin.json'), JSON.stringify({ version: '2.0.0' }));
+  writeFileSync(join(root, 'hooks/router.mjs'), 'export const hook = true;\n');
+  writeFileSync(join(root, 'lib/policy.mjs'), 'export const policy = true;\n');
+  git('init', '-q');
+  git('add', '.claude-plugin/plugin.json', 'hooks', 'lib');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+  const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  return { root, commit };
+}
+
+test('proves exact clean tracked source and returns deterministic release metadata', (t) => {
+  const { root, commit } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const result = checkoutProof(root, commit);
+  assert.equal(result.checkoutCommit, commit);
+  assert.equal(result.releaseVersion, '2.0.0');
+  assert.match(result.pluginSha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(checkoutProof(root, commit), result);
+});
+
+test('rejects a different or malformed expected commit', (t) => {
+  const { root } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.throws(() => checkoutProof(root, 'a'.repeat(40)), /HEAD does not equal/);
+  assert.throws(() => checkoutProof(root, 'short'), /full 40-character/);
+});
+
+for (const kind of ['edited', 'missing', 'extra', 'ignored', 'untracked', 'staged', 'symlink']) {
+  test(`rejects ${kind} source tree entries`, (t) => {
+    const { root, commit } = fixture();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const path = join(root, 'lib/policy.mjs');
+    if (kind === 'edited') writeFileSync(path, 'changed');
+    if (kind === 'missing') rmSync(path);
+    if (kind === 'extra' || kind === 'ignored' || kind === 'untracked' || kind === 'staged') {
+      const name = join(root, 'hooks/extra.mjs');
+      writeFileSync(name, 'extra');
+      if (kind === 'ignored') writeFileSync(join(root, '.gitignore'), 'hooks/extra.mjs\n');
+      if (kind === 'staged') execFileSync('git', ['-C', root, 'add', '-f', 'hooks/extra.mjs'], { stdio: 'ignore' });
+    }
+    if (kind === 'symlink') {
+      rmSync(path);
+      symlinkSync(join(root, 'hooks/router.mjs'), path);
+    }
+    assert.throws(() => checkoutProof(root, commit), /differs|symlink|bytes/);
+  });
+}
+
+test('rejects committed extra paths inside a required tree', (t) => {
+  const { root } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'lib/extra.mjs'), 'extra');
+  execFileSync('git', ['-C', root, 'add', 'lib/extra.mjs'], { stdio: 'ignore' });
+  execFileSync('git', [
+    '-C',
+    root,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-qm',
+    'extra',
+  ]);
+  const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  assert.equal(checkoutProof(root, commit).checkoutCommit, commit);
+});
+
+test('rejects missing required source roots', (t) => {
+  const { root, commit } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  rmSync(join(root, 'hooks'), { recursive: true });
+  assert.throws(() => checkoutProof(root, commit), /required path missing/);
+});
