@@ -838,3 +838,67 @@ test('manual control cancels pending classification and sends only the native re
   assert.equal(h.view().mode, 'manual');
   assert.ok(!h.loop()?.auto);
 });
+
+for (const reload of [false, true]) {
+  for (const failure of ['substitution', 'failed reply']) {
+    test(`${failure} keeps an index-zero retry native after a lost reply write${reload ? ' and reload' : ''}`, async () => {
+      const h = fixture();
+      await start(h);
+      await command(h, 'pin high');
+      const { set } = h.$.state;
+      h.$.state.set = async (ref, value, options) =>
+        ref.id === 'main' && value.requests > 0 ? { isSet: false, version: 99 } : set(ref, value, options);
+      await drain(
+        h.step(step, failure === 'substitution' ? { usage: { model: opus } } : { stopReason: null, usage: null }),
+      );
+      h.$.state.set = set;
+      assert.equal(h.requests[0].model, sonnet);
+      assert.equal(h.loop().suspended, false);
+      assert.equal(h.state.get('loops:first').value.suspended, true);
+      const resumed = reload ? fixture({}, h) : h;
+      await drain(resumed.step(step));
+      assert.deepEqual(resumed.requests.at(-1), step);
+      assert.equal(resumed.state.get('loops:first').value.model, sonnet);
+      assert.equal(resumed.state.get('loops:first').value.effort, 'high');
+      assert.equal(resumed.state.get('loops:first').value.suspended, true);
+      await drain(resumed.step(tool));
+      assert.deepEqual(resumed.requests.at(-1), tool);
+    });
+  }
+}
+
+for (const write of ['ok', 'rejected', 'thrown']) {
+  test(`an authorized index-zero retry replaces the native effort across reload: first record ${write}`, async () => {
+    const h = fixture();
+    await start(h);
+    const { read } = h.$.settings;
+    h.$.settings.read = async () => null;
+    await drain(h.step(step));
+    h.$.settings.read = read;
+    assert.equal(h.state.get('loops:first').value.effort, 'medium');
+    await command(h, 'pin high');
+    const { set } = h.$.state;
+    h.$.state.set = async (ref, value, options) => {
+      if (ref.id === 'first') {
+        if (write === 'thrown') throw new Error('unavailable');
+        if (write === 'rejected') return { isSet: false, version: 1 };
+      }
+      return set(ref, value, options);
+    };
+    await drain(h.step(step));
+    assert.deepEqual(h.requests.at(-1), { ...step, model: sonnet, effort: 'high' });
+    assert.equal(h.loop().decision.pinned, true);
+    assert.equal(h.state.get('loops:first').value.effort, write === 'ok' ? 'high' : 'medium');
+    const next = fixture({}, h);
+    next.settings({ availableModels: ['opus'] });
+    await drain(next.step(tool));
+    if (write === 'ok') {
+      assert.deepEqual(next.requests, [{ ...tool, model: opus, effort: 'high' }]);
+    } else {
+      assert.deepEqual(next.requests, [tool]);
+      assert.equal(next.view().effort, null);
+      assert.equal(next.loop().lastRequest.effort, null);
+      assert.equal(next.loop().suspended, true);
+    }
+  });
+}

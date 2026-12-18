@@ -350,7 +350,7 @@ function createRouter(options) {
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
     firstEffort:
-      /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, suspended?:boolean} | null} */ (
+      /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, attempt?:number, suspended?:boolean} | null} */ (
         null
       ),
     // The latest main turn's id: `StopFailure` carries none, and its failure row belongs to that turn.
@@ -2099,9 +2099,15 @@ const FIRST = { ...LOOP, id: 'first' };
 async function rememberFirstEffort($, router, request, send) {
   if (!send.current() || send.wire?.live() === false) return;
   router.lastServedEffort = null;
-  if (request.index !== 0) return;
+  const previous = router.firstEffort;
+  if (
+    request.index !== 0 ||
+    (previous?.suspended && previous.sessionId === send.sessionId && previous.turnId === request.turnId)
+  )
+    return;
   const first = {
     sessionId: send.sessionId,
+    attempt: send.firstAttempt,
     turnId: request.turnId,
     model: request.model,
     effort: request.effort ?? null,
@@ -2110,23 +2116,25 @@ async function rememberFirstEffort($, router, request, send) {
   if (send.autoConfig?.effortPerMessage) await $.state.set(FIRST, first);
 }
 
-async function knownFirstEffort($, router, cfg, e, sessionId) {
-  if (cfg.routingEngine !== 'auto' || !(e.index > 0)) return true;
+// A retry can be index zero again. Suspension owns the entire turn, whereas
+// the effort must match the specific first dispatch that the main loop kept.
+async function knownFirstEffort($, router, cfg, e, sessionId, loop) {
+  if (cfg.routingEngine !== 'auto') return true;
   const matches = (pair) => pair?.sessionId === sessionId && pair.turnId === e.turnId;
   const previous = router.firstEffort;
-  if (matches(previous)) return !previous?.suspended;
   const epoch = router.sessionEpoch;
-  const first = (await $.state.get(FIRST).catch(() => null))?.value;
+  let first = matches(previous) ? previous : (await $.state.get(FIRST).catch(() => null))?.value;
   if (router.sessionEpoch !== epoch) return false;
-  if (router.firstEffort !== previous) return matches(router.firstEffort) && !router.firstEffort?.suspended;
-  if (!matches(first)) return !cfg.effortPerMessage;
+  if (router.firstEffort !== previous) first = router.firstEffort;
+  if (!matches(first)) return !(e.index > 0) || !cfg.effortPerMessage;
   if (first.suspended && !first.model) return false;
   if (
+    (loop.turnId === e.turnId && loop.firstAttempt != null && first.attempt !== loop.firstAttempt) ||
     typeof first.model !== 'string' ||
     !first.model ||
     !(first.effort === null || EFFORTS.includes(first.effort) || Number.isFinite(first.effort))
   )
-    return false;
+    return !first.suspended && !(e.index > 0);
   router.firstEffort = first;
   return !first.suspended;
 }
@@ -4668,6 +4676,12 @@ async function* dispatchStep($, router, e, next, step) {
 async function* sendRouted($, router, e, next, step) {
   const { cfg, sessionId, nativeModel, context, availableModels, turn } = step;
   let { loop, loopVersion } = step;
+  // A main-loop revision is unique even when the host reuses the turn ID
+  // and index. The separate first-pair write can fail or outlive its attempt.
+  if (cfg.routingEngine === 'auto' && e.index === 0) {
+    next.firstAttempt = loopVersion;
+    loop.firstAttempt = loopVersion;
+  }
   if (loop.decision.reason === 'effort-unavailable')
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'effort-unavailable', router);
   // An outage turn, and an auto decision without a route, send the step as Claude Code built it.
@@ -5088,7 +5102,7 @@ async function* mainStep($, router, e, next) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'manual', router);
   }
   if (
-    !(await knownFirstEffort($, router, cfg, e, sessionId)) ||
+    !(await knownFirstEffort($, router, cfg, e, sessionId, loop)) ||
     (loop.turnId === e.turnId && isNativeFallback(loop, e.model))
   ) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);
