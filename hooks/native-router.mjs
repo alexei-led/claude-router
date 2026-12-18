@@ -4692,11 +4692,11 @@ async function* dispatchStep($, router, e, next, step) {
 async function* sendRouted($, router, e, next, step) {
   const { cfg, sessionId, nativeModel, context, availableModels, turn } = step;
   let { loop, loopVersion } = step;
-  // A main-loop revision is unique even when the host reuses the turn ID
-  // and index. The separate first-pair write can fail or outlive its attempt.
+  // Effort-first has just reserved its revision. Classic already stored the
+  // attempt with its decision; use that identity even if its reply write loses.
   if (cfg.routingEngine === 'auto' && e.index === 0) {
-    next.firstAttempt = loopVersion;
-    loop.firstAttempt = loopVersion;
+    if (step.wire) loop.firstAttempt = loopVersion;
+    next.firstAttempt = loop.firstAttempt;
   }
   if (loop.decision.reason === 'effort-unavailable')
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'effort-unavailable', router);
@@ -5125,6 +5125,9 @@ async function* mainStep($, router, e, next) {
   }
   const wire = stepWire(router, cfg, e, turn, loaded.value ?? loop, next);
   next.wire = wire;
+  // Classic writes its decision before dispatch. Bind the attempt to the
+  // revision it must win, not the revision returned after that write.
+  if (cfg.routingEngine === 'auto' && !wire && e.index === 0) loop.firstAttempt = loopVersion;
   // Settings that cannot be read may hold an availableModels list, so the step goes out as Claude Code built it.
   const [context, settings] = await Promise.all([contextOf($, loop), $.settings.read().catch(() => null)]);
   if (!settings || !next.current() || wire?.live() === false) {
