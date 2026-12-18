@@ -46,6 +46,7 @@ import {
   PLAN_ACCOUNT,
   ROUTING_ENGINES,
   ROUTING_MODES,
+  sessionPolicy,
   supportedVersion,
   TIERS,
   tuningOf,
@@ -213,7 +214,9 @@ import {
   subagentCacheTtl,
   unpricedCause,
 } from '../lib/savings.mjs';
+import { sessionRefuses } from '../lib/session-policy.mjs';
 import { sessionReport } from '../lib/session-report.mjs';
+import { recordSpeed, speedRows } from '../lib/session-speed.mjs';
 import {
   addAgentReply,
   agentFrontmatter,
@@ -451,6 +454,8 @@ function createRouter(options) {
     agentRequests: new Map(),
     // Main steps in flight, and the agent's hold clears they must merge into their own loop write (clearAgentHeld).
     mainInFlight: 0,
+    mainSerial: 0,
+    speed: null,
     // State reads are frozen. A hold added while a main step awaits its
     // reservation must block both the candidate and a held native fallback.
     newHolds: new Set(),
@@ -1783,6 +1788,11 @@ async function setEffort($, router, value, rendered = null) {
     return 'Cannot change effort: the served effort is missing or unsupported.';
   const bound = bindEffort(router.config, served, value);
   if (!bound) return 'Cannot change effort: already at the end of the supported effort range.';
+  if (
+    sessionPolicy(router.config) &&
+    !autoModelAllowed(router.config, bound.id, view.routingMode?.mode ?? router.config.mode, false, bound.effort)
+  )
+    return 'Cannot change effort: the routing mode excludes this pair.';
   if (!(await queueIntent($, router, { pendingPin: null, pendingEffort: bound })))
     return 'Effort change not queued: session state unavailable.';
   return bound;
@@ -2302,6 +2312,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
       now: at,
       ttl: await cacheTtlOf($),
     });
+    delete observed.discovery;
     const suspends = next.nativeFallback;
     // An outage turn ran a model routing did not select, so it becomes auto's incumbent too. Its later steps stay the
     // outage's, so nothing is suspended.
@@ -3085,6 +3096,46 @@ function replyEffort(request, response) {
   return isSameModel(request.model, response.usage?.model) ? (request.effort ?? null) : null;
 }
 
+// Keep timings in session memory only, and out of selection and replay traces.
+function observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId }) {
+  if (
+    sessionPolicy(cfg) &&
+    next.current() &&
+    next.timing?.elapsedMs > 0 &&
+    !loop.decision.pinned &&
+    !loop.decision.keyword &&
+    ['end_turn', 'tool_use'].includes(response.stopReason) &&
+    isSameModel(request.model, response.usage?.model)
+  ) {
+    const usage = response.usage;
+    const observation = {
+      provider: cfg.provider,
+      activity: loop.decision.activity,
+      model: usage.model,
+      effort: request.effort ?? null,
+      at,
+      elapsedMs: next.timing.elapsedMs,
+      inputTokens: usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens,
+      outputTokens: usage.output_tokens,
+      cacheReadTokens: usage.cache_read_input_tokens,
+    };
+    router.speed = recordSpeed(router.speed, observation);
+    const view = router.view;
+    if (
+      view?.activeTurnId === turnId &&
+      view.routeSnapshot?.engine === 'auto' &&
+      Array.isArray(view.routeSnapshot.candidates)
+    )
+      router.view = {
+        ...view,
+        routeSnapshot: {
+          ...view.routeSnapshot,
+          candidates: speedRows(router.speed, observation, view.routeSnapshot.candidates, cfg),
+        },
+      };
+  }
+}
+
 // Publish usage only after the reply wins its versioned write. On a conflict,
 // saveReply can still show a current Auto reply without touching the winning loop.
 async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
@@ -3098,6 +3149,20 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     now: at,
     ttl: await cacheTtlOf($),
   });
+  if (sessionPolicy(cfg)) {
+    if (
+      loop.requests === 0 &&
+      loop.decision.auto?.targetReason === 'session' &&
+      ['end_turn', 'tool_use'].includes(response.stopReason) &&
+      isSameModel(request.model, response.usage?.model)
+    )
+      observed.discovery = true;
+    else if (
+      observed.discovery &&
+      (loop.decision.effortOverride || !response.stopReason || !isSameModel(request.model, response.usage?.model))
+    )
+      observed.discovery = false;
+  }
   if (response.stopReason === null) observed.suspended = true;
   if (cfg.routingEngine === 'auto' && response.usage?.model && !isSameModel(request.model, response.usage.model))
     observed = observeAutoFallback(cfg, observed, {
@@ -3129,6 +3194,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
   }
   // A substituted reply is not the tier's: the strip and trend must not count it as one.
   const tier = isSameModel(request.model, response.usage?.model) ? loop.decision.tier : null;
+  observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId });
   const route = `${request.model}@${request.effort ?? 'session'}`;
   // Why the usage record leaves this reply out, when it does (UNPRICED_CAUSES).
   const observedUsd = compared?.reply?.routedUsd ?? observedReplyUsd(cfg, response.usage, compared?.ttl, at);
@@ -4280,6 +4346,7 @@ function paneActions($, router, view) {
       router.afterDown = null;
       router.turnUsage.clear();
       router.turnDecisions.clear();
+      router.speed = null;
       router.decisionRecord = null;
       for (const [id, agent] of router.agents) router.agents.set(id, flushedAgent(agent));
       // Every session's records. The marker is written first, so a session still holding its record from before the
@@ -4697,9 +4764,14 @@ async function* forwardMain($, router, request, send, next) {
   const saved = rememberFirstEffort($, router, request, send).catch(() => {});
   const observedRequest = authorized?.loop.decision.route ? request : nativeObservation(router, send, request);
   const shown = send.wire ? publishDispatch($, router, observedRequest, send).catch(() => {}) : null;
+  const measure = sessionPolicy(send.autoConfig) && router.mainInFlight === 1 && authorized?.loop.decision.route;
+  const serial = router.mainSerial;
+  const timing = measure ? { start: Date.now(), elapsedMs: 0 } : null;
+  send.timing = timing;
   let response;
   try {
     response = yield* next(request);
+    if (timing && router.mainSerial === serial) timing.elapsedMs = Date.now() - timing.start;
   } finally {
     await send.wire?.publication;
     await saved;
@@ -4793,6 +4865,12 @@ async function* dispatchStep($, router, e, next, step) {
     const fallback = { ...wire.before, turnId: e.turnId, decision: null, suspended: true };
     wire.nativePass = true;
     return yield* passMain($, e, next, fallback, reserved, nativeModel, 'no-route-native', router);
+  }
+  if (sessionRefuses(cfg, cfg.routingMode?.mode ?? cfg.mode, loop.decision)) {
+    const answer = 'No eligible model: Cost cannot satisfy this override. Choose a lower tier or change mode.';
+    if (releaseClaim(router, e.turnId, next))
+      await clearIntent($, router, wire.command ?? router.view, { notice: answer }, true);
+    return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null };
   }
   wire.authorized = { loop, version: reserved };
   return yield* sendRouted($, router, e, next, { ...step, loop, loopVersion: reserved });
@@ -4903,6 +4981,7 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
       (sameTurn || owner.fallback || owner.incumbentOrigin === 'external-fallback');
     loop = {
       ...loop,
+      ...(loop.discovery ? { discovery: false } : {}),
       lastRoute: fresh.lastRoute,
       lastActivity: fresh.lastActivity,
       route: fresh.route,
@@ -5052,6 +5131,7 @@ async function* stepMain($, router, e, next) {
   if (!(await ensureInitialized($, router))) return yield* next(e);
   if (e.agentId) return yield* stepAgent($, router, e, next);
   if (!next.current()) return yield* next(e);
+  router.mainSerial++;
   router.mainInFlight += 1;
   try {
     return yield* mainStep($, router, e, next);
@@ -5292,6 +5372,7 @@ async function* mainStep($, router, e, next) {
 }
 
 async function initializeSession($, router) {
+  router.speed = null;
   router.definitions.clear();
   try {
     // A command that fails to register leaves routing as it is: the band still opens the pane.
@@ -5986,6 +6067,7 @@ export function register(on, options) {
         request.model,
         send.autoConfig.routingMode?.mode ?? send.autoConfig.mode,
         request.model === send.routedModel,
+        request.effort,
       );
     const send = async function* (request) {
       if (excluded(request)) throw blocked;

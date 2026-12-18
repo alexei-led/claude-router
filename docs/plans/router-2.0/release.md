@@ -6,6 +6,8 @@ The [first design](README.md) describes that baseline experiment. The next relea
 
 ## Candidate status
 
+The current opt-in candidate is [session routing](../../auto-engine.md#session-routing). It is not the goal-first pilot below. It fits the first easy request, grants one early upgrade opportunity after a confirmed response and keeps the existing effort-first gates. Speed is observational. Early returns remain a [simulation](../../../experiments/adaptive/return-window.mjs). No compaction is requested.
+
 The [1.43.0 coding comparison](../../reports/router-1.43.0-go.md) found no difference in Auto starting routes. The new [goal-first experiment](../../auto-engine.md#goal-first) changes one startup choice using existing advice. The hook, replay and [loopback checks](../../evaluation.md#compatibility-checks) exercise the difference. The [session report](../../user-guide.md) reads existing counters.
 
 [Work projections and episode costs](evaluation.md#public-development-cases) remain offline. The [local rehearsal](../../reports/router-2-rehearsal.md) checked the minimum host, dispatch and public grader controls. The [live development pilot](../../reports/router-2-go-pilot.md) passed 24 of 24 sessions without a single qualifying goal-first decision. The policy comparison remains inconclusive. Independent grading, enforceable live spending controls and a publication decision remain open. No evidence here supports changing the default.

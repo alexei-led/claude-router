@@ -143,6 +143,8 @@ for (const [from, to] of [
   ['effort-first', 'goal-first'],
   ['goal-first', 'effort-first'],
   ['goal-first', 'classic'],
+  ['effort-first', 'session'],
+  ['session', 'classic'],
 ]) {
   test(`switching from ${from} to ${to} resets votes but not startup eligibility or observations`, async () => {
     const h = fixture({ autoPolicy: from, mode: 'quality' });

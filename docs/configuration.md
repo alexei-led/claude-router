@@ -55,7 +55,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | Key | Values | Default | Section |
 | --- | --- | --- | --- |
 | `routingEngine` | `table`, `shadow`, `auto` | `table` | [Routing engine](#routing-engine) |
-| `autoPolicy` | `classic`, `effort-first`, `goal-first` | `classic` | [Auto policy](#auto-policy) |
+| `autoPolicy` | `classic`, `effort-first`, `goal-first`, `session` | `classic` | [Auto policy](#auto-policy) |
 | `autoTuning` | 3 keys | See section | [Auto presets](#auto-presets) |
 | `mode` | `cost`, `balanced`, `quality` | `balanced` | [Policy and modes](#policy-and-modes) |
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
@@ -295,9 +295,11 @@ To switch one project, run `/router engine auto`. To switch every project, set t
 }
 ```
 
-Table and Shadow ignore this setting. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
+Table and Shadow do not serve the Auto policy. A Shadow capture with `session` selected retains the effective catalog for offline comparison. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
 
 For ordinary work, Auto tries a rated effort on the current model before it changes models. [The exceptions](auto-engine.md#effort-first) include startup, recovery, and payment and quality preferences. Without adequate capability ratings, this policy cannot choose an effort by capability. It does not guarantee lower cost.
+
+To try [session routing](auto-engine.md#session-routing), set `"routingEngine": "auto"` and `"autoPolicy": "session"`. It fits a first route for easy work and allows a quick effort increase on the next prompt. It uses additional [capability priors](evidence.md#session-coverage). In Cost it excludes Claude Opus and Fable, and limits Claude Sonnet and Haiku to xhigh. A conflicting override can stop the request. Use `/router off` for manual control. Response time is observational, not a routing input.
 
 To try [goal-first startup](auto-engine.md#goal-first), set `"autoPolicy": "goal-first"`. This experimental policy builds on effort-first. It can raise the first effort on the same model for code reasoning in balanced mode. It uses the existing classifier answers. Higher effort can cost more or take longer. No quality gain has been measured.
 

@@ -163,6 +163,26 @@ The experimental `goal-first` policy uses [effort first](#effort-first) with one
 
 The target reason is `goal-first`. The normal startup move rule still applies. The extra half-step does not change votes or accepted demand. A progress notification, tool step, or missing rating cannot trigger the exception. This is a hypothesis about code reasoning, not a measurement of task difficulty. In the [live Go pilot](reports/router-2-go-pilot.md), no classifier answer met these conditions. The policy does not add a classifier question or predict how much work remains.
 
+### Session routing
+
+The experimental `session` policy builds on effort-first, not goal-first. Table and classic Auto keep their behavior. Use a dedicated [profile](configuration.md#auto-policy). The policy applies to routed main requests, not the agent-spawn model or a session with routing off.
+
+| Mode | Easy Claude start | Requirement before clamping | Hard Claude limit |
+| --- | --- | --- | --- |
+| Cost | Haiku 5.5 high | Demand minus `costDiscount` (0.5 by default) | No Opus or Fable. Haiku and Sonnet through xhigh only |
+| Balanced | Sonnet 5.5 low | Demand | No extra limit |
+| Quality | Sonnet 5.5 high | Demand plus 0.5, then the quality headroom preference | No extra limit |
+
+The start is a preference inside the already qualified pool. It applies only to the first routed request in a fresh, Claude-only catalog with an accepted `micro` or `low` answer at or above `upgradeBase`. Hard tasks skip it. A manual prefix, progress report, wire hold, explicit change, pin, recovery, payment preference or missing rating cannot force a discovery choice. Other catalogs use their own eligible routes and prices.
+
+After a confirmed discovery reply the next ordinary prompt can raise demand with one vote if at most three main requests have run. It still needs sufficient probability and must pass the move gates. The opportunity does not renew. No extra classifier calls are made. A tool step does not vote. The new rule never accelerates a downgrade.
+
+A tier pin is a demand, not a model name. In Cost a requested override that cannot be met is refused rather than silently weakened. Cost checks model aliases and the final outgoing request, including fallback. For ordinary work the existing shortfall outcomes still apply. Unknown is not a passing rating.
+
+**Candidates** shows recent median response times when available. Timings are session-local, not a forecast. Each group matches the provider, actual model, effort, activity, power-of-two input and output token bands and cache band (no read, partial, or at least 80% read). It needs three comparable successful replies in the last hour. At most nine samples per group and 24 groups remain in memory. The hook excludes overlapping main requests, substitutions and manual overrides. The measurements neither send exploratory calls nor change a live decision.
+
+The [early return simulation](../experiments/adaptive/return-window.mjs) tests one, six, seven, eight, nine and twenty requests away. Live routing keeps its usual votes, dwell and checkpoint requirements. Router does not initiate compaction.
+
 ### Move reasons
 
 `decideMove` compares the target with the current route. The table is in evaluation order.
@@ -240,7 +260,7 @@ The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.
 
-A `start` or `review` decision row then carries `alt`. An `auto` row records `policy` for `effort-first` and `goal-first`. Classic rows omit it. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
+A `start` or `review` decision row then carries `alt`. An `auto` row records `policy` for `effort-first`, `goal-first` and `session`. Classic rows omit it. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
 
 | Field | Meaning |
 | --- | --- |

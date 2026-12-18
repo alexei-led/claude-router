@@ -1,10 +1,32 @@
 # Session policy: model rating sources
 
-This is an evidence inventory for an opt-in session policy, not a new rating file or a release decision. The current engine, provider profiles and default policy do not change here. The reader is the policy implementer who must decide what can be ranked without treating an unmeasured route as weak.
+The tables below describe the released 1.43 baseline and its public snapshots. Session Auto additionally uses the policy priors below. They do not change Table or the default Auto policy.
 
 A **rating** is Router's provisional 0–3 half-step capability prior for an effort and activity. It is not a model's measured probability of success. An **effort** is a request control, not a capability score. Provider documentation, a successful request and a benchmark result do not by themselves establish a Router rating. [Model evidence](../../evidence.md#where-a-capability-comes-from) explains the current precedence and unknown behavior.
 
-## How to read the inventory
+## Additional session priors
+
+The [session implementation](../../../lib/evidence-apply.mjs) enables exact public cells marked **P**, except for ambiguous identities. A profile declaration overrides all cells, and an available local overlay wins over public and provisional values. No score from the private overlay is bundled.
+
+The following are initial policy assumptions, not interpolated scores or measured guarantees. The historical inputs are the public routing configurations of `router-experiment` at `218ef34`, not grades. A route in those configurations is evidence of a prior design choice only.
+
+| Identity | Fallback if no stronger source covers the effort | Policy basis |
+| --- | --- | --- |
+| Sonnet 5.5 | low 1, medium 1.5 | New session launch hypothesis and well-specified coding use. The existing high prior remains separate. |
+| Haiku 5.5 | low 0 | `ext3/X-c3-bal-x.json` micro route |
+| GPT-6.1 Terra | low 0, medium 1, xhigh 2 | `ext3/X-g3-bal.json` and `X-terra-bal.json` |
+| GPT-6.2 Sol | medium 2 | `ext3/X-g3-bal.json` |
+| GPT-6.3 Astra | high 3 for debugging only, xhigh 3 | `ext3/X-work-bal.json` and `X-g3-bal.json` |
+| GPT-6 Luna | low 0 | Provisional extraction and small-edit role, not a benchmark |
+| DeepSeek V4.1 Flash 1214 | low 0, high 1, max 2 | New provisional gateway role, not a 1017 score |
+| GLM-5.3 | high 3 | `ext3/X-valar-bal.json` |
+| GLM-5.3-Flash in mixed catalogs | low 0, high 2 except exploration 0 | Valar and work routing examples; low is a provisional role |
+| Kimi K3.1 Pro in mixed catalogs | low 0, high 1 | Provisional Kimi roles |
+| Other native preset cells | Lowest base tier assigned to the exact pair | [Built-in provider defaults](../../providers.md#built-in-defaults), never user-edited routes |
+
+For Valar and Synthetic, availability, effort controls, billing and prices still come from the operator's deployment. An ID in this document never enables an endpoint. Use `node scripts/session-coverage.mjs` to inspect gaps. A missing effort in the tables is not filled from the next model version.
+
+## How to read the baseline inventory
 
 - **S**: a shipped, route-derived policy seed. It is a judgment, not a benchmark result. Values are from [`lib/config.mjs`](../../../lib/config.mjs).
 - **B**: a low-confidence public-evidence-derived prior that current code can inject. It is not a measured quality level. [`applyBundledEvidence`](../../../lib/evidence-apply.mjs) limits automatic injection to the three IDs in [`BUNDLED_CODEX_IDS`](../../../lib/codex-evidence.mjs), and only when no profile capability or preset map is declared. The configured profile must list the effort.
@@ -58,8 +80,8 @@ The provider [checks](../../../experiments/mod-router/README.md#provider-checks)
 
 ## Gaps and safe handling
 
-1. Keep U cells unknown, including custom models, unlisted efforts, unsupported activity-specific claims, numeric session efforts and unverified gateway transformations. A preset's accepted efforts establish Router configuration, not actual endpoint behavior. Check the selected endpoint and constraints before any later trial.
-2. Do not turn P into a shipped rating because it exists in the evidence file. Approve provenance, activity applicability and identity separately; compare against representative work with independent grading. Do not extrapolate from one provider or effort to another.
+1. Keep U cells unknown unless covered by an explicit policy prior above or by the profile or local overlay. This includes unlisted efforts, unsupported activity-specific claims, numeric session efforts and unverified gateway transformations. A preset's accepted efforts establish Router configuration, not actual endpoint behavior. Check the selected endpoint and constraints before any later trial.
+2. Session Auto enables P as an experimental input only for matching identities. Compare it against representative work with independent grading. Do not extrapolate from one provider or effort to another.
 3. Existing B and S values are priors with different provenance. Preserve user-declared maps and the existing precedence in `lib/evidence-apply.mjs`. Do not silently overwrite a user declaration or merge incompatible scales.
 4. Unknown capability must not be read as zero or used as evidence for a downgrade. Keep the current eligibility, history, pins, mode and fallback rules; [Auto target outcomes](../../auto-engine.md#target) describe the actual unknown-only fallback. Evidence coverage does not itself authorize a route, a spending claim or a default change.
 
