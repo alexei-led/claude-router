@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../../lib/config.mjs';
 import { canonicalModel } from '../../../lib/providers.mjs';
+import { jevResponse } from '../../../test/helpers.mjs';
 
 const plugin = fileURLToPath(new URL('../../../', import.meta.url));
 let active;
@@ -22,14 +23,15 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'POST' && req.url === '/advice' && active?.advice) {
     const choice = active.advice[active.adviceCalls++];
-    res.writeHead(200, { 'content-type': 'application/json' }).end(
-      JSON.stringify({
-        answers: {
-          route: { type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } },
-          continuation: { type: 'noul', noul: 0 },
-        },
-      }),
-    );
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(
+        JSON.stringify(
+          active.reasoning
+            ? jevResponse(choice, { [choice]: 1 }, 0, { code: 1 }, 'reason')
+            : jevResponse(choice, { [choice]: 1 }),
+        ),
+      );
     return;
   }
   if (req.method !== 'POST' || !req.url.startsWith('/v1/messages') || req.url.includes('count_tokens')) {
@@ -257,43 +259,46 @@ async function runCase(root, url, { provider, profile, expectedHigh }) {
 }
 
 // A fixed classifier script isolates the effect of the policy on the actual Messages requests.
-async function runAuto(root, url, autoPolicy) {
-  const dir = join(root, autoPolicy);
+async function runAuto(root, url, autoPolicy, reasoning = false) {
+  const dir = join(root, reasoning ? `${autoPolicy}-reasoning` : autoPolicy);
   const config = join(dir, 'home', '.claude');
   await mkdir(config, { recursive: true });
   const profile = {
     routingEngine: 'auto',
     autoPolicy,
-    activityRouting: 'off',
+    activityRouting: reasoning ? 'on' : 'off',
     classifiers: { jev: { endpoint: `${url}/advice`, keyOption: null } },
-    models: { haiku: { capability: { high: 3 } } },
+    models: reasoning ? {} : { haiku: { capability: { high: 3 } } },
     policy: { reviewEveryRequests: 0, upgradeVotes: 1 },
   };
   await writeFile(join(config, 'router.json'), JSON.stringify(profile));
   const file = join(dir, 'probe.txt');
   await writeFile(file, 'Synthetic Auto fixture.\n');
-  active = { requests: [], file, advice: ['medium', 'high'], adviceCalls: 0 };
+  active = { requests: [], file, advice: ['medium', 'high'], adviceCalls: 0, reasoning };
   const model = 'claude-opus-5-5';
   const results = await runSession(dir, url, {
     model,
     effort: 'medium',
     settings: {},
-    prompts: ['Read the fixture, then reply OK.', 'Read the fixture again, then reply OK.'],
+    prompts: ['Read the fixture, then reply OK.', 'Read the fixture again, then reply OK.', '/router report'],
   });
-  assert.equal(results.length, 2);
+  assert.equal(results.length, 3);
+  assert.match(results.at(-1).result, /Priced replies: 4\b/);
+  assert.match(results.at(-1).result, /Recent decisions: 4 of 4 replies priced/);
   assert.ok(results.every((r) => !r.is_error));
   assert.equal(active.adviceCalls, 2, 'one classifier call per user turn, none on tool continuations');
+  const first = reasoning && autoPolicy === 'goal-first' ? 'xhigh' : 'medium';
   const [next, effort] = autoPolicy === 'classic' ? ['claude-haiku-5-5', 'high'] : [model, 'xhigh'];
   assert.deepEqual(
     active.requests.map((r) => [r.model, r.effort, r.afterTool]),
     [
-      [model, 'medium', false],
-      [model, 'medium', true],
+      [model, first, false],
+      [model, first, true],
       [next, effort, false],
       [next, effort, true],
     ],
   );
-  return { autoPolicy, requests: active.requests, passed: true };
+  return { autoPolicy, reasoning, requests: active.requests, passed: true };
 }
 
 // This checks the real native handoff only. The Router's hold and next route require StopFailure delivery, which
@@ -335,6 +340,7 @@ try {
   const url = `http://127.0.0.1:${server.address().port}`;
   const reports = [];
   for (const policy of ['classic', 'effort-first']) reports.push(await runAuto(root, url, policy));
+  for (const policy of ['effort-first', 'goal-first']) reports.push(await runAuto(root, url, policy, true));
   for (const scenario of [
     { provider: 'deepseek', profile: '{}', expectedHigh: 'deepseek-flash' },
     { provider: 'zai', profile: '{}', expectedHigh: 'glm-5.4' },
