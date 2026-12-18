@@ -341,10 +341,12 @@ stateDiagram-v2
 | `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
 | `loops`, id `first` | Auto dispatch | First request and attempt ID for per-message effort, fallback suspension, and whether effort-first already used startup |
-| `loops`, id `intent` | Command handling | A boolean indicates a pending command. The record version identifies the command. |
+| `loops`, id `intent` | Command handling | The pending pin or effort change, or `false` after retirement. The record version identifies the command. |
 | `lines`, id `rl-<turn>` | `placeRouteLine` | What one route line shows |
 
-Router acknowledges a pin or effort change only after it saves the command and its version in the view. Dispatch retires only the matching version. On reload, Router compares the view with the command record and the last attempted command. If a read fails, Router keeps the pending choice but waits for a successful check before applying it.
+The command record owns the pending choice. Router acknowledges a pin or effort change only after the command write succeeds. A view update cannot queue a command. Dispatch retires only the matching version. On reload, Router checks the command record against the last attempted command. A transient read failure is not evidence of cancellation.
+
+The effort-first policy starts the view update with dispatch. A slow display write does not delay the request. The selected route is not proof that the provider used that model or effort.
 
 On hosts with per-message effort, Auto records the first model and effort at dispatch. A failed or substituted reply can suspend routing for the turn even if the main loop write fails. Suspension applies to retries of the same turn, even at index zero. A continuation needs the first effort from the same attempt, not just the same turn. If Auto cannot establish a required effort, it uses the native fallback rules.
 

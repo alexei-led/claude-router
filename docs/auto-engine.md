@@ -220,7 +220,7 @@ Normally, `same-route` accepts the new demand without a switch. In effort-first 
 | First decision of a history | Demand starts at `baselineTier`. Routed demand starts at the current route's capability, or at the baseline if it is unrated |
 | Compaction, rewind or `/clear` | The state starts over. A compaction or rewind keeps a running pin's saved route |
 | Engine change or `/router off` | The state is dropped. The cache observations stay |
-| Claude Code's fallback | The model that answered becomes the current route. Demand, votes and holds stay |
+| Claude Code's fallback | Only a reply that identifies the responding model can replace the current route. An unanswered request does not replace it, even after a history reset |
 | Hot reload | Compatible state survives. A change of `autoPolicy` resets demand and votes. Physical observations stay. Startup does not run again. |
 
 The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `autoTuning` and the allowed aliases. A hold, cache warmth and a response's dated model ID do not count as a catalog change.
