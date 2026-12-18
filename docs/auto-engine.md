@@ -94,7 +94,7 @@ An accepted `execute` phase lowers the effective demand by half a level. The dis
 | Reason | The route is excluded because |
 | --- | --- |
 | `model-missing` | Its alias is not in the catalog |
-| `effort-unsupported` | The model does not list the effort |
+| `effort-unsupported` | The model does not list the effort, or effort-first cannot send it on this step |
 | `history-incompatible` | It crosses a `requiresOwnHistory` boundary |
 | `unavailable` | `availableModels` blocks it, or a request exceeded its window in this history |
 | `mode-excluded` | `autoUse` forbids the model in this mode |
@@ -112,7 +112,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 
 | Outcome | Selected route |
 | --- | --- |
-| `meets-demand` | Cheapest route at or above the requirement |
+| `meets-demand` | Cheapest route at or above the requirement, unless [effort-first](#effort-first) selects a different pair |
 | `declared-below-demand` | Cheapest route at the highest capability available |
 | `cash-capped` | The same route as `declared-below-demand`. A sufficient route failed only `cash-cap` |
 | `unknown-only` | Cheapest unrated route, because no rated route passes |
@@ -133,6 +133,24 @@ A target reason says what narrowed the choice:
 | `escalation` | Only routes stronger than the current one compete |
 | `escalation-unknown` | No stronger rated route exists, so an unrated one is tried |
 | `escalation-exhausted` | No other route is left |
+
+### Effort first
+
+The optional [Auto policy](configuration.md#auto-policy) changes target selection, not demand or move thresholds. On a tool step, it excludes efforts that [Claude Code cannot send](../lib/wire-effort.mjs) before it compares candidates.
+
+The classic target wins on startup, pins, keywords, explicit mode or catalog changes, forced moves, external reentry, escalation, and recovery. Payment and quality preferences also take priority. An unrated current pair or a shortage of rated candidates keeps the classic fallback.
+
+For ordinary work, Auto compares the qualified pairs on the current physical model:
+
+- If the current pair falls short, try the lowest adequate effort. If none qualifies, keep the classic target.
+- If demand fell below the last accepted demand, try the lowest adequate effort. Keep the current pair if an effort change risks cache loss.
+- Otherwise keep the adequate pair.
+
+Without usable advice, keep an adequate current pair. If it falls short, use the classic target. The [classifier outage rules](architecture.md#classifier-failures) still apply.
+
+A held tool step can hide the target of an explicit mode or catalog change. That choice stays pending until Router can compare the alternatives without the hold.
+
+A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
 ### Move reasons
 
@@ -174,7 +192,9 @@ If `autoUse` also excludes that native request, the step returns `No eligible mo
 
 ## State
 
-The adapter keeps its state in the main loop as `loop.auto`. A decision and its state go to `$.state` in one versioned write.
+The adapter keeps its state in the main loop as `loop.auto`. Classic Auto writes its decision and state together before dispatch. The effort-first policy reserves a version with the previous state. A reservation contains no proposed vote, route, or pin. A failed reservation cannot authorize the selected request or consume the queued command. At dispatch, Router starts the decision write against the reserved version.
+
+If the reservation fails or Router detects a new hold, it can use a permitted native request on a different model. If both requests name the same physical model or the native model is held, Router refuses the step. A lost reply write cannot overwrite newer state or repeat a command that Router already sent.
 
 | Field | Content |
 | --- | --- |
@@ -191,15 +211,17 @@ The adapter keeps its state in the main loop as `loop.auto`. A decision and its 
 | `savedPin`, `fallback` | What to restore after a one-turn pin |
 | `version`, `generation` | The schema version and the history that the state belongs to |
 
-A move compares the demand with `routedDemand`, not with the last turn's demand. A blocked move changes neither, so it stays pending. `same-route` accepts the new demand without a switch.
+A move compares voted demand with `routedDemand`, the last demand that the route accepted. A blocked move can change voted demand but leaves `routedDemand` unchanged. The move stays pending.
+
+Normally, `same-route` accepts the new demand without a switch. In effort-first Auto, a temporary effort hold can block a qualified upgrade. If the selected pair falls short, the higher demand stays pending. The next turn must still pass the upgrade tests.
 
 | Event | Effect |
 | --- | --- |
 | First decision of a history | Demand starts at `baselineTier`. Routed demand starts at the current route's capability, or at the baseline if it is unrated |
 | Compaction, rewind or `/clear` | The state starts over. A compaction or rewind keeps a running pin's saved route |
 | Engine change or `/router off` | The state is dropped. The cache observations stay |
-| Claude Code's fallback | The model that answered becomes the current route. Demand, votes and holds stay |
-| Hot reload | The state survives |
+| Claude Code's fallback | Only a reply that identifies the responding model can replace the current route. An unanswered request does not replace it, even after a history reset |
+| Hot reload | Compatible state survives. A change of `autoPolicy` resets demand and votes. Physical observations stay. Startup does not run again. |
 
 The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `autoTuning` and the allowed aliases. A hold, cache warmth and a response's dated model ID do not count as a catalog change.
 
@@ -207,7 +229,7 @@ The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.
 
-A `start` or `review` decision row then carries `alt`. An `auto` row carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
+A `start` or `review` decision row then carries `alt`. An `auto` row adds `policy: "effort-first"` only for that policy. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
 
 | Field | Meaning |
 | --- | --- |

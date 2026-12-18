@@ -178,3 +178,39 @@ for (const [keyword, by] of [
     const moved = await routeOf(`${keyword} run the tests`, { config: AUTO, answer: EXECUTE });
     assert.deepEqual(sent(moved), [stepped(sent(plain)[0] ?? '', by)]);
   });
+
+for (const [keyword, warm, cold] of [
+  ['morethink', 'medium', 'high'],
+  ['lessthink', 'high', 'medium'],
+]) {
+  test(`${keyword} cannot use an excluded effort through a duplicate model alias`, async () => {
+    const id = 'claude-sonnet-5-5';
+    const model = { id, billing: 'credits', input: 1000 };
+    const h = setup(
+      {
+        routingEngine: 'auto',
+        autoPolicy: 'effort-first',
+        cache: { effortScope: 'separate' },
+        models: {
+          fable: { ...model, efforts: [cold], capability: { [cold]: 3 } },
+          sonnet: { ...model, efforts: ['medium', 'high'], capability: { [warm]: 3, [cold]: 3 } },
+          haiku: { capability: {} },
+          opus: { capability: {} },
+        },
+        policy: { reviewEveryRequests: 0, cashCapUsd: 0 },
+      },
+      HIGH,
+    );
+    h.model(id);
+    await h.event('session.start', { cwd: '/fixture' });
+    await command(h, 'off');
+    await h.event('turn.start', { turnId: 'warm', text: 'Synthetic warmup' });
+    await drain(h.step({ ...step, turnId: 'warm', model: id, effort: warm }));
+    await h.event('turn.complete', { turnId: 'warm' });
+    await command(h, 'on');
+    await run(h, 'keyed', `${keyword} continue the task`);
+    assert.equal(h.loop().decision.keyword, keyword);
+    assert.equal(h.loop().decision.route?.model, 'sonnet');
+    assert.equal(sent(h).at(-1), `${id}@${warm}`);
+  });
+}

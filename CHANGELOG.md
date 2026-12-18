@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current selection policy.
+- Router confirms a pin or effort change only after saving it. A temporary read error during reload no longer discards the queued choice.
+- If you cancel a queued pin while Router reads the conversation, it no longer uses that pin. If the pin is already in use, Router tells you.
+- Auto respects holds and exclusions when Claude Code uses a short model name, even during a classifier outage. A fallback to another model no longer shows the requested effort as the effort that ran.
+- On a tool step after `/router effort up` or `down`, Auto now uses observed cache misses when it checks the cold-write cap. A request that no longer qualifies keeps Claude Code’s original route.
+- A profile reload cancels pending routing decisions even if the new profile cannot load. Auto also remembers the first effort across a reload during a tool step.
+
 ## 1.42.1 (2026-12-17)
 
 - A classifier key that a project's `.claude/settings.json` or `settings.local.json` sets in `env`, such as `TYPESAFE_API_KEY`, is no longer used. A cloned repository could turn a classifier on with its own key, so your prompts went out under its account. A key you saved with `/plugin configure router` still works in that project.

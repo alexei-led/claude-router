@@ -765,9 +765,11 @@ test('reentry never bypasses a cold cash cap', async () => {
     }
   });
   await start(h);
-  await drain(h.step(step, { usage: null }));
+  // Identify the responding model without a token count that could establish a warm cache.
+  await drain(h.step(step, { usage: { model: step.model } }));
   assert.equal(h.loop().decision.reason, 'no-route-native');
-  await nextTurn(h, 'retry', [user('Continue.')], { usage: null });
+  assert.equal(h.loop().auto.incumbentOrigin, 'external-fallback');
+  await nextTurn(h, 'retry', [user('Continue.')], { usage: null, stopReason: null });
   assert.equal(h.loop().decision.reason, 'no-route-native');
   assert.equal(h.loop().auto.incumbentOrigin, 'external-fallback');
 });

@@ -340,9 +340,19 @@ stateDiagram-v2
 | --- | --- | --- |
 | `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
+| `loops`, id `first` | Auto dispatch | First request and attempt ID for per-message effort, fallback suspension, and whether effort-first already used startup |
+| `loops`, id `intent` | Command handling | The pending pin or effort change, or `false` after retirement. The record version identifies the command. |
 | `lines`, id `rl-<turn>` | `placeRouteLine` | What one route line shows |
 
-Loop writes carry `ifVersion`. A write that lost to a newer one changes nothing, and its result is dropped. The `router` object in the hook holds the rest: turn configs, classifier clients, the goal and unwritten rows. A reload starts it over.
+The command record owns the pending choice. Router acknowledges a pin or effort change only after the command write succeeds. A view update cannot queue a command. Dispatch retires only the matching version. On reload, Router checks the command record against the last attempted command. A transient read failure is not evidence of cancellation.
+
+The effort-first policy starts the view update with dispatch. A slow display write does not delay the request. The selected route is not proof that the provider used that model or effort.
+
+On hosts with per-message effort, Auto records the first model and effort at dispatch. A failed or substituted reply can suspend routing for the turn even if the main loop write fails. Suspension applies to retries of the same turn, even at index zero. A continuation needs the first effort from the same attempt, not just the same turn. If Auto cannot establish a required effort, it uses the native fallback rules.
+
+An effort-first dispatch also records that startup is spent. This fact survives a failed main-loop write. A reservation alone does not spend startup.
+
+Main loop writes carry `ifVersion`. A write that lost to a newer one changes nothing, and its result is dropped. The `router` object in the hook holds the rest: turn configs, classifier clients, the goal and unwritten rows. A reload starts it over.
 
 ### `$.store` keys
 
@@ -386,7 +396,7 @@ Loop writes carry `ifVersion`. A write that lost to a newer one changes nothing,
 | Compaction, rewind, branch | Votes and checkpoints clear. The running turn keeps its route or pin | Cleared | Cleared |
 | Change to or from `auto` | Engine state clears | Kept | Cleared |
 | `/router off` | Kept for `table` and `shadow`, dropped for `auto` | Kept | Kept |
-| Hot reload | Kept | Kept | Cleared |
+| Hot reload | Kept for the same policy. An Auto policy change resets votes but preserves an active pin or fallback. | Kept | Cleared |
 
 A compaction or rewind keeps the model holds.
 

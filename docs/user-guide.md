@@ -108,7 +108,7 @@ Routing is off:
 | --- | --- |
 | `▂▄▆█ Haiku 5.5   ready   balanced` | Routing is on and waits for the first turn |
 | `▂▄▆█ choosing…   Jev ≤ 1.5 s` | The classifier runs. The spinner says `Choosing model` |
-| `⏵ next ▂▄▆ Opus·medium ✕` | A pin waits for the next turn. **✕** cancels it |
+| `⏵ next ▂▄▆ Opus·medium ✕` | A pin waits for the next turn. **✕** cancels it unless Router already started to apply it |
 | `⚠ Jev: no API key [ Set up ]` | The classifier lacks a setting. Routing keeps the model |
 | `⚠ Clef 2: no account ID [ Set up ]` | Clef has its token but no account ID |
 | `⚠ Jev timed out [ Details ]` | The classifier failed or is paused. **Details** opens the pane |
@@ -393,7 +393,7 @@ If Opus replied at `high`, `/router effort up` requests Opus at `xhigh` for the 
 - The pane's **Effort −** and **+** do the same.
 - The band shows a pending change with the model, effort and cache class. `shared`, `separate`, `disabled` and `unknown` describe the provider's cache contract. They do not promise a hit.
 - Without a matched served reply, or with an unsupported level, the command says why and changes nothing. After a tool continuation changed the effort, wait for a new reply before stepping again. `/clear` forgets the last reply.
-- If the choice becomes unavailable at use, the band says `effort unavailable · your request` and Claude Code's request stands.
+- If the choice becomes unavailable at use, the band says `effort unavailable · your request` and Claude Code's request stands. Auto checks the [cold-write cap](configuration.md#policy-and-modes) again on tool steps. Recent cache misses can change the result.
 - It selects no other model and does not change the task's demand. A newer pin or effort choice replaces the pending one.
 
 ### The route line
@@ -592,6 +592,8 @@ To stop routing in a session, run `/router off`. To keep tier routing and stop t
 | Invalid configuration | The file is invalid, or project settings redirect the profile | Inspect the file shown in the pane. Remove project or local `HOME`, `CLAUDE_CONFIG_DIR` or `CLAUDE_ROUTER_PROVIDER` overrides |
 | Old settings need migration | `router.json` has v0.8 gateway keys or the 1.1 `jev` section | Run the [migration](configuration.md#convert-an-older-file) |
 | `v0.8 gateway settings remain` | `jev-router[1m]` or the `127.0.0.1:43170` base URL is still set | `/router` lists the keys. Remove them, then restart |
+| `Pin not queued: session state unavailable.` or `Effort change not queued: session state unavailable.` | Router could not record the pending command. | Check the band before queuing the command again. |
+| `No eligible model: routing state changed before dispatch.` | Effort-first Auto lost its reservation or detected a new hold. The native request uses the same model or another blocked model. | Review any pending pin or effort change before trying again. |
 | Pane reads `ROUTER  unavailable` | Gateway settings or an invalid `router.json`. The line under it names which | Fix the cause and restart. Until then Claude's model answers, and `/router on`, `off`, `engine`, `pin` and `activities` reply with the reason and change nothing |
 | Context reads unknown | No reliable estimate of the history | Keep the model, or start a new history. An unknown context blocks a move to a smaller window |
 | Cost shows `—` or "no comparison" | Replies without a price or cache history | See [Compare routing with no routing](#compare-routing-with-no-routing) |

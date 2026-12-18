@@ -55,6 +55,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | Key | Values | Default | Section |
 | --- | --- | --- | --- |
 | `routingEngine` | `table`, `shadow`, `auto` | `table` | [Routing engine](#routing-engine) |
+| `autoPolicy` | `classic`, `effort-first` | `classic` | [Auto policy](#auto-policy) |
 | `autoTuning` | 3 keys | See section | [Auto presets](#auto-presets) |
 | `mode` | `cost`, `balanced`, `quality` | `balanced` | [Policy and modes](#policy-and-modes) |
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
@@ -279,9 +280,26 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 | --- | --- |
 | `table` | `routes`, `activities`, `policy` and `modes` |
 | `shadow` | The same as `table`, and records what `auto` would do |
-| `auto` | `models`, `policy`, `mode` and `autoTuning`. It ignores `routes`, `activities` and `modes` |
+| `auto` | `models`, `policy`, `mode`, `autoPolicy` and `autoTuning`. It ignores `routes`, `activities` and `modes` |
 
 To switch one project, run `/router engine auto`. To switch every project, set the key in the profile. `auto` still needs valid `routes`, so you can switch back.
+
+### Auto policy
+
+`autoPolicy` is a profile setting. To try effort changes before a model switch, set these two keys in the [profile file](#files-and-precedence):
+
+```json
+{
+  "routingEngine": "auto",
+  "autoPolicy": "effort-first"
+}
+```
+
+Table and Shadow ignore this setting. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
+
+For ordinary work, Auto tries a rated effort on the current model before it changes models. [The exceptions](auto-engine.md#effort-first) include startup, recovery, and payment and quality preferences. Without adequate capability ratings, this policy cannot choose an effort by capability. It does not guarantee lower cost.
+
+Remove `autoPolicy` to return to classic Auto. Remove the key before installing an older version of Router. Older versions reject unknown keys.
 
 ### Auto presets
 
@@ -292,7 +310,7 @@ With `auto`, the classifier's tier becomes a **demand** from 0 to 3. `mode` sele
 | Required capability | Demand minus 0.5 | Demand | Demand plus 0.5 |
 | Plan and credits both qualify | Plan | Plan, with two exceptions | Plan |
 | Seeks more than required | No | No | Another 0.5, at demand 2 or above |
-| Final choice | Lowest estimate | Lowest estimate | Lowest estimate |
+| Final choice with `classic` | Lowest estimate | Lowest estimate | Lowest estimate |
 
 `balanced` prefers credits in two cases:
 
