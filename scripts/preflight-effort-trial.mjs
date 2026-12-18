@@ -39,6 +39,7 @@ function validate(input) {
   const reasons = [];
   if (!input || typeof input !== 'object' || Array.isArray(input)) return ['input must be an object'];
   const { manifest, provenance, orderSeed, budget, holdout, arms } = input;
+  if (input.mode !== undefined && !MODES.includes(input.mode)) reasons.push('mode must be cost, balanced or quality');
   if (!Array.isArray(arms) || stable(arms) !== stable(ARMS))
     reasons.push('all five required arms must be supplied in canonical order');
   if (manifest?.split !== 'dev' || !Array.isArray(manifest?.tasks) || manifest.tasks.length === 0) {
@@ -99,8 +100,12 @@ function validate(input) {
     typeof holdout.custodian !== 'string' ||
     holdout.custodian.trim().length < 3 ||
     ['unknown', 'none', 'tbd', 'evaluator'].includes(holdout.custodian.trim().toLowerCase()) ||
-    holdout.custodian === provenance?.tuner ||
-    manifest?.tasks?.some((task) => task && [task.fixtureSha256, task.oracleSha256].includes(holdout.digest))
+    typeof provenance?.tuner !== 'string' ||
+    provenance.tuner.trim().length < 3 ||
+    ['unknown', 'none', 'tbd', 'evaluator'].includes(provenance.tuner.trim().toLowerCase()) ||
+    holdout.custodian.trim().toLowerCase() === provenance?.tuner?.trim().toLowerCase() ||
+    (Array.isArray(manifest?.tasks) &&
+      manifest.tasks.some((task) => task && [task.fixtureSha256, task.oracleSha256].includes(holdout.digest)))
   )
     reasons.push('holdout needs a distinct external digest and named independent custodian');
   if (input.isolation?.safe === true || input.isolation?.sandboxed === true)
@@ -109,8 +114,26 @@ function validate(input) {
   reasons.push('runtime isolation must be independently verified before any execution');
   if (validBudget && Array.isArray(manifest?.tasks)) {
     const cells = manifest.tasks.length * budget.repeats * ARMS.length;
+    const attempts = cells * budget.maxAttempts;
     if (!Number.isSafeInteger(cells) || cells > MAX_CELLS)
       reasons.push(`trial exceeds the ${MAX_CELLS}-cell preflight limit`);
+    if (!Number.isSafeInteger(attempts) || attempts > budget.maxArmRuns)
+      reasons.push('computed arm runs exceed the operator run cap');
+    if (
+      budget.rates &&
+      budget.tokens &&
+      ['input', 'output', 'cacheWrite'].every((key) => nonnegative(budget.rates[key]) && positive(budget.tokens[key]))
+    ) {
+      const estimate =
+        (budget.tokens.input * budget.rates.input +
+          budget.tokens.output * budget.rates.output +
+          budget.tokens.cacheWrite * budget.rates.cacheWrite) /
+        1_000_000;
+      const reservation = ceilCent(estimate * attempts * 1.2);
+      if (!Number.isFinite(estimate) || !Number.isFinite(reservation))
+        reasons.push('computed reservation is non-finite');
+      else if (reservation > budget.maxUsd) reasons.push('computed reservation exceeds the operator spend cap');
+    }
   }
   return reasons;
 }
@@ -146,10 +169,6 @@ export function preflightEffortTrial(input) {
       : null;
   const runs = cells.length * (input?.budget?.maxAttempts ?? 0);
   const reservationUsd = Number.isFinite(attempt) ? ceilCent(attempt * runs * 1.2) : null;
-  if (input?.mode && !MODES.includes(input.mode)) blockers.push('mode must be cost, balanced or quality');
-  if (runs > (input?.budget?.maxArmRuns ?? 0)) blockers.push('computed arm runs exceed the operator run cap');
-  if (Number.isFinite(reservationUsd) && Number.isFinite(input?.budget?.maxUsd) && reservationUsd > input.budget.maxUsd)
-    blockers.push('computed reservation exceeds the operator spend cap');
   return {
     ready: blockers.length === 0,
     blockers,

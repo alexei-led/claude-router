@@ -85,6 +85,34 @@ for (const [name, mutate, expected] of [
     'every task needs',
   ],
   [
+    'non-array task collection',
+    (x) => {
+      x.manifest.tasks = {};
+    },
+    'manifest must contain development tasks',
+  ],
+  [
+    'nonfinite repeats',
+    (x) => {
+      x.budget.repeats = Infinity;
+    },
+    'finite bounded repeats',
+  ],
+  [
+    'oversized repeats',
+    (x) => {
+      x.budget.repeats = Number.MAX_SAFE_INTEGER;
+    },
+    'preflight limit',
+  ],
+  [
+    'nonfinite computed cost',
+    (x) => {
+      x.budget.rates.input = Number.MAX_VALUE;
+    },
+    'computed reservation is non-finite',
+  ],
+  [
     'run cap',
     (x) => {
       x.budget.maxArmRuns = 49;
@@ -128,6 +156,20 @@ for (const [name, mutate, expected] of [
     'holdout needs',
   ],
   [
+    'missing tuner identity',
+    (x) => {
+      delete x.provenance.tuner;
+    },
+    'holdout needs',
+  ],
+  [
+    'whitespace-case duplicate custodian',
+    (x) => {
+      x.holdout.custodian = ' TUNER-A ';
+    },
+    'holdout needs',
+  ],
+  [
     'cap too low',
     (x) => {
       x.budget.maxUsd = 0.1;
@@ -147,6 +189,21 @@ for (const [name, mutate, expected] of [
     mutate(input);
     const result = preflightEffortTrial(input);
     assert.equal(result.ready, false);
+    if (
+      [
+        'run cap',
+        'cap too low',
+        'non-array task collection',
+        'nonfinite repeats',
+        'oversized repeats',
+        'nonfinite computed cost',
+        'unknown mode',
+      ].includes(name)
+    ) {
+      assert.deepEqual(result.plan, []);
+      assert.deepEqual(result.cells, []);
+      assert.equal(result.reservation, null);
+    }
     assert.ok(
       result.blockers.some((reason) => reason.includes(expected)),
       result.blockers.join('; '),
