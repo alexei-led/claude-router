@@ -340,13 +340,15 @@ stateDiagram-v2
 | --- | --- | --- |
 | `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
-| `loops`, id `first` | Auto dispatch | First request on hosts with per-message effort. Also records fallback suspension after a failure or model substitution |
+| `loops`, id `first` | Auto dispatch | First request and attempt ID for per-message effort, fallback suspension, and whether effort-first already used startup |
 | `loops`, id `intent` | Command handling | A boolean indicates a pending command. The record version identifies the command. |
 | `lines`, id `rl-<turn>` | `placeRouteLine` | What one route line shows |
 
-A queued pin or effort change has a version in the view. Dispatch retires only the matching version. On reload, Router compares the saved view with the command record. An effort-first attempt in the main loop also prevents reuse of a stale command.
+Router acknowledges a pin or effort change only after it saves the command and its version in the view. Dispatch retires only the matching version. On reload, Router compares the view with the command record and the last attempted command. If a read fails, Router keeps the pending choice but waits for a successful check before applying it.
 
-On hosts with per-message effort, Auto records the first model and effort at dispatch. A failed or substituted reply can suspend routing for the turn even if the main loop write fails. After a reload, a continuation can use only a valid record for its session and turn. If Auto needs this record but cannot establish the first effort, it uses the native fallback rules.
+On hosts with per-message effort, Auto records the first model and effort at dispatch. A failed or substituted reply can suspend routing for the turn even if the main loop write fails. Suspension applies to retries of the same turn, even at index zero. A continuation needs the first effort from the same attempt, not just the same turn. If Auto cannot establish a required effort, it uses the native fallback rules.
+
+An effort-first dispatch also records that startup is spent. This fact survives a failed main-loop write. A reservation alone does not spend startup.
 
 Main loop writes carry `ifVersion`. A write that lost to a newer one changes nothing, and its result is dropped. The `router` object in the hook holds the rest: turn configs, classifier clients, the goal and unwritten rows. A reload starts it over.
 
