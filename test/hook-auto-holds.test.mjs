@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DEFAULTS } from '../lib/config.mjs';
+import { emptyLoop, onOwnModel } from '../lib/route.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
@@ -110,3 +112,69 @@ for (const held of ['haiku', 'haiku[1m]', id]) {
     assert.equal(h.loop().decision.reason, 'forced');
   });
 }
+
+for (const held of ['haiku', 'haiku[1m]', id]) {
+  test(`classifier outage never sends native held under ${held}`, async () => {
+    const h = create(settings());
+    h.model(id);
+    await start(h);
+    await drain(h.step(step));
+    await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
+    await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+    assert.ok(h.loop().held[held]);
+    answering(h, {});
+    for (let i = 1; i <= 4; i++) {
+      const turnId = `outage-${i}`;
+      await h.event('turn.start', { turnId, text: 'Next' });
+      const before = h.requests.length;
+      await drain(h.step({ ...step, turnId }));
+      assert.equal(h.requests.length, before + 1);
+      assert.notEqual(h.requests.at(-1).model, id, `turn ${i}`);
+    }
+  });
+}
+
+test('classifier outage checks the engine request as well as the session model', async () => {
+  const h = create(settings());
+  h.model(id);
+  await start(h);
+  await drain(h.step(step));
+  await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: 'opus' }, { usage: undefined }));
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+  answering(h, {});
+  for (let i = 1; i <= 4; i++) {
+    const turnId = `engine-${i}`;
+    await h.event('turn.start', { turnId, text: 'Next' });
+    const before = h.requests.length;
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5' }));
+    assert.equal(h.requests.length, before + 1);
+    assert.notEqual(h.requests.at(-1).model, 'claude-opus-5-5', `turn ${i}`);
+  }
+});
+
+test('Auto outage accounts for resolved IDs, account holds, ineligible IDs and both request identities', () => {
+  const config = { ...DEFAULTS, routingEngine: 'auto' };
+  const loop = emptyLoop(config, id);
+  const chosen = { decision: { model: 'claude-sonnet-5-5', keyword: null } };
+  const input = { facts: { effort: 'medium' }, nativeModel: id, engineModel: id, now: 1000, contextKnown: false };
+  assert.equal(onOwnModel(config, loop, chosen, input).decision.reason, 'classifier-unavailable');
+  for (const [name, changes, facts] of [
+    [
+      'resolved native',
+      { resolutions: { [id]: `${id}-20261218` }, held: { haiku: { until: 2000 } } },
+      { nativeModel: `${id}-20261218`, engineModel: `${id}-20261218` },
+    ],
+    [
+      'resolved engine',
+      { resolutions: { [id]: `${id}-20261218` }, held: { haiku: { until: 2000 } } },
+      { nativeModel: 'claude-sonnet-5-5', engineModel: `${id}-20261218` },
+    ],
+    ['ineligible alias', { ineligible: ['haiku'] }, {}],
+  ]) {
+    assert.equal(onOwnModel(config, { ...loop, ...changes }, chosen, { ...input, ...facts }), chosen, name);
+  }
+  assert.equal(onOwnModel(config, loop, chosen, { ...input, accountHolds: { plan: { until: 2000 } } }), chosen);
+  assert.notEqual(onOwnModel(config, loop, chosen, { ...input, accountHolds: { plan: { until: 500 } } }), chosen);
+  const table = { ...config, routingEngine: 'table' };
+  assert.notEqual(onOwnModel(table, { ...loop, held: { haiku: { until: 2000 } } }, chosen, input), chosen);
+});
