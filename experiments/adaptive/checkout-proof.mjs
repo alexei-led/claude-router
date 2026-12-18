@@ -4,11 +4,13 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
-const ROOTS = ['.claude-plugin/plugin.json', 'hooks', 'lib'];
+const ROOTS = ['.claude-plugin/plugin.json', 'hooks', 'lib', 'types'];
 const GIT_SHA = /^[a-f0-9]{40}$/;
-const digest = (value) => createHash('sha256').update(value).digest('hex');
-const run = (root, ...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
-const fail = (message) => { throw new Error(`Checkout proof failed: ${message}`); };
+const run = (root, ...args) =>
+  execFileSync('git', ['-C', root, ...args], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
+const fail = (message) => {
+  throw new Error(`Checkout proof failed: ${message}`);
+};
 
 function diskFiles(root) {
   const result = new Map();
@@ -23,16 +25,22 @@ function diskFiles(root) {
     const name = relative(root, path).split(sep).join('/');
     result.set(name, { bytes: readFileSync(path), executable: Boolean(stat.mode & 0o111) });
   }
+  if (lstatSync(join(root, '.claude-plugin')).isSymbolicLink()) fail('symlink in manifest path');
   for (const name of ROOTS) {
     const path = join(root, name);
-    try { visit(path); }
-    catch (error) { if (error?.code === 'ENOENT') fail(`required path missing: ${name}`); throw error; }
+    try {
+      visit(path);
+    } catch (error) {
+      if (error?.code === 'ENOENT') fail(`required path missing: ${name}`);
+      throw error;
+    }
   }
   return result;
 }
 
 export function checkoutProof(root, expectedCommit) {
-  if (typeof root !== 'string' || !root || !GIT_SHA.test(expectedCommit ?? '')) fail('absolute root and full 40-character expected commit required');
+  if (typeof root !== 'string' || !root || !GIT_SHA.test(expectedCommit ?? ''))
+    fail('absolute root and full 40-character expected commit required');
   const checkout = realpathSync(resolve(root));
   const top = realpathSync(run(checkout, 'rev-parse', '--show-toplevel').toString('utf8').trim());
   if (top !== checkout) fail('root must be the repository top level');
@@ -56,10 +64,14 @@ export function checkoutProof(root, expectedCommit) {
     const [, mode, blob, path] = match;
     indexed.set(path, { mode, blob });
   }
-  if (indexed.size !== tracked.size || [...tracked].some(([path, entry]) => {
-    const staged = indexed.get(path);
-    return !staged || staged.mode !== entry.mode || staged.blob !== entry.blob;
-  })) fail('staged index differs from expected HEAD source tree');
+  if (
+    indexed.size !== tracked.size ||
+    [...tracked].some(([path, entry]) => {
+      const staged = indexed.get(path);
+      return !staged || staged.mode !== entry.mode || staged.blob !== entry.blob;
+    })
+  )
+    fail('staged index differs from expected HEAD source tree');
   const disk = diskFiles(checkout);
   if (disk.size !== tracked.size || [...disk.keys()].some((path) => !tracked.has(path)))
     fail('tracked source tree differs from the on-disk tree (missing, extra, ignored or untracked path)');
@@ -70,13 +82,18 @@ export function checkoutProof(root, expectedCommit) {
     if (!file.bytes.equals(committed)) fail(`working bytes differ from HEAD: ${path}`);
   }
   let releaseVersion;
-  try { releaseVersion = JSON.parse(disk.get('.claude-plugin/plugin.json').bytes.toString('utf8')).version; }
-  catch { fail('plugin manifest is not valid JSON'); }
+  try {
+    releaseVersion = JSON.parse(disk.get('.claude-plugin/plugin.json').bytes.toString('utf8')).version;
+  } catch {
+    fail('plugin manifest is not valid JSON');
+  }
   if (!/^\d+\.\d+\.\d+$/.test(releaseVersion ?? '')) fail('plugin release version is invalid');
   const hash = createHash('sha256');
   hash.update('router-checkout-source-v1\0');
-  for (const [path, entry] of [...tracked].sort(([a], [b]) => a.localeCompare(b))) {
-    hash.update(`${entry.mode}\0${path}\0${entry.blob}\n`);
+  // git ls-tree gives a stable byte order independent of the machine's locale.
+  for (const [path, entry] of tracked) {
+    hash.update(`${entry.mode}\0${path}\0${entry.blob}\0`);
+    hash.update(disk.get(path).bytes);
   }
   return { checkoutCommit: head, releaseVersion, pluginSha256: hash.digest('hex') };
 }

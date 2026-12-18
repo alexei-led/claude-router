@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,12 +9,13 @@ import { checkoutProof } from '../experiments/adaptive/checkout-proof.mjs';
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'router-checkout-proof-'));
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' });
-  for (const dir of ['.claude-plugin', 'hooks', 'lib']) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ['.claude-plugin', 'hooks', 'lib', 'types']) mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(join(root, '.claude-plugin/plugin.json'), JSON.stringify({ version: '2.0.0' }));
   writeFileSync(join(root, 'hooks/router.mjs'), 'export const hook = true;\n');
   writeFileSync(join(root, 'lib/policy.mjs'), 'export const policy = true;\n');
+  writeFileSync(join(root, 'types/index.d.ts'), 'export {};\n');
   git('init', '-q');
-  git('add', '.claude-plugin/plugin.json', 'hooks', 'lib');
+  git('add', '.claude-plugin/plugin.json', 'hooks', 'lib', 'types');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
   const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   return { root, commit };
@@ -58,7 +59,22 @@ for (const kind of ['edited', 'missing', 'extra', 'ignored', 'untracked', 'stage
   });
 }
 
-test('rejects committed extra paths inside a required tree', (t) => {
+test('rejects a symlink in the parent of the runtime manifest', (t) => {
+  const { root, commit } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  renameSync(join(root, '.claude-plugin'), join(root, 'away'));
+  symlinkSync('away', join(root, '.claude-plugin'));
+  assert.throws(() => checkoutProof(root, commit), /symlink/);
+});
+
+test('rejects changes to the manifest-declared types', (t) => {
+  const { root, commit } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'types/index.d.ts'), 'changed');
+  assert.throws(() => checkoutProof(root, commit), /bytes/);
+});
+
+test('accepts a committed extra path only at the matching revision', (t) => {
   const { root } = fixture();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, 'lib/extra.mjs'), 'extra');
