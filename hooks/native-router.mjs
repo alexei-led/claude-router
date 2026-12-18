@@ -197,6 +197,7 @@ import {
   ownRoute,
   prepareLoop,
   resetHistory,
+  samePhysicalModel,
   selectableModels,
   servesOneTurn,
   withHistoryCursor,
@@ -4565,16 +4566,6 @@ function fitDispatch(step, hold) {
       : {}),
   };
   return changed;
-}
-
-function samePhysicalModel(cfg, rejected, native) {
-  const ids = (name) => [
-    name,
-    ...Object.entries(cfg.models)
-      .filter(([alias]) => isSameModel(alias, name))
-      .map(([, model]) => model.id),
-  ];
-  return ids(rejected).some((a) => ids(native).some((b) => isSameModel(a, b) || isSameModel(b, a)));
 }
 
 function nativeConflict(cfg, router, wire, rejected, native) {

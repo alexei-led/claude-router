@@ -94,3 +94,19 @@ test('resumed Auto with an allowed native alias still passes through a failed vi
   await drain(resumed.step(incoming));
   assert.deepEqual(resumed.requests, [incoming]);
 });
+
+for (const held of ['haiku', 'haiku[1m]', id]) {
+  test(`a prior agent hold under ${held} excludes the physical model from Auto ranking`, async () => {
+    const h = create(settings());
+    h.model(id);
+    await start(h);
+    await drain(h.step(step));
+    await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
+    await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+    assert.ok(h.loop().held[held]);
+    await h.event('turn.start', { turnId: 'next', text: 'Next' });
+    await drain(h.step({ ...step, turnId: 'next' }));
+    assert.notEqual(h.requests.at(-1).model, id);
+    assert.equal(h.loop().decision.reason, 'forced');
+  });
+}
