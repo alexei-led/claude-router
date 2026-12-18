@@ -11,6 +11,8 @@ import { loadConfig } from '../../../lib/config.mjs';
 import { canonicalModel } from '../../../lib/providers.mjs';
 import { jevResponse } from '../../../test/helpers.mjs';
 
+import { rehearse } from '../../adaptive/route-rehearsal.mjs';
+
 const plugin = fileURLToPath(new URL('../../../', import.meta.url));
 let active;
 let serial = 0;
@@ -21,20 +23,36 @@ const server = createServer(async (req, res) => {
     res.writeHead(503).end('This loopback probe does not proxy external requests.');
     return;
   }
+  const messages = req.url.startsWith('/v1/messages') && !req.url.includes('count_tokens');
+  if (active?.admit && req.method === 'POST' && (req.url === '/advice' || messages)) {
+    try {
+      if (active.refused) throw new Error('stopped');
+      active.admit(
+        req.url === '/advice' ? 'classifier' : 'main',
+        JSON.parse(Buffer.concat(chunks).toString()).model,
+        Date.now(),
+      );
+    } catch {
+      active.refused = true;
+      res.writeHead(403, { 'x-should-retry': 'false' }).end('rehearsal stopped');
+      return;
+    }
+  }
   if (req.method === 'POST' && req.url === '/advice' && active?.advice) {
     const choice = active.advice[active.adviceCalls++];
     res
       .writeHead(200, { 'content-type': 'application/json' })
       .end(
         JSON.stringify(
-          active.reasoning
-            ? jevResponse(choice, { [choice]: 1 }, 0, { code: 1 }, 'reason')
-            : jevResponse(choice, { [choice]: 1 }),
+          active.answer ??
+            (active.reasoning
+              ? jevResponse(choice, { [choice]: 1 }, 0, { code: 1 }, 'reason')
+              : jevResponse(choice, { [choice]: 1 })),
         ),
       );
     return;
   }
-  if (req.method !== 'POST' || !req.url.startsWith('/v1/messages') || req.url.includes('count_tokens')) {
+  if (req.method !== 'POST' || !messages) {
     res.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":100,"data":[]}');
     return;
   }
@@ -101,7 +119,7 @@ const server = createServer(async (req, res) => {
 async function runSession(
   dir,
   url,
-  { model, prompts, settings, nativeFallback, effort = 'low', expectedExitCode = 0 },
+  { model, prompts, settings, nativeFallback, effort = 'low', expectedExitCode = 0, events },
 ) {
   const home = join(dir, 'home');
   const config = join(home, '.claude');
@@ -174,19 +192,20 @@ async function runSession(
     } catch {
       return;
     }
+    events?.push(event);
     if (event.type !== 'result') return;
     results.push(event);
     if (event.is_error) child.stdin.end();
     else send();
   });
-  const deadline = setTimeout(() => child.kill('SIGTERM'), 30000);
+  const deadline = setTimeout(() => child.kill('SIGKILL'), 30000);
   send();
   const code = await new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
   });
   clearTimeout(deadline);
-  assert.equal(code, expectedExitCode, stderr);
+  assert.equal(code, expectedExitCode, events ? 'loopback session failed' : stderr);
   return results;
 }
 
@@ -338,32 +357,46 @@ const root = await mkdtemp(join(tmpdir(), 'router-provider-acceptance-'));
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 try {
   const url = `http://127.0.0.1:${server.address().port}`;
-  const reports = [];
-  for (const policy of ['classic', 'effort-first']) reports.push(await runAuto(root, url, policy));
-  for (const policy of ['effort-first', 'goal-first']) reports.push(await runAuto(root, url, policy, true));
-  for (const scenario of [
-    { provider: 'deepseek', profile: '{}', expectedHigh: 'deepseek-flash' },
-    { provider: 'zai', profile: '{}', expectedHigh: 'glm-5.4' },
-    { provider: 'minimax', profile: '{}', expectedHigh: 'MiniMax-M4' },
-    { provider: 'mimo', profile: '{}', expectedHigh: 'mimo-v2.6-pro' },
-    { provider: 'kimi', profile: '{}', expectedHigh: 'kimi-k3.1-pro' },
-    ...['minimax', 'mimo', 'kimi'].map((provider) => ({ provider, profile: null })),
-    { provider: 'deepseek', profile: null },
-    { provider: 'zai', profile: '{"routes":{"high":{"model":"opus"}}}' },
-  ])
-    reports.push(await runCase(root, url, scenario));
-  reports.push(await runNativeFallback(root, url));
-  console.log(
-    JSON.stringify(
-      {
-        scope:
-          'Production Mod, isolated homes, synthetic auth, loopback only; tool continuations cross models and effort levels; project-local settings load and project overrides save without rewriting either router file.',
-        reports,
+  if (process.argv[2] === '--rehearse') {
+    const result = await rehearse({
+      root,
+      url,
+      plugin,
+      commit: process.argv[3],
+      session: (dir, next, options) => {
+        active = next;
+        return runSession(dir, url, options);
       },
-      null,
-      2,
-    ),
-  );
+    });
+    console.log(JSON.stringify(result));
+  } else {
+    const reports = [];
+    for (const policy of ['classic', 'effort-first']) reports.push(await runAuto(root, url, policy));
+    for (const policy of ['effort-first', 'goal-first']) reports.push(await runAuto(root, url, policy, true));
+    for (const scenario of [
+      { provider: 'deepseek', profile: '{}', expectedHigh: 'deepseek-flash' },
+      { provider: 'zai', profile: '{}', expectedHigh: 'glm-5.4' },
+      { provider: 'minimax', profile: '{}', expectedHigh: 'MiniMax-M4' },
+      { provider: 'mimo', profile: '{}', expectedHigh: 'mimo-v2.6-pro' },
+      { provider: 'kimi', profile: '{}', expectedHigh: 'kimi-k3.1-pro' },
+      ...['minimax', 'mimo', 'kimi'].map((provider) => ({ provider, profile: null })),
+      { provider: 'deepseek', profile: null },
+      { provider: 'zai', profile: '{"routes":{"high":{"model":"opus"}}}' },
+    ])
+      reports.push(await runCase(root, url, scenario));
+    reports.push(await runNativeFallback(root, url));
+    console.log(
+      JSON.stringify(
+        {
+          scope:
+            'Production Mod, isolated homes, synthetic auth, loopback only; tool continuations cross models and effort levels; project-local settings load and project overrides save without rewriting either router file.',
+          reports,
+        },
+        null,
+        2,
+      ),
+    );
+  }
 } finally {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));

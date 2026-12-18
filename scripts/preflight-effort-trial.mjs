@@ -22,7 +22,7 @@ const stable = (value) => {
   return JSON.stringify(value);
 };
 export const canonicalManifestDigest = (manifest) => sha(stable({ split: manifest.split, tasks: manifest.tasks }));
-const orderFor = (arms, seed, task, repeat) => {
+export const orderFor = (arms, seed, task, repeat) => {
   const base = [...arms].sort((a, b) => sha(`${seed}:${task}:${a}`).localeCompare(sha(`${seed}:${task}:${b}`)));
   return repeat % 2 === 0 ? base.reverse() : base;
 };
