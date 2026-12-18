@@ -161,7 +161,7 @@ The experimental `goal-first` policy uses [effort first](#effort-first) with one
 - Auto would keep the current model and effort, rated 2. No control, payment preference, recovery, hold or explicit configuration change takes priority.
 - A higher eligible effort under the same model key has a rating of at least 2.5. Auto takes the lowest such effort.
 
-The target reason is `goal-first`. The normal startup move rule still applies. The extra half-step does not change votes or accepted demand. A progress notification, tool step, or missing rating cannot trigger the exception. This is a hypothesis about code reasoning, not a measurement of task difficulty. The policy does not add a classifier question or predict how much work remains.
+The target reason is `goal-first`. The normal startup move rule still applies. The extra half-step does not change votes or accepted demand. A progress notification, tool step, or missing rating cannot trigger the exception. This is a hypothesis about code reasoning, not a measurement of task difficulty. In the [live Go pilot](reports/router-2-go-pilot.md), no classifier answer met these conditions. The policy does not add a classifier question or predict how much work remains.
 
 ### Move reasons
 

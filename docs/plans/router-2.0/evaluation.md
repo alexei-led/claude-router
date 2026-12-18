@@ -2,7 +2,7 @@
 
 [Design proposal](README.md) · [Policy](policy.md) · [Dependencies](plan.md)
 
-The candidate must justify its extra complexity against one model with variable effort. A cheaper request is not sufficient. The [1.43.0 Go comparison](../../reports/router-1.43.0-go.md) exercised the released policies. Both Auto variants chose identical starting routes on every matched turn. It did not test goal-first.
+The candidate must justify its extra complexity against one model with variable effort. A cheaper request is not sufficient. The [1.43.0 Go comparison](../../reports/router-1.43.0-go.md) exercised the released policies. Both Auto variants chose identical starting routes on every matched turn. It did not test goal-first. In the [live candidate pilot](../../reports/router-2-go-pilot.md), all 24 public sessions passed but the two Auto policies never diverged. Treat identical choices as inconclusive, not evidence for adding the policy.
 
 ## What the experiments show
 
