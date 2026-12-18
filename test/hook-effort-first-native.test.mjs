@@ -84,6 +84,15 @@ for (const [scenario, expected] of [
     assert.equal(h.loop().auto.fallback.servedRoute, `${step.model}@${expected ?? 'session'}`);
     await h.event('turn.complete', { turnId: step.turnId });
     assert.equal(h.state.get('lines:rl-t1').value.effort, expected);
+    if (scenario === 'held' || scenario === 'unsupported') {
+      const row = h.preferences.get('decisions:v1:s1').rows.findLast((item) => item.kind === 'observed');
+      const route = `${tool.model}@${expected ?? 'session'}`;
+      assert.equal(row.route, route);
+      assert.equal(row.auto.outcome, 'no-route');
+      assert.equal(row.auto.route, null);
+      const recent = await h.event('command.run', { command: 'router', args: 'decisions' });
+      assert.ok(recent.text.includes(route));
+    }
   });
 }
 

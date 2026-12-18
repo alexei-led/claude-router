@@ -221,3 +221,71 @@ for (const action of ['pin high', 'effort up']) {
     assert.equal(h.view().pendingEffort, null);
   });
 }
+
+for (const [from, to] of [
+  ['classic', 'effort-first'],
+  ['effort-first', 'classic'],
+]) {
+  test(`first-use effort substitution keeps external reentry from ${from} to ${to}`, async () => {
+    const h = fixture({ autoPolicy: from });
+    answering(h, jevResponse('low', { low: 0.57, micro: 0.43 }));
+    await start(h);
+    await command(h, 'off');
+    await drain(h.step(step));
+    await h.event('turn.complete', { turnId: step.turnId });
+    await command(h, 'on');
+    await command(h, 'effort up');
+    await h.event('turn.start', { turnId: 'override', text: 'Next' });
+    await drain(
+      h.step(
+        { ...step, turnId: 'override' },
+        {
+          usage: {
+            model: 'claude-sonnet-5-5',
+            input_tokens: 100,
+            cache_read_input_tokens: 800,
+            cache_creation_input_tokens: 200,
+            output_tokens: 10,
+          },
+        },
+      ),
+    );
+    assert.ok(!h.loop().auto);
+    assert.equal(h.loop().decision.beforeEffortExternal, true);
+    await h.event('turn.complete', { turnId: 'override' });
+    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', autoPolicy: to }));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('turn.start', { turnId: 'ordinary', text: 'Another' });
+    await drain(h.step({ ...step, turnId: 'ordinary' }));
+    assert.equal(h.loop().decision.reason, 'reentry');
+    assert.equal(h.requests.at(-1).model, step.model);
+    assert.equal(h.requests.at(-1).effort, 'high');
+    assert.equal(h.loop().auto.state.turn, 1);
+  });
+}
+
+for (const source of ['turn.start', 'lazy step']) {
+  test(`a reload during ${source} cannot reinstall the old profile`, async () => {
+    const h = fixture();
+    await h.event('session.start', { cwd: '/fixture' });
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const id = h.$.session.id;
+    h.$.session.id = async () => {
+      h.$.session.id = id;
+      entered.resolve();
+      await release.promise;
+      return id();
+    };
+    const pending =
+      source === 'turn.start' ? h.event('turn.start', { turnId: step.turnId, text: 'First' }) : drain(h.step(step));
+    await entered.promise;
+    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', autoPolicy: 'classic' }));
+    await h.event('session.start', { cwd: '/fixture' });
+    release.resolve();
+    await pending;
+    await drain(h.step(step));
+    assert.equal(h.loop().decision.auto.policy, undefined);
+    assert.equal(h.loop().auto.version, 1);
+  });
+}

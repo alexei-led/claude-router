@@ -17,7 +17,14 @@ import {
   initialAutoState,
   selectTarget,
 } from '../lib/auto-engine.mjs';
-import { adviceActivity, autoRoute, autoStateVersion, liveEvidence, observeAutoFallback } from '../lib/auto-route.mjs';
+import {
+  adviceActivity,
+  autoRoute,
+  autoStateVersion,
+  externalIncumbent,
+  liveEvidence,
+  observeAutoFallback,
+} from '../lib/auto-route.mjs';
 import { renderBand, renderRouteLine, switchToast } from '../lib/band.mjs';
 import { cacheLossOf } from '../lib/cache-loss.mjs';
 import { emptyLearned, mergeLearned, readLearned, storedLearned } from '../lib/cache-model.mjs';
@@ -997,8 +1004,9 @@ async function turnConfigOf($, router) {
 
 // The turn routes on the configured routes as its routing mode moves them, fixed now so a change mid-turn waits for
 // the next turn; a pin uses `configured` (decideTurn).
-async function fixTurnConfig($, router, turnId) {
+async function fixTurnConfig($, router, turnId, sessionEpoch) {
   const turn = await turnConfigOf($, router);
+  if (router.sessionEpoch !== sessionEpoch) return;
   router.turnConfigs.set(turnId, turn);
   const { routingMode } = turn.config;
   if (router.view && !sameMode(router.view.routingMode, routingMode)) await updateView($, router, { routingMode });
@@ -2495,6 +2503,7 @@ async function decideTurn($, router, e, signal, step) {
     // A keyword is read from a prompt a person or an agent sent, never from a progress report or a pinned turn.
     const keyword = explicit || isProgressOrigin(origin) ? null : promptKeyword(router.prompts.get(e.turnId));
     const accountHolds = await routingHoldsOf($, cfg, router);
+    if (controller.signal.aborted) return null;
     if (explicit && router.pinPresses !== pinPresses) return { superseded: true };
     if (pin && !step.wire)
       router.turnConfigs.set(e.turnId, { config: { ...cfg, routingMode: step.cfg.routingMode }, configured: cfg });
@@ -2655,7 +2664,7 @@ async function transcript($) {
 // The activity a route runs for, as the view labels it: only activity routing `on` applies one.
 const activityLabel = (cfg, decision) => (cfg.activityRouting === 'on' ? (decision.activity ?? null) : null);
 
-// The step's decision with the effort the request will carry (holdWireEffort), before anything names it.
+// Effort-first ranks feasible pairs. Native pass-throughs are observed separately at dispatch.
 function holdStepEffort(router, cfg, e, loop) {
   if (effortFirst(cfg) && !loop.decision?.effortOverride) return loop;
   return holdWireEffort(loop, wireHoldFor(router, cfg, e));
@@ -3128,11 +3137,13 @@ async function flushUsage($, router, turnId, switched) {
 async function startTurn($, router, e) {
   // Each turn reads the account holds again, another session's included (accountHoldsOf).
   router.accountHolds = null;
+  const { sessionEpoch } = router;
   const epoch = ++router.goalEpoch;
   router.goalTurnId = e.turnId;
   router.mainTurnId = e.turnId;
-  if (!(await ensureInitialized($, router))) return;
-  await fixTurnConfig($, router, e.turnId);
+  if (!(await ensureInitialized($, router)) || router.sessionEpoch !== sessionEpoch) return;
+  await fixTurnConfig($, router, e.turnId, sessionEpoch);
+  if (router.sessionEpoch !== sessionEpoch) return;
   const text = clip(stripReminders(e.text), router.config.context.maxTextChars);
   const origin = originOfTurn(router, e.text);
   router.turnOrigins.set(e.turnId, origin);
@@ -4394,8 +4405,8 @@ async function publishDispatch($, router, request, send) {
   const { wire } = send;
   const consume = releaseClaim(router, request.turnId, send);
   if (!wire.live()) return;
-  const decision = wire.authorized;
-  if (!decision) {
+  const selected = wire.authorized;
+  if (!selected) {
     rememberDispatch(router, request.turnId, null);
     return updateView($, router, {
       phase: 'routed',
@@ -4411,6 +4422,11 @@ async function publishDispatch($, router, request, send) {
       estimate: null,
     });
   }
+  // Use the actual native pair for the request, not the unadjusted incoming
+  // event. Keep the separate Auto target and exclusions from the assessment.
+  const observed = (choice) =>
+    selected.route || choice.route ? choice : { ...choice, model: request.model, effort: request.effort ?? null };
+  const decision = observed(selected);
   if (wire.start) {
     prepareActivity($, router, null, wire.start, decision);
     rememberDispatch(router, request.turnId, decision.route ? request : null);
@@ -4418,7 +4434,8 @@ async function publishDispatch($, router, request, send) {
   const from = wire.switchFrom;
   if (from && !wire.start) applyReviewLabel(router, request.turnId, decision);
   if (from && decision.route) announceSwitch($, null, send.autoConfig, from, decision);
-  for (const choice of wire.choices) addDecision(router, request.turnId, decisionRow(choice));
+  for (const choice of wire.choices)
+    addDecision(router, request.turnId, decisionRow({ ...choice, decision: observed(choice.decision) }));
   return updateView($, router, {
     ...wire.view,
     ...(consume ? { pendingPin: null, pendingEffort: null } : {}),
@@ -4446,7 +4463,7 @@ async function saveReply($, router, next, observed, version, request, response) 
 
 async function* forwardMain($, router, request, send, next) {
   const saved = rememberFirstEffort($, router, request, send).catch(() => {});
-  const observedRequest = send.wire?.authorized ? request : nativeObservation(router, send, request);
+  const observedRequest = send.wire?.authorized?.route ? request : nativeObservation(router, send, request);
   const shown = send.wire ? publishDispatch($, router, observedRequest, send).catch(() => {}) : null;
   let response;
   try {
@@ -4640,10 +4657,15 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
     // A policy swap does not start a new turn. Keep the engine's fallback and one-turn
     // controls. The old generation forces fresh demand even on a running pin.
     const sameTurn = loop.activeEngine === cfg.routingEngine && loop.turnId === turnId;
+    const owner =
+      loop.auto ??
+      (loop.decision?.beforeEffortExternal && typeof loop.decision.beforeEffort?.model === 'string'
+        ? externalIncumbent(cfg, { requestedModel: loop.decision.beforeEffort.model, effort: null, usage: null })
+        : null);
     const keepAuto =
       loop.activeEngine === cfg.routingEngine &&
-      loop.auto &&
-      (sameTurn || loop.auto.fallback || loop.auto.incumbentOrigin === 'external-fallback');
+      owner &&
+      (sameTurn || owner.fallback || owner.incumbentOrigin === 'external-fallback');
     loop = {
       ...loop,
       lastRoute: fresh.lastRoute,
@@ -4662,11 +4684,11 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
             version: autoStateVersion(cfg),
             generation: loop.generation,
             state: initialAutoState({ demand: TIERS.indexOf(cfg.baselineTier) }),
-            incumbent: loop.auto.incumbent,
-            incumbentId: loop.auto.incumbentId,
-            incumbentOrigin: loop.auto.incumbentOrigin,
-            savedPin: loop.auto.savedPin,
-            fallback: loop.auto.fallback,
+            incumbent: owner.incumbent,
+            incumbentId: owner.incumbentId,
+            incumbentOrigin: owner.incumbentOrigin,
+            savedPin: owner.savedPin,
+            fallback: owner.fallback,
           }
         : null,
       shadow: undefined,
@@ -4932,6 +4954,7 @@ async function* mainStep($, router, e, next) {
   // holds (holdFailedModel) until sendRouted names another.
   router.lastRequested = e.model;
   const turn = router.turnConfigs.get(e.turnId) ?? (await turnConfigOf($, router));
+  if (!next.current()) return yield* next(e);
   const cfg = turn.config;
   if (effortFirst(cfg) && !router.turnConfigs.has(e.turnId)) router.turnConfigs.set(e.turnId, turn);
   const [sessionId, nativeModel, view] = await Promise.all([$.session.id(), $.session.model(), readView($, router)]);
