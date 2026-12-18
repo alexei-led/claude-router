@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkpointCases } from './checkpoint-cases.mjs';
+import { sessionPilotCases } from './session-pilot-cases.mjs';
 
 export const graderImage = 'golang@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea';
 const command = readFileSync(new URL('./checkpoint-grade.sh', import.meta.url), 'utf8');
@@ -134,6 +135,26 @@ function grade(client, imageId, source, checks) {
 }
 
 export function verifyCheckpoints() {
+  return verifyControls(checkpointCases);
+}
+
+// The second negative control must compile against the cumulative tests. Keep the
+// passing first implementation and append a deliberately wrong follow-up.
+export function verifySessionCheckpoints() {
+  const broken = {
+    'totals-report': 'func Report(values []int) string { return "" }',
+    'span-union': 'func Covered(spans []Span) (int, error) { return 0, nil }',
+    'ledger-recovery': 'func (l *Ledger) Transfer(from, to string, amount int) bool { return false }',
+  };
+  return verifyControls(
+    sessionPilotCases.flatMap(({ id, starter, turns }) => [
+      { ...turns[1], id: `${id}-2`, starter },
+      { ...turns[3], id: `${id}-4`, starter: `${turns[1].reference}\n${broken[id]}\n` },
+    ]),
+  );
+}
+
+function verifyControls(cases) {
   const host = docker(['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']).stdout.trim();
   ensure(/^unix:\/\/\//.test(host), 'local socket');
   const dir = mkdtempSync(join(tmpdir(), 'router-grade-'));
@@ -142,7 +163,7 @@ export function verifyCheckpoints() {
     const [image] = JSON.parse(docker([...client, 'image', 'inspect', graderImage]).stdout);
     ensure(image.RepoDigests.includes(graderImage) && !image.Config.Volumes, 'local image');
     const rows = [];
-    for (const task of checkpointCases) {
+    for (const task of cases) {
       const reference = grade(client, image.Id, task.reference, task.checks);
       ensure(reference, 'reference');
       const starter = grade(client, image.Id, task.starter, task.checks);

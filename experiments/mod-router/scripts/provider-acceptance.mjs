@@ -119,7 +119,7 @@ const server = createServer(async (req, res) => {
 async function runSession(
   dir,
   url,
-  { model, prompts, settings, nativeFallback, effort = 'low', expectedExitCode = 0, events },
+  { model, prompts, settings, nativeFallback, effort = 'low', expectedExitCode = 0, events, native = false },
 ) {
   const home = join(dir, 'home');
   const config = join(home, '.claude');
@@ -152,8 +152,7 @@ async function runSession(
       'user',
       '--settings',
       JSON.stringify(settings),
-      '--plugin-dir',
-      plugin,
+      ...(native ? [] : ['--plugin-dir', plugin]),
       '--tools',
       tools,
       ...(tools ? ['--allowedTools', tools] : []),
@@ -320,6 +319,60 @@ async function runAuto(root, url, autoPolicy, reasoning = false) {
   return { autoPolicy, reasoning, requests: active.requests, passed: true };
 }
 
+// Same prompts and ratings, fresh homes. Only the native arm has no plugin at all.
+// The two policy arms here share this checkout; a release comparison needs a separately verified binary.
+async function runDiscovery(root, url, arm) {
+  const dir = join(root, `discovery-${arm}`);
+  const config = join(dir, 'home', '.claude');
+  const model = 'claude-sonnet-5-5';
+  const native = arm === 'native';
+  await mkdir(config, { recursive: true });
+  if (!native)
+    await writeFile(
+      join(config, 'router.json'),
+      JSON.stringify({
+        routingEngine: 'auto',
+        autoPolicy: arm,
+        classifiers: { jev: { endpoint: `${url}/advice`, keyOption: null } },
+        models: { sonnet: { capability: { low: 1, medium: 1.5, high: 2, xhigh: 2.5 } } },
+        policy: { reviewEveryRequests: 0 },
+        subagentRouting: 'off',
+      }),
+    );
+  const file = join(dir, 'solution.go');
+  await writeFile(file, 'package checkpoint\n');
+  active = { requests: [], file, advice: ['low', 'medium', 'medium', 'high'], adviceCalls: 0 };
+  const prompts = ['Inspect the starter.', 'Implement the change.', 'Check the result.', 'Explain the trade-off.'];
+  if (!native) prompts.push('/router decisions', '/router report');
+  const events = [];
+  const results = await runSession(dir, url, {
+    model,
+    effort: 'xhigh',
+    prompts,
+    native,
+    settings: { availableModels: ['sonnet', 'opus'] },
+    events,
+  });
+  const init = events.find((e) => e.subtype === 'init');
+  assert.equal(init.plugins.filter((p) => p.name === 'router').length, native ? 0 : 1);
+  assert.ok(results.every((r) => !r.is_error && r.session_id === init.session_id));
+  assert.equal(results.length, native ? 4 : 6);
+  assert.equal(active.adviceCalls, native ? 0 : 4);
+  if (!native) {
+    assert.ok(results.at(-2).result.includes(`${arm} · demand`));
+    assert.match(results.at(-1).result, /Recent decisions: 8 of 8 replies priced/);
+  }
+  const expected = arm === 'session' ? ['low', 'high', 'high', 'high'] : ['xhigh', 'xhigh', 'xhigh', 'xhigh'];
+  assert.deepEqual(
+    active.requests.map((r) => [r.model, r.effort, r.afterTool]),
+    expected.flatMap((e) => [
+      [model, e, false],
+      [model, e, true],
+    ]),
+  );
+  return { scenario: 'discovery', arm, requests: active.requests, passed: true };
+}
+
 // This checks the real native handoff only. The Router's hold and next route require StopFailure delivery, which
 // the isolated CLI did not provide (docs/evaluation.md, "Compatibility checks"); test/failover-native.test.ts supplies that event explicitly.
 async function runNativeFallback(root, url) {
@@ -371,6 +424,7 @@ try {
     console.log(JSON.stringify(result));
   } else {
     const reports = [];
+    for (const arm of ['native', 'effort-first', 'session']) reports.push(await runDiscovery(root, url, arm));
     for (const policy of ['classic', 'effort-first']) reports.push(await runAuto(root, url, policy));
     for (const policy of ['effort-first', 'goal-first']) reports.push(await runAuto(root, url, policy, true));
     for (const scenario of [
