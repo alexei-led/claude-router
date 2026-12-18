@@ -709,3 +709,129 @@ test('a candidate native fallback cannot claim the incoming effort over a differ
   assert.equal(result.rows[1].reason, 'no-route-native');
   assert.deepEqual(result.rows[1].pair, { model: step.model, effort: 'high' });
 });
+
+for (const [spent, manualEffort, nextEffort] of [
+  [false, 'high', 'medium'],
+  [true, 'high', 'medium'],
+  [false, 'medium', 'high'],
+  [true, 'medium', 'high'],
+]) {
+  test(`manual ${spent ? 'interval' : 'prefix'} at ${manualEffort} does not replace the next ${nextEffort} candidate effort`, async () => {
+    async function run(engine) {
+      const h = harness(JEV_KEY);
+      const model = 'claude-sonnet-5-5';
+      h.model(model);
+      h.settings({ availableModels: ['sonnet'] });
+      h.files.set(
+        CONFIG,
+        JSON.stringify({
+          routingEngine: engine,
+          autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+          models: { sonnet: { capability: {} } },
+          policy: { reviewEveryRequests: 0 },
+        }),
+      );
+      answering(h, jevResponse('low', { micro: 0.43, low: 0.57 }));
+      await h.event('session.start', { cwd: '/fixture' });
+      async function turn(id, effort) {
+        await h.event('turn.start', { turnId: id, text: 'Synthetic' });
+        await drain(h.step({ ...step, turnId: id, model, effort }));
+        await h.event('turn.complete', { turnId: id });
+      }
+      if (spent) await turn('routed', 'medium');
+      await h.event('command.run', { command: 'router', args: 'off' });
+      await turn('manual', manualEffort);
+      await h.event('command.run', { command: 'router', args: 'on' });
+      await turn('next', nextEffort);
+      return h;
+    }
+    const shadow = await run('shadow');
+    const live = await run('auto');
+    const record = traceOf(shadow);
+    assert.deepEqual(replayTable(record).mismatches, []);
+    const result = replayEffortFirst(record, evidence(record));
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.rows.at(-1).pair, {
+      model: live.requests.at(-1).model,
+      effort: live.requests.at(-1).effort,
+    });
+    assert.equal(live.requests.at(-1).effort, nextEffort);
+    assert.equal(result.rows.at(-1).reason, live.loop().decision.reason);
+  });
+}
+
+test('a manual prefix does not replace the next native model in candidate replay', async () => {
+  async function run(engine) {
+    const h = harness(JEV_KEY);
+    h.model('claude-sonnet-5-5');
+    h.settings({ availableModels: ['sonnet', 'opus'] });
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+        models: { sonnet: { capability: {} }, opus: { capability: {} } },
+        policy: { reviewEveryRequests: 0 },
+      }),
+    );
+    answering(h, jevResponse('low', { micro: 0.43, low: 0.57 }));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('command.run', { command: 'router', args: 'off' });
+    await h.event('turn.start', { turnId: 'manual', text: 'Synthetic' });
+    await drain(h.step({ ...step, turnId: 'manual', model: 'claude-sonnet-5-5', effort: 'high' }));
+    await h.event('turn.complete', { turnId: 'manual' });
+    h.model('claude-opus-5-5');
+    await h.event('command.run', { command: 'router', args: 'on' });
+    await h.event('turn.start', { turnId: 'next', text: 'Synthetic' });
+    await drain(h.step({ ...step, turnId: 'next', model: 'claude-opus-5-5', effort: 'medium' }));
+    await h.event('turn.complete', { turnId: 'next' });
+    return h;
+  }
+  const shadow = await run('shadow');
+  const live = await run('auto');
+  const record = traceOf(shadow);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.rows.at(-1).pair, { model: live.requests.at(-1).model, effort: live.requests.at(-1).effort });
+  assert.equal(live.requests.at(-1).model, 'claude-opus-5-5');
+});
+
+test('an explicit effort command after a manual prefix still binds the served model', async () => {
+  async function run(engine) {
+    const h = harness(JEV_KEY);
+    const model = 'claude-sonnet-5-5';
+    h.model(model);
+    h.settings({ availableModels: ['sonnet'] });
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: engine === 'auto' ? 'effort-first' : 'classic',
+        policy: { reviewEveryRequests: 0 },
+      }),
+    );
+    answering(h, jevResponse('low', { low: 1 }));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('command.run', { command: 'router', args: 'off' });
+    await h.event('turn.start', { turnId: 'manual', text: 'Synthetic' });
+    await drain(h.step({ ...step, turnId: 'manual', model, effort: 'high' }));
+    await h.event('turn.complete', { turnId: 'manual' });
+    await h.event('command.run', { command: 'router', args: 'on' });
+    const command = await h.event('command.run', { command: 'router', args: 'effort down' });
+    assert.match(command.text, /medium/i);
+    await h.event('turn.start', { turnId: 'next', text: 'Synthetic' });
+    await drain(h.step({ ...step, turnId: 'next', model, effort: 'high' }));
+    await h.event('turn.complete', { turnId: 'next' });
+    return h;
+  }
+  const shadow = await run('shadow');
+  const live = await run('auto');
+  const record = traceOf(shadow);
+  assert.deepEqual(replayTable(record).mismatches, []);
+  const result = replayEffortFirst(record, evidence(record));
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.rows.at(-1).pair, { model: live.requests.at(-1).model, effort: live.requests.at(-1).effort });
+  assert.equal(result.rows.at(-1).reason, 'effort-down');
+  assert.equal(live.requests.at(-1).effort, 'medium');
+});
