@@ -146,3 +146,46 @@ for (const action of ['pin high', 'effort up']) {
     assert.ok(!h.view().pendingPin && !h.view().pendingEffort);
   });
 }
+
+test('a slower queue acknowledgement cannot replace a newer command', async () => {
+  const h = fixture();
+  await start(h);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    const saved = await set(ref, value, options);
+    if (ref.id === 'intent' && value === true && saved.version === 1) {
+      entered.resolve();
+      await release.promise;
+    }
+    return saved;
+  };
+  const older = command(h, 'pin high');
+  await entered.promise;
+  await command(h, 'pin low');
+  release.resolve();
+  await older;
+  assert.equal(h.view().pendingPin, 'low');
+  await drain(h.step(step));
+  assert.equal(h.loop().decision.requestedPin, 'low');
+});
+
+test('a failed decision log does not requeue a dispatched pin in the same module', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  const { log } = h.$.ui;
+  h.$.ui.log = (message) => {
+    if (message.startsWith('router decision ')) throw new Error('log unavailable');
+    log(message);
+  };
+  await drain(h.step(step));
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.loop().decision.pinned, true);
+  assert.equal(h.view().pendingPin, null);
+  h.$.ui.log = log;
+  await turn(h, 'next');
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.loop().decision.pinned, false);
+});

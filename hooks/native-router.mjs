@@ -439,6 +439,7 @@ function createRouter(options) {
     // Bumped by each pin press, and each pinned turn's count when its route was written: the pin is used up when the
     // first request goes out on that route, unless it was pressed again meanwhile.
     pinPresses: 0,
+    intentWrites: 0,
     turnPins: new Map(),
     // Each spawned agent's record by agentId (spawnRecord, `running` between its steps and its turn's end), and when
     // each parent loop last finished an agent of a type, for respawns.
@@ -448,6 +449,9 @@ function createRouter(options) {
     agentRequests: new Map(),
     // Main steps in flight, and the agent's hold clears they must merge into their own loop write (clearAgentHeld).
     mainInFlight: 0,
+    // State reads are frozen. A hold added while a main step awaits its
+    // reservation must block both the candidate and a held native fallback.
+    newHolds: new Set(),
     agentClears: new Map(),
     // Each agent type's definition frontmatter by provider and type, read once per session (agentDefinition).
     definitions: new Map(),
@@ -1578,6 +1582,7 @@ async function changeMode($, router, mode) {
   for (const controller of router.controllers) controller.abort();
   // Turns with routing off run on Claude's model, off the cheaper move's route: the escalation watch ends.
   if (mode === 'manual') {
+    router.intentWrites++;
     router.afterDown = null;
     router.offSwitches += 1;
     if (
@@ -1623,8 +1628,9 @@ async function changeMode($, router, mode) {
 // The slot contains no command value. Only a pending view at that version is live.
 async function queueIntent($, router, choice) {
   const { sessionEpoch } = router;
+  const write = ++router.intentWrites;
   const issued = await $.state.set(INTENT, true).catch(() => null);
-  if (!issued?.isSet || router.sessionEpoch !== sessionEpoch) return false;
+  if (!issued?.isSet || router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
   router.pinPresses += 1;
   await updateView($, router, { ...choice, intentVersion: issued.version });
   return true;
@@ -2148,8 +2154,8 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     reason === 'manual' && auto ? { ...previous, auto: null, route: null, decision: null, turnId: null } : previous;
   const observedRequest = nativeObservation(router, next, e);
   next.nativeFallback = ['no-route-native', 'native-fallback'].includes(reason);
-  const context = await contextOf($, loop);
-  await choiceView($, router, next.wire, {
+  const context = next.wire?.context ?? (await contextOf($, loop));
+  const showing = choiceView($, router, next.wire, {
     nativeModel,
     selectedModel: e.model,
     actualModel: null,
@@ -2160,7 +2166,8 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     contextTokens: context.tokens,
     contextKnown: context.known,
   });
-  const sessionId = await $.session.id();
+  if (showing !== undefined) await showing;
+  const sessionId = next.sessionId;
   if (turn.config.routingEngine === 'shadow')
     traceRequest(router, e, turn, e, reason === 'manual' ? 'manual' : 'auto', loop);
   const response = yield* sendMain($, router, e, next, turn.config);
@@ -2216,14 +2223,14 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     const written = await saveReply($, router, next, observed, version, observedRequest, response);
     // Recorded as soon as the loop took it: a failure below must not leave the request to read as unanswered.
     if (turn.config.routingEngine === 'shadow') {
-      if (written.isSet) recordTraceResponse(router, e, e, response, compared?.ttl, at);
+      if (written) recordTraceResponse(router, e, e, response, compared?.ttl, at);
       else router.trace?.reasons.add('gap');
     }
-    if (written.isSet && pending.applied) {
+    if (written && pending.applied) {
       router.agentClears.clear();
       await updateView($, router, { holds: await holdsAfter($, router, observed.held) }).catch(() => {});
     }
-    if (written.isSet) await showObservedReply($, router, observedRequest, response);
+    if (written) await showObservedReply($, router, observedRequest, response);
   } else if (turn.config.routingEngine === 'shadow' && !next.signal.aborted) router.trace?.reasons.add('aborted');
   return response;
 }
@@ -2365,17 +2372,20 @@ function shadowForEffort(step, router, loop, selected, input) {
   });
 }
 
-// Claim the generation before the write so cancel cannot acknowledge a request already being committed.
-async function writeTurnDecision($, router, turnId, selected, version, generation, wire) {
-  if (wire && !wire.live()) return { isSet: false, version };
+// Return the revision the next stage must check. Only legacy engines write
+// here. A candidate's intent and proposed state belong to this dispatch.
+async function stageDecision($, router, turnId, selected, { loopVersion, intent, wire }) {
+  const generation = intent.explicit ? intent.generation : null;
+  if (wire) {
+    wire.intent = generation;
+    if (intent.explicit) selected.attemptedIntent = intent.id;
+    return loopVersion;
+  }
   if (generation !== null) router.turnPins.set(turnId, generation);
-  if (wire) wire.claim = generation;
   try {
-    // The candidate is still provisional. Reserve this revision without publishing
-    // a new vote, pin or startup marker to an overlapping turn.
-    const written = await $.state.set({ ...LOOP, id: 'main' }, wire?.before ?? selected, { ifVersion: version });
+    const written = await $.state.set({ ...LOOP, id: 'main' }, selected, { ifVersion: loopVersion });
     if (!written.isSet && router.turnPins.get(turnId) === generation) router.turnPins.delete(turnId);
-    return written;
+    return written.isSet ? written.version : null;
   } catch (error) {
     if (generation !== null && router.turnPins.get(turnId) === generation) router.turnPins.delete(turnId);
     throw error;
@@ -2437,6 +2447,8 @@ function prepareActivity($, router, wire, start, decision) {
     wire.start = start;
     return activity;
   }
+  warnUnratedCatalog($, router, cfg);
+  rememberGoal(router, turnId, advice, cfg.policy.continuationMass, start.checkpointPrefix);
   // One line per decision in Claude Code's debug log, so a later replay can compare modes. No prompt text.
   $.ui.log(
     `router decision ${JSON.stringify({
@@ -2481,10 +2493,10 @@ function prepareActivity($, router, wire, start, decision) {
   return activity;
 }
 
-// Classic writes the decision here. Effort-first only reserves the loop version;
-// dispatch consumes a matching command after its final conditional write succeeds.
+// Legacy engines write the decision here. Effort-first stages a local proposal;
+// dispatch alone reserves the prior loop and consumes the matching command.
 async function decideTurn($, router, e, signal, step) {
-  const { sessionId, loop: initialLoop, loopVersion, context, nativeModel, availableModels } = step;
+  const { sessionId, loop: initialLoop, context, nativeModel, availableModels } = step;
   let loop = initialLoop;
   // A pin runs its tier's configured route: the routing mode moves only routes the router chooses.
   const cfg = step.intent.pendingPin && step.cfg.routingEngine !== 'auto' ? step.configured : step.cfg;
@@ -2576,23 +2588,11 @@ async function decideTurn($, router, e, signal, step) {
     };
     const selected = invalidateChangedRouteCheckpoint(selectEffortOrRoute(cfg, loop, input, e.model, step.wire));
     const alt = shadowForEffort(step, router, loop, selected, traceInput);
-    if (step.wire && explicit) selected.attemptedIntent = step.intent.id;
     selected.engineModel = e.model;
     selected.noAdvice = effortOverride ? loop.noAdvice : outage.streak;
-    const written = await writeTurnDecision(
-      $,
-      router,
-      e.turnId,
-      selected,
-      loopVersion,
-      explicit ? pinPresses : null,
-      step.wire,
-    );
-    // Manual, /clear and turn completion abort the controller; one may land during the write.
-    if (!written.isSet || controller.signal.aborted || step.wire?.live() === false) return null;
+    const version = await stageDecision($, router, e.turnId, selected, step);
+    if (version === null || controller.signal.aborted || step.wire?.live() === false) return null;
     if (cfg.routingEngine === 'shadow') traceOp(router, e, cfg, 'choose', traceInput, selected, messages);
-    warnUnratedCatalog($, router, cfg);
-    rememberGoal(router, e.turnId, result.advice, cfg.policy.continuationMass, current.checkpointPrefix);
     // Every hold, a due one too: routing may try that account, while the pane still lists it and offers its Release.
     const holds = { accounts: await accountHoldsOf($, cfg, router), models: selected.held ?? {} };
     if (previous?.model && previous.model !== selected.decision.model && !selected.decision.pinned)
@@ -2627,6 +2627,7 @@ async function decideTurn($, router, e, signal, step) {
       {
         cfg,
         advice: result.advice,
+        checkpointPrefix: current.checkpointPrefix,
         previous,
         routingMode,
         origin,
@@ -2673,7 +2674,7 @@ async function decideTurn($, router, e, signal, step) {
           }
         : {}),
     });
-    return { loop: selected, version: written.version };
+    return { loop: selected, version };
   } finally {
     signal.removeEventListener('abort', cancel);
     router.controllers.delete(controller);
@@ -2990,7 +2991,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
   const pending = mergeAgentClears(router, observed);
   observed = pending.loop;
   const written = await saveReply($, router, next, observed, loopVersion, request, response);
-  if (!written.isSet) {
+  if (!written) {
     if (cfg.routingEngine === 'shadow') router.trace?.reasons.add('gap');
     return;
   }
@@ -4447,7 +4448,7 @@ async function publishDispatch($, router, request, send) {
   const { wire } = send;
   const consume = releaseClaim(router, request.turnId, send);
   if (!wire.live()) return;
-  const selected = wire.authorized;
+  const selected = wire.authorized?.loop.decision;
   if (!selected) {
     rememberDispatch(router, request.turnId, null);
     return updateView($, router, {
@@ -4469,16 +4470,21 @@ async function publishDispatch($, router, request, send) {
   const observed = (choice) =>
     selected.route || choice.route ? choice : { ...choice, model: request.model, effort: request.effort ?? null };
   const decision = observed(selected);
-  if (wire.start) {
-    prepareActivity($, router, null, wire.start, decision);
-    rememberDispatch(router, request.turnId, decision.route ? request : null);
+  // Start retiring a dispatched command before optional logging or toasts.
+  const shown = consume ? clearIntent($, router, router.view, wire.view) : updateView($, router, wire.view);
+  try {
+    if (wire.start) {
+      prepareActivity($, router, null, wire.start, decision);
+      rememberDispatch(router, request.turnId, decision.route ? request : null);
+    }
+    const from = wire.switchFrom;
+    if (from && !wire.start) applyReviewLabel(router, request.turnId, decision);
+    if (from && decision.route) announceSwitch($, null, send.autoConfig, from, decision);
+    for (const choice of wire.choices)
+      addDecision(router, request.turnId, decisionRow({ ...choice, decision: observed(choice.decision) }));
+  } finally {
+    await shown;
   }
-  const from = wire.switchFrom;
-  if (from && !wire.start) applyReviewLabel(router, request.turnId, decision);
-  if (from && decision.route) announceSwitch($, null, send.autoConfig, from, decision);
-  for (const choice of wire.choices)
-    addDecision(router, request.turnId, decisionRow({ ...choice, decision: observed(choice.decision) }));
-  return consume ? clearIntent($, router, router.view, wire.view) : updateView($, router, wire.view);
 }
 
 // A lost write must not update the winning loop. Its still-current physical
@@ -4491,23 +4497,38 @@ function showObservedReply($, router, request, response) {
   }).catch(() => {});
 }
 
+// Return only our revision. Neither a refused write nor an exception makes
+// it safe to retry at a competing writer's version.
+async function writeMain($, loop, ifVersion) {
+  try {
+    const result = await $.state.set({ ...LOOP, id: 'main' }, loop, { ifVersion });
+    return result.isSet ? result.version : null;
+  } catch {
+    return null;
+  }
+}
+
 async function saveReply($, router, next, observed, version, request, response) {
-  const written = await $.state
-    .set({ ...LOOP, id: 'main' }, observed, { ifVersion: version })
-    .catch(() => ({ isSet: false }));
-  if (!written.isSet && (next.wire?.live() ?? (next.autoConfig && !next.signal.aborted && next.current())))
+  const expected = next.wire?.authorized ? await next.wire.publication : version;
+  const saved = expected != null && (await writeMain($, observed, expected)) != null;
+  if (!saved && (next.wire?.live() ?? (next.autoConfig && !next.signal.aborted && next.current())))
     await showObservedReply($, router, request, response);
-  return written;
+  return saved;
 }
 
 async function* forwardMain($, router, request, send, next) {
+  // The final exclusion check has passed. Start publication with the actual
+  // send, with no state wait in between. A rejected publication blocks the reply write.
+  const authorized = send.wire?.authorized;
+  if (authorized) send.wire.publication = writeMain($, authorized.loop, authorized.version);
   const saved = rememberFirstEffort($, router, request, send).catch(() => {});
-  const observedRequest = send.wire?.authorized?.route ? request : nativeObservation(router, send, request);
+  const observedRequest = authorized?.loop.decision.route ? request : nativeObservation(router, send, request);
   const shown = send.wire ? publishDispatch($, router, observedRequest, send).catch(() => {}) : null;
   let response;
   try {
     response = yield* next(request);
   } finally {
+    await send.wire?.publication;
     await saved;
     await shown;
   }
@@ -4519,8 +4540,8 @@ async function* forwardMain($, router, request, send, next) {
   return response;
 }
 
-// Reassess at most once, with the original vote and advice. The final write below
-// checks the same version for either result, including a previously empty pool.
+// Refit at most once from the original vote and advice, even for an empty pool.
+// Returning the original loop means no refit has been used yet.
 function fitDispatch(step, hold) {
   const { cfg, wire, loop, context } = step;
   if (!wire.reassess || loop.decision.reason === CLASSIFIER_OUTAGE || !wireChanged(loop.decision, wire.hold, hold))
@@ -4555,6 +4576,11 @@ function samePhysicalModel(cfg, rejected, native) {
   );
 }
 
+function nativeConflict(cfg, router, wire, rejected, native) {
+  const blocked = heldIds(cfg, wire.before.held, router.accountHolds?.value, Date.now());
+  return [rejected, ...router.newHolds, ...blocked].some((model) => samePhysicalModel(cfg, model, native));
+}
+
 async function refuseChanged($, router, e, wire) {
   const answer = 'No eligible model: routing state changed before dispatch.';
   if (wire.live())
@@ -4576,37 +4602,36 @@ async function* dispatchStep($, router, e, next, step) {
     return yield* sendRouted($, router, e, next, step);
   }
   if (!wire.live()) return yield* next(e);
-  if (wire.claim != null && e.index > 0) return yield* next(e);
   const hold = wireHoldFor(router, cfg, e);
-  const loop = fitDispatch(step, hold);
-  if (!loop.decision.route && !autoModelAllowed(cfg, e.model, cfg.routingMode.mode)) return yield* next(e);
+  const ranked = fitDispatch(step, hold);
+  if (wire.intent != null) {
+    if (e.index > 0 || wire.intent !== router.pinPresses || [...router.turnPins.values()].includes(wire.intent))
+      return yield* next(e);
+    router.turnPins.set(e.turnId, wire.intent);
+    wire.claim = wire.intent;
+  }
 
-  // This is the last await before a routed send. A concurrent hold can still
-  // defeat the reservation: don't retry the candidate through its native alias.
-  const ref = { ...LOOP, id: 'main' };
-  const written = await $.state.set(ref, loop, { ifVersion: step.loopVersion }).catch(() => null);
-  if (!written?.isSet) {
-    if (samePhysicalModel(cfg, loop.decision.model, e.model)) return refuseChanged($, router, e, wire);
+  // The only awaited reservation writes the prior state, never a proposal.
+  // A compaction, hold or mode change can safely build on what it reads.
+  const reserved = await writeMain($, wire.before, step.loopVersion);
+  if (reserved == null || router.newHolds.size) {
+    if (nativeConflict(cfg, router, wire, ranked.decision.model, e.model)) return refuseChanged($, router, e, wire);
     return yield* next(e);
   }
-  if (
-    !wire.live() ||
-    (wire.claim != null && e.index > 0) ||
-    wireChanged(loop.decision, hold, wireHoldFor(router, cfg, e))
-  ) {
-    // A later writer may already own the turn. Only undo our own successful write,
-    // never a record with a coincidentally equal version after /clear.
-    if ((await $.session.id()) !== step.sessionId) return yield* next(e);
-    const restored = await $.state.set(ref, wire.before, { ifVersion: written.version }).catch(() => null);
-    if (!restored?.isSet && samePhysicalModel(cfg, loop.decision.model, e.model))
-      return refuseChanged($, router, e, wire);
-    if (!restored?.isSet || !wire.live() || wire.claim != null) return yield* next(e);
+  if (!wire.live() || (wire.claim != null && e.index > 0)) return yield* next(e);
+
+  // From here to the send there are no more asynchronous checks. Refit once
+  // from the original evidence if this reservation crossed a hold change.
+  wire.context = step.context;
+  const current = wireHoldFor(router, cfg, e);
+  const loop = ranked === step.loop ? fitDispatch(step, current) : ranked;
+  if (wireChanged(loop.decision, ranked === step.loop ? current : hold, current)) {
     const fallback = { ...wire.before, turnId: e.turnId, decision: null, suspended: true };
     wire.nativePass = true;
-    return yield* passMain($, e, next, fallback, restored.version, nativeModel, 'no-route-native', router);
+    return yield* passMain($, e, next, fallback, reserved, nativeModel, 'no-route-native', router);
   }
-  wire.authorized = loop.decision;
-  return yield* sendRouted($, router, e, next, { ...step, loop, loopVersion: written.version });
+  wire.authorized = { loop, version: reserved };
+  return yield* sendRouted($, router, e, next, { ...step, loop, loopVersion: reserved });
 }
 
 async function* sendRouted($, router, e, next, step) {
@@ -4862,6 +4887,7 @@ async function* stepMain($, router, e, next) {
   } finally {
     releaseClaim(router, e.turnId, next);
     router.mainInFlight -= 1;
+    if (!router.mainInFlight) router.newHolds.clear();
   }
 }
 
@@ -4963,14 +4989,14 @@ function clearUntrustedObserved(loop, loaded, turnId) {
     : loop;
 }
 
-// For the candidate, protect the review with a version check but keep its result
-// local through the final hold check. Other engines commit the checkpoint as before.
+// Only legacy engines write a changed checkpoint here. A candidate review is
+// still local and will use the same reservation as a new turn.
 async function reserveContinuation($, router, next, step) {
   const { cfg, loop, loopVersion, sessionId, wire } = step;
   const invalidated = invalidateChangedRouteCheckpoint(loop);
-  if (invalidated === loop && !wire) return step;
-  if (next.signal.aborted || (await $.session.id()) !== sessionId || wire?.live() === false) return null;
-  const written = await $.state.set({ ...LOOP, id: 'main' }, wire?.before ?? invalidated, { ifVersion: loopVersion });
+  if (wire || invalidated === loop) return { loop: invalidated, loopVersion };
+  if (next.signal.aborted || (await $.session.id()) !== sessionId) return null;
+  const written = await $.state.set({ ...LOOP, id: 'main' }, invalidated, { ifVersion: loopVersion });
   if (!written.isSet) {
     traceGap(router, cfg.routingEngine);
     return null;
@@ -5035,7 +5061,7 @@ async function* mainStep($, router, e, next) {
   ) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);
   }
-  const wire = stepWire(router, cfg, e, turn, loop, next);
+  const wire = stepWire(router, cfg, e, turn, loaded.value ?? loop, next);
   next.wire = wire;
   // Settings that cannot be read may hold an availableModels list, so the step goes out as Claude Code built it.
   const [context, settings] = await Promise.all([contextOf($, loop), $.settings.read().catch(() => null)]);
@@ -5483,6 +5509,7 @@ async function releaseKey($, router, scope, key) {
 async function undoRelease($, router, last) {
   const { scope, key, hold } = last.restore;
   const written = await writeHold($, scope, key, hold, true).catch(() => undefined);
+  if (written) noteHold(router, scope, key, hold);
   const outcome = written === undefined ? 'failed' : written ? 'done' : 'held';
   const name = last.label.replace(/^released /, '');
   const notices = {
@@ -5505,6 +5532,12 @@ async function releaseCommand($, router, word) {
 
 const accountLabel = (account) => (account === PLAN_ACCOUNT ? 'Claude plan' : account);
 
+function noteHold(router, scope, key, hold) {
+  if (!router.mainInFlight) return;
+  const ids = scope === 'model' ? [key] : heldIds(router.config, {}, { [key]: hold }, Date.now());
+  for (const id of ids) router.newHolds.add(id);
+}
+
 // Holds `key`, the account or model a failure names, and returns it with the hold now on it, or null when nothing was
 // held. $.store has no atomic update, so two sessions that fail together can each write their own hold; the later write
 // stands, and both say the same account is out.
@@ -5516,6 +5549,7 @@ async function applyHold($, router, failure, error, key, now) {
     if (!hold) return null;
     router.accountHolds = null;
     if (hold !== running) await $.store.set(store, hold);
+    noteHold(router, failure.scope, key, hold);
     if ((await modeOf($, router)) === 'auto')
       $.ui.toast(`${accountLabel(key)} held out of routing: ${holdText(hold, now)}`);
     return { key, hold, models: null };
@@ -5530,6 +5564,7 @@ async function applyHold($, router, failure, error, key, now) {
   const written = await $.state.set(ref, { ...loop, held }, { ifVersion: version });
   if (!written.isSet) return null;
   const hold = activeHolds(held, at)[heldKey(held, key) ?? key];
+  if (hold) noteHold(router, failure.scope, key, hold);
   if (hold && (await modeOf($, router)) === 'auto')
     $.ui.toast(`${modelName(key)} held out of routing: ${holdText(hold, at)}`);
   return { key, hold, models: held };

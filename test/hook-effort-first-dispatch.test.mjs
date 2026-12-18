@@ -112,13 +112,16 @@ for (const autoPolicy of ['classic', 'effort-first']) {
       else
         h.$.state.set = async (ref, value, options) =>
           ref.id === 'main' ? { isSet: false, version: 99 } : set(ref, value, options);
-      await drain(h.step(request));
+      const first = await drain(h.step(request));
       h.$.settings.read = read;
       h.$.state.set = set;
       assert.equal(h.view().pendingEffort?.effort, 'high');
       const follow = { ...request, index: 1 };
       await drain(h.step(follow));
-      assert.deepEqual(h.requests.slice(1), [request, follow]);
+      if (failed === 'decision write' && autoPolicy === 'effort-first') {
+        assert.match(first.answer, /No eligible model/);
+        assert.deepEqual(h.requests.slice(1), [follow]);
+      } else assert.deepEqual(h.requests.slice(1), [request, follow]);
       assert.equal(h.view().pendingEffort?.effort, 'high');
       assert.notEqual(h.loop()?.decision?.reason, 'effort-up');
       await h.event('turn.start', { turnId: 'again', text: 'Try again' });
@@ -182,7 +185,7 @@ test('an index-zero retry after an abandoned reservation gets its own choice', a
 });
 
 for (const action of ['pin high', 'effort up']) {
-  test(`${action} waits for the final write and survives a late tool-step correction`, async () => {
+  test(`${action} waits for the prior-state reservation and survives a late tool-step correction`, async () => {
     const h = fixture({ models: { haiku: { capability: { medium: 1 } } } });
     await start(h);
     await drain(h.step(step));
@@ -195,7 +198,7 @@ for (const action of ['pin high', 'effort up']) {
     const release = Promise.withResolvers();
     const { set } = h.$.state;
     h.$.state.set = async (ref, value, options) => {
-      if (ref.id === 'main' && value.turnId === event.turnId && value.decision?.pinned) {
+      if (ref.id === 'main' && h.requests.length === 1) {
         entered.resolve();
         await release.promise;
       }
