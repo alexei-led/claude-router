@@ -1,10 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expectedMs, recordSpeed } from '../lib/session-speed.mjs';
+import { compareSpeed, expectedMs, recordSpeed } from '../lib/session-speed.mjs';
 
-const observation = (elapsedMs, at, model = 'claude-sonnet-5-5', effort = 'high') => ({ model, effort, elapsedMs, at });
+const observation = (elapsedMs, at, model = 'claude-sonnet-5-5', effort = 'high') => ({
+  model,
+  effort,
+  elapsedMs,
+  at,
+  provider: 'anthropic',
+  activity: 'code',
+  inputTokens: 1000,
+  outputTokens: 200,
+  cacheReadTokens: 900,
+});
 const estimate = (samples, at, model = 'claude-sonnet-5-5', effort = 'high') =>
-  expectedMs(samples, { model, effort, at });
+  expectedMs(samples, {
+    model,
+    effort,
+    at,
+    provider: 'anthropic',
+    activity: 'code',
+    inputTokens: 1000,
+    outputTokens: 200,
+    cacheReadTokens: 900,
+  });
 
 test('needs three recent replies and returns the median by exact model and effort', () => {
   let samples = recordSpeed(null, observation(30, 100));
@@ -67,19 +86,24 @@ test('future and expired samples do not contribute, and routes and samples are b
 
 test('even medians, expiry boundary and corrupt values are handled without mutation', () => {
   const data = {
-    version: 1,
+    version: 2,
     routes: [
       {
         model: 'model',
         effort: null,
+        provider: 'anthropic',
+        activity: 'code',
+        inputBand: 512,
+        outputBand: 128,
+        cacheBand: 'warm',
         values: [
-          { at: 0, elapsedMs: 100 },
-          { at: 1, elapsedMs: 10 },
-          { at: 2, elapsedMs: 40 },
-          { at: 3, elapsedMs: 20 },
-          { at: 4, elapsedMs: -1 },
-          { at: 5, elapsedMs: 1e50 },
-          { at: 500, elapsedMs: 999 },
+          { at: 0, elapsedMs: 100, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
+          { at: 1, elapsedMs: 10, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
+          { at: 2, elapsedMs: 40, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
+          { at: 3, elapsedMs: 20, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
+          { at: 4, elapsedMs: -1, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
+          { at: 5, elapsedMs: 1e50, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
+          { at: 500, elapsedMs: 999, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 900 },
         ],
       },
     ],
@@ -103,4 +127,63 @@ test('route and sample caps retain newest observations and never accept extra fr
     samples.routes.some((r) => r.model === 'model'),
     false,
   );
+});
+
+test('cohorts separate size powers, cache ratios, provider and activity', () => {
+  let samples = null;
+  const base = observation(10, 100);
+  for (let i = 0; i < 3; i++) samples = recordSpeed(samples, { ...base, at: 100 + i, elapsedMs: 10 + i });
+  const query = { ...base, at: 102 };
+  assert.equal(expectedMs(samples, { ...query, inputTokens: 512, outputTokens: 128, cacheReadTokens: 410 }), 11);
+  for (const changed of [
+    { inputTokens: 1024 },
+    { outputTokens: 256 },
+    { cacheReadTokens: 0 },
+    { cacheReadTokens: 799 },
+    { provider: 'openai' },
+    { activity: 'debug' },
+    { inputTokens: -1 },
+    { outputTokens: null },
+    { cacheReadTokens: 1001 },
+    { provider: 'private text' },
+    { activity: 'unknown' },
+  ])
+    assert.equal(expectedMs(samples, { ...query, ...changed }), null, JSON.stringify(changed));
+  assert.equal(expectedMs(samples, { ...query, cacheReadTokens: 800 }), 11);
+});
+
+test('shadow comparison requires actual observed size triples for both routes and enough comparable samples', () => {
+  let samples = null;
+  for (let i = 0; i < 3; i++) {
+    samples = recordSpeed(samples, observation(10 + i, 100 + i, 'model-a', 'high'));
+    samples = recordSpeed(samples, observation(20 + i, 100 + i, 'model-b', 'high'));
+  }
+  const baseline = { ...observation(0, 102, 'model-a', 'high') };
+  const candidate = { ...observation(0, 102, 'model-b', 'high') };
+  assert.deepEqual(compareSpeed(samples, { baseline, candidate }), { baselineMs: 11, candidateMs: 21, ratio: 21 / 11 });
+  assert.equal(compareSpeed(samples, null), null);
+  assert.equal(compareSpeed(samples, { baseline, candidate: { ...candidate, at: 103 } }), null);
+  assert.equal(compareSpeed(samples, { baseline, candidate: { ...candidate, inputTokens: 999 } }), null);
+  assert.equal(compareSpeed(samples, { baseline, candidate: { ...candidate, outputTokens: 256 } }), null);
+  assert.equal(compareSpeed(samples, { baseline, candidate: { ...candidate, activity: 'debug' } }), null);
+  assert.equal(compareSpeed(samples, { baseline, candidate: { ...candidate, at: 3_600_103 } }), null);
+  assert.equal(expectedMs({ version: 1, routes: samples.routes }, baseline), null);
+});
+
+test('cold, partial and warm cohorts need three independent observations each', () => {
+  let samples = null;
+  const base = observation(30, 100);
+  for (const [i, cacheReadTokens] of [0, 500, 800].entries()) {
+    for (let j = 0; j < 3; j++)
+      samples = recordSpeed(samples, { ...base, at: 100 + 3 * i + j, cacheReadTokens, elapsedMs: 10 * (i + 1) + j });
+  }
+  for (const [cacheReadTokens, expected] of [
+    [0, 11],
+    [500, 21],
+    [800, 31],
+  ])
+    assert.equal(expectedMs(samples, { ...base, at: 109, cacheReadTokens }), expected);
+  const a = { ...base, at: 109, cacheReadTokens: 0 };
+  assert.equal(compareSpeed(samples, { baseline: a, candidate: { ...a, cacheReadTokens: 500 } }), null);
+  assert.equal(expectedMs(samples, { ...base, at: 109 + 3_600_000 }), null);
 });
