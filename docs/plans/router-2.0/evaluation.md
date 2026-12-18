@@ -47,6 +47,24 @@ Use public examples for development. For each requirement, add the following tes
 
 Keep [Biome restrictions](../../../biome.json), [store call tests](../../../test/hook-store-calls.test.mjs), and [CI on the minimum host](../../../.github/workflows/ci.yml). Add tests for immutable inputs, deterministic outcomes, and agreement between hook and replay with identical facts. Do not add a runtime dependency or a host API above `MIN_CLAUDE_CODE`.
 
+### Public development cases
+
+The [offline comparison](../../../experiments/adaptive/development-comparison.mjs) tests 15 hand-written [work descriptions](../../../experiments/adaptive/work-signals-cases.mjs) against a demand-only rule. It is not the live goal-first policy. Reproduce the rows from the repository root:
+
+```sh
+node --input-type=module -e "import {compareDevelopmentWork} from './experiments/adaptive/development-comparison.mjs'; console.log(JSON.stringify(compareDevelopmentWork(), null, 2))"
+```
+
+The synthetic floor changes 12 of 15 requirements. It removes 11 of 12 misses and introduces one unnecessary escalation. A wrong design label blocks a cheaper choice for an easy task. A missing label leaves a hard task below its requirement. The examples deliberately include these errors. The counts do not estimate classifier accuracy.
+
+Each price comparison starts on Opus at `xhigh` with a warm 100,000-token prefix. Haiku at `high` starts cold. Hold the context fixed, assume full writes, 100 output tokens per request and no extra charges. All other gates allow a switch. Compare the same number of requests with and without a possible return, including expiry and re-escalation.
+
+- An isolated read permits the cheaper route if no return is possible. The conservative comparison keeps Opus when a return is possible.
+- A first read inside a design task blocks Haiku on the projected requirement alone.
+- An unknown horizon or a two-request window too short for the re-escalation path gives no price decision for that comparison.
+
+These are [tests of assumptions](../../../test/v2-development-comparison.test.mjs), not measured provider behavior. No new operation, risk or duration label reaches the live classifier. The Auto policies do not use the experimental price recommendation.
+
 ### Limits of replay
 
 Require [Table fidelity](../../evaluation.md#read-the-report) before any comparison. Count incomplete sessions, capped prefixes, omitted turns, and unsupported cases separately. Block totals for unexplained mismatches or missing required facts.

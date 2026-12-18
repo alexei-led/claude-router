@@ -186,6 +186,8 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 **Auto policies.** The same loopback test supplies two fixed classifier answers and synthetic capability ratings. Both policies start on Opus at `medium`. On the second turn, classic Auto switches to Haiku at `high`. Effort-first stays on Opus at `xhigh`. The test checks the model and effort on each request, including the tool continuations. It disables experimental betas. It does not measure provider behavior, answer quality, or savings.
 
+**Goal-first startup.** A second loopback pair supplies the same medium code-reasoning answer to both policies. Effort-first starts on Opus at `medium`. Goal-first starts on Opus at `xhigh`. Both take `xhigh` on the second turn. In each run, `/router report` counts four priced replies without another classifier call or model request. These are synthetic responses, unlike the [1.43.0 Go workload](reports/router-1.43.0-go.md).
+
 **Native fallback into a spend cap.** With the real engine and a loopback API, a synthetic Sol request refused with HTTP 404 reaches Sonnet through `--fallback-model`. Sonnet's HTTP 429 spend-limit error then ends the turn. A separate Claude Code 2.1.332 probe used HTTP 529 for Sol. Print and terminal modes both showed the Sonnet step with no usage and a null `stopReason`. The turn then ended with `reason: "error"`.
 
 In both modes, `cc-plugin-sec-default` bypassed the router's user-tier `classic.StopFailure` hook. Router recorded no hold, and the next prompt hit Sol and Sonnet again.

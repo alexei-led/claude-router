@@ -4,7 +4,13 @@ The baseline is [v1.43.0](https://github.com/alexei-led/claude-router/releases/t
 
 The [first design](README.md) describes that baseline experiment. The next release needs a usable policy, not only new configuration or a new version number.
 
-## Work that remains
+## Candidate status
+
+The [1.43.0 coding comparison](../../reports/router-1.43.0-go.md) found no difference in Auto starting routes. The new [goal-first experiment](../../auto-engine.md#goal-first) changes one startup choice using existing advice. The hook, replay and [loopback checks](../../evaluation.md#compatibility-checks) exercise the difference. The [session report](../../user-guide.md) reads existing counters.
+
+[Work projections and episode costs](evaluation.md#public-development-cases) remain offline. Independent grading, runtime isolation and a publication decision remain open. No evidence here supports changing the default.
+
+## Acceptance criteria
 
 | Item | Output | Acceptance |
 | --- | --- | --- |
