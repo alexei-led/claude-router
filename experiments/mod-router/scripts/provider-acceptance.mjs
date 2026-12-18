@@ -24,6 +24,17 @@ const server = createServer(async (req, res) => {
     return;
   }
   const messages = req.url.startsWith('/v1/messages') && !req.url.includes('count_tokens');
+  // A local command can enter the next request even though it made no inference call.
+  if (active?.inspectHistory && req.method === 'POST' && (messages || req.url === '/advice')) {
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    const history = JSON.stringify(messages ? body.messages : body.state);
+    if (
+      /\/router (decisions|report)|Router · this session|→ target .*? cap |Last recorded completed engine request:/.test(
+        history,
+      )
+    )
+      active.diagnosticSeen = true;
+  }
   if (active?.admit && req.method === 'POST' && (req.url === '/advice' || messages)) {
     try {
       if (active.refused) throw new Error('stopped');
@@ -341,8 +352,9 @@ async function runDiscovery(root, url, arm) {
     );
   const file = join(dir, 'solution.go');
   await writeFile(file, 'package checkpoint\n');
-  active = { requests: [], file, advice: ['low', 'medium', 'medium', 'high'], adviceCalls: 0 };
+  active = { requests: [], file, advice: ['low', 'medium', 'medium', 'high'], adviceCalls: 0, inspectHistory: true };
   const prompts = ['Inspect the starter.', 'Implement the change.', 'Check the result.', 'Explain the trade-off.'];
+  // Collect route evidence only after the last user turn.
   if (!native) prompts.push('/router decisions', '/router report');
   const events = [];
   const results = await runSession(dir, url, {
@@ -353,6 +365,7 @@ async function runDiscovery(root, url, arm) {
     settings: { availableModels: ['sonnet', 'opus'] },
     events,
   });
+  assert.ok(!active.diagnosticSeen, 'routing diagnostics entered the conversation');
   const init = events.find((e) => e.subtype === 'init');
   assert.equal(init.plugins.filter((p) => p.name === 'router').length, native ? 0 : 1);
   assert.ok(results.every((r) => !r.is_error && r.session_id === init.session_id));
