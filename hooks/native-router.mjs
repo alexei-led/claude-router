@@ -4568,12 +4568,13 @@ function fitDispatch(step, hold) {
 }
 
 function samePhysicalModel(cfg, rejected, native) {
-  const matches = (model) => isSameModel(rejected, model) || isSameModel(model, rejected);
-  return (
-    matches(native) ||
-    matches(modelSpec(cfg, native)?.id) ||
-    Object.entries(cfg.models).some(([alias, model]) => isSameModel(alias, native) && matches(model.id))
-  );
+  const ids = (name) => [
+    name,
+    ...Object.entries(cfg.models)
+      .filter(([alias]) => isSameModel(alias, name))
+      .map(([, model]) => model.id),
+  ];
+  return ids(rejected).some((a) => ids(native).some((b) => isSameModel(a, b) || isSameModel(b, a)));
 }
 
 function nativeConflict(cfg, router, wire, rejected, native) {
@@ -5021,6 +5022,7 @@ async function* mainStep($, router, e, next) {
   const turn = router.turnConfigs.get(e.turnId) ?? (await turnConfigOf($, router));
   if (!next.current()) return yield* next(e);
   const cfg = turn.config;
+  next.autoConfig = activeAutoConfig(cfg, router.view?.mode, router.view);
   if (effortFirst(cfg) && !router.turnConfigs.has(e.turnId)) router.turnConfigs.set(e.turnId, turn);
   const [sessionId, nativeModel, view] = await Promise.all([$.session.id(), $.session.model(), readView($, router)]);
   const saved = await savedMode($, router);
