@@ -138,3 +138,17 @@ test('a late unpin view write cannot erase an acknowledged newer pin', async () 
   await next.event('session.start', { cwd: '/fixture' });
   assert.equal(next.view().pendingPin, 'high');
 });
+
+test('a stale pane cancel cannot erase a newer effort change', async () => {
+  const h = harness(JEV_KEY);
+  answering(h, jevResponse('low', { low: 1 }));
+  await start(h);
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: 't1' });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  const old = controls(await h.render()).find((item) => item.key === 'effort-cancel').onPress;
+  await h.event('command.run', { command: 'router', args: 'effort down' });
+  const newer = h.view().pendingEffort.effort;
+  await old();
+  assert.equal(h.view().pendingEffort.effort, newer);
+});

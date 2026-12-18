@@ -907,19 +907,70 @@ function reviewClientOf(router, id) {
 }
 
 // `router.view` is a write-through cache of $.state, because state reads are frozen within one dispatch.
+function intentPayload(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (TIERS.includes(value.pendingPin) && value.pendingEffort === null)
+    return { pendingPin: value.pendingPin, pendingEffort: null };
+  const effort = value.pendingEffort;
+  const safe = (text) =>
+    typeof text === 'string' && text.length > 0 && text.length <= 128 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text);
+  if (
+    value.pendingPin !== null ||
+    !effort ||
+    !safe(effort.model) ||
+    !safe(effort.id) ||
+    !EFFORTS.includes(effort.from) ||
+    !EFFORTS.includes(effort.effort) ||
+    !['disabled', 'separate', 'unknown', 'shared'].includes(effort.cache)
+  )
+    return null;
+  return {
+    pendingPin: null,
+    pendingEffort: {
+      model: effort.model,
+      id: effort.id,
+      from: effort.from,
+      effort: effort.effort,
+      cache: effort.cache,
+    },
+  };
+}
+
 async function readView($, router) {
+  const generation = router.pinPresses;
   const view = (await $.state.get(VIEW)).value ?? router.view ?? initialView(await $.session.model());
-  if (!view.pendingPin && !view.pendingEffort) return view;
-  // A failed read is not proof of retirement. Keep the payload but do not apply
-  // it until a later dispatch can verify both witnesses.
-  const id = view.intentVersion ?? 0;
   const receipt = await $.state.get(INTENT).catch(() => null);
-  if (receipt && (receipt.version !== id || (id !== 0 && receipt.value !== true)))
-    return { ...view, pendingPin: null, pendingEffort: null, intentVersion: null, intentUnverified: false };
+  if (!receipt) return { ...view, intentUnverified: true, intentReadGeneration: generation };
+  const payload = intentPayload(receipt.value);
+  const legacy = receipt.value === true && receipt.version === view.intentVersion;
+  const pending = payload ?? (legacy || (receipt.version === 0 && !view.intentVersion) ? view : null);
+  if (!pending?.pendingPin && !pending?.pendingEffort)
+    return {
+      ...view,
+      pendingPin: null,
+      pendingEffort: null,
+      intentVersion: null,
+      intentUnverified: false,
+      intentReadGeneration: generation,
+    };
   const loop = await $.state.get({ ...LOOP, id: 'main' }).catch(() => null);
-  if (loop?.value?.attemptedIntent === id)
-    return { ...view, pendingPin: null, pendingEffort: null, intentVersion: null, intentUnverified: false };
-  return { ...view, intentUnverified: !receipt || !loop };
+  if (loop?.value?.attemptedIntent === receipt.version)
+    return {
+      ...view,
+      pendingPin: null,
+      pendingEffort: null,
+      intentVersion: null,
+      intentUnverified: false,
+      intentReadGeneration: generation,
+    };
+  return {
+    ...view,
+    pendingPin: pending.pendingPin ?? null,
+    pendingEffort: pending.pendingEffort ?? null,
+    intentVersion: receipt.version,
+    intentUnverified: !loop,
+    intentReadGeneration: generation,
+  };
 }
 
 // The session's mode as held or saved: null when none is saved, undefined when the store cannot be read. Only a saved
@@ -1625,41 +1676,33 @@ async function changeMode($, router, mode) {
   if (router.config.routingEngine === 'shadow') traceControl(router);
 }
 
-// The host's session-state version distinguishes two presses of the same control.
-// The slot contains no command value. Only a pending view at that version is live.
+// The versioned receipt owns the bounded command payload; the view is only a mirror.
 async function queueIntent($, router, choice) {
   const { sessionEpoch } = router;
   const write = ++router.intentWrites;
+  const payload = intentPayload(choice);
+  if (!payload) return false;
   let issued;
   try {
-    issued = await $.state.set(INTENT, true);
-  } catch {
-    return false;
-  }
-  if (!issued?.isSet || router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
-  router.pinPresses += 1;
-  const stored = router.view ? null : await readView($, router);
-  if (router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
-  const next = { ...(router.view ?? stored), ...choice, intentVersion: issued.version, intentUnverified: false };
-  router.view = { ...router.view, pendingPin: null, pendingEffort: null, intentVersion: null };
-  let saved;
-  try {
-    const snapshot = await $.state.get(VIEW);
+    const previous = await $.state.get(INTENT);
     if (router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
-    saved = await $.state.set(VIEW, next, { ifVersion: snapshot.version });
+    issued = await $.state.set(INTENT, payload, { ifVersion: previous.version });
   } catch {
-    saved = null;
-  }
-  if (!saved?.isSet || router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) {
-    if (router.view?.intentVersion === issued.version)
-      router.view = { ...router.view, pendingPin: null, pendingEffort: null, intentVersion: null };
     return false;
   }
-  router.view = { ...router.view, ...choice, intentVersion: issued.version, intentUnverified: false };
-  return true;
+  if (!issued?.isSet) return false;
+  if (router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) {
+    try {
+      await $.state.set(INTENT, false, { ifVersion: issued.version });
+    } catch {}
+    return false;
+  }
+  router.pinPresses += 1;
+  await updateView($, router, { ...payload, intentVersion: issued.version, intentUnverified: false }).catch(() => {});
+  return router.sessionEpoch === sessionEpoch && write === router.intentWrites;
 }
 
-async function clearIntent($, router, view, patch) {
+async function clearIntent($, router, view, patch, allowUnverified = false) {
   const id = view?.intentVersion ?? 0;
   let receipt;
   try {
@@ -1667,22 +1710,20 @@ async function clearIntent($, router, view, patch) {
   } catch {
     receipt = null;
   }
+  let retired;
   try {
-    if (!router.view || (router.view.intentVersion ?? 0) === id) {
-      const cleared = {
-        ...(router.view ?? view),
+    if (!router.view || (router.view.intentVersion ?? 0) === id || (allowUnverified && router.view.intentUnverified))
+      await updateView($, router, {
         ...patch,
         pendingPin: null,
         pendingEffort: null,
         intentVersion: null,
-      };
-      router.view = cleared;
-      const snapshot = await $.state.get(VIEW);
-      if (router.view === cleared) await $.state.set(VIEW, cleared, { ifVersion: snapshot.version });
-    }
+        intentUnverified: false,
+      });
   } finally {
-    await Promise.resolve(receipt).catch(() => null);
+    retired = await Promise.resolve(receipt).catch(() => null);
   }
+  return (!view?.pendingPin && !view?.pendingEffort) || Boolean(retired?.isSet);
 }
 
 async function setPin($, router, tier) {
@@ -1705,19 +1746,24 @@ async function unpin($, router, rendered) {
     return;
   }
   router.pinPresses += 1;
-  await clearIntent($, router, router.view ?? rendered, { notice: null });
+  if (!(await clearIntent($, router, router.view ?? rendered, { notice: null })))
+    $.ui.toast('Pin cancellation could not be saved.');
   if (router.config.routingEngine === 'shadow') traceControl(router);
 }
 
-async function setEffort($, router, value) {
+/** @param {{intentVersion?: number | null} | null} rendered */
+async function setEffort($, router, value, rendered = null) {
   if (!['up', 'down', 'cancel'].includes(value)) return 'Choose effort up, down, or cancel.';
   const view = router.view ?? (await readView($, router));
   if (value === 'cancel') {
+    if (rendered && (rendered.intentVersion ?? 0) !== (view.intentVersion ?? 0))
+      return 'Pending effort change has changed.';
     if (!view.pendingEffort) return 'No pending effort change.';
     if ([...router.turnPins.values()].includes(router.pinPresses)) return 'The effort change is already being applied.';
     router.pinPresses += 1;
-    await clearIntent($, router, view, {});
-    return 'Pending effort change cancelled.';
+    return (await clearIntent($, router, view, {}))
+      ? 'Pending effort change cancelled.'
+      : 'Could not save the effort cancellation.';
   }
   if (view.phase === 'unavailable') return unavailableText(view);
   if ((await modeOf($, router, view.mode)) === 'manual')
@@ -2438,7 +2484,10 @@ async function stageDecision($, router, turnId, selected, { loopVersion, intent,
   const generation = intent.explicit ? intent.generation : null;
   if (wire) {
     wire.intent = generation;
-    if (intent.explicit) selected.attemptedIntent = intent.id;
+    if (intent.explicit) {
+      selected.attemptedIntent = intent.id;
+      wire.command = { pendingPin: intent.pendingPin, pendingEffort: intent.pendingEffort, intentVersion: intent.id };
+    }
     return loopVersion;
   }
   if (generation !== null) router.turnPins.set(turnId, generation);
@@ -2453,7 +2502,8 @@ async function stageDecision($, router, turnId, selected, { loopVersion, intent,
 }
 
 function pendingIntent(router, view) {
-  const current = router.view?.intentUnverified ? view : (router.view ?? view);
+  const current =
+    router.view?.intentUnverified && view.intentReadGeneration === router.pinPresses ? view : (router.view ?? view);
   const { pendingPin, pendingEffort, intentVersion } = current.intentUnverified
     ? { pendingPin: null, pendingEffort: null, intentVersion: null }
     : current;
@@ -4088,7 +4138,7 @@ function paneActions($, router, view) {
     },
     unpin: () => unpin($, router, view),
     effort: async (value) => {
-      const result = await setEffort($, router, value);
+      const result = await setEffort($, router, value, view);
       // A queued change already has a live indicator. A static success notice would outlast it.
       await updateView($, router, { notice: typeof result === 'string' ? result : null });
     },
@@ -4288,6 +4338,10 @@ async function endSession($, router) {
   const run = router.run;
   router.run = null;
   router.afterDown = null;
+  try {
+    const receipt = await $.state.get(INTENT);
+    await $.state.set(INTENT, false, { ifVersion: receipt.version });
+  } catch {}
   if (run) await flushRun($, router, run);
   // Agents still running when the session ends: what they did so far is counted.
   const agents = [...router.agents.values()];
@@ -4535,7 +4589,9 @@ async function publishDispatch($, router, request, send) {
     selected.route || choice.route ? choice : { ...choice, model: request.model, effort: request.effort ?? null };
   const decision = observed(selected);
   // Start retiring a dispatched command before optional logging or toasts.
-  const shown = consume ? clearIntent($, router, router.view, wire.view) : updateView($, router, wire.view);
+  const shown = consume
+    ? clearIntent($, router, wire.command ?? router.view, wire.view, true)
+    : updateView($, router, wire.view);
   try {
     if (wire.start) {
       prepareActivity($, router, null, wire.start, decision);
