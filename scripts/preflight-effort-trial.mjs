@@ -1,8 +1,10 @@
-// Offline only. Produces a frozen five-arm plan; it does not prove runtime isolation or authorize execution.
+// Offline only. Plans the five-arm baseline or a separate six-arm comparison; it does not prove runtime isolation or authorize execution.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-export const ARMS = ['table', 'classic', 'effort-first', 'fixed', 'effort-only'];
+import { trialArms } from '../experiments/adaptive/effort-trial.mjs';
+
+export const ARMS = trialArms();
 const MODES = ['balanced', 'cost', 'quality'];
 const MAX_CELLS = 5000;
 const GIT_SHA = /^[a-f0-9]{40}$/;
@@ -20,11 +22,25 @@ const stable = (value) => {
   return JSON.stringify(value);
 };
 export const canonicalManifestDigest = (manifest) => sha(stable({ split: manifest.split, tasks: manifest.tasks }));
-const orderFor = (seed, task, repeat) => {
-  const base = [...ARMS].sort((a, b) => sha(`${seed}:${task}:${a}`).localeCompare(sha(`${seed}:${task}:${b}`)));
+const orderFor = (arms, seed, task, repeat) => {
+  const base = [...arms].sort((a, b) => sha(`${seed}:${task}:${a}`).localeCompare(sha(`${seed}:${task}:${b}`)));
   return repeat % 2 === 0 ? base.reverse() : base;
 };
 const ceilCent = (n) => Math.ceil((n - Number.EPSILON) * 100) / 100;
+
+function reserve(budget, attempts) {
+  const { tokens, rates } = budget;
+  const perAttemptUsd =
+    (tokens.input * rates.input + tokens.output * rates.output + tokens.cacheWrite * rates.cacheWrite) / 1_000_000;
+  const contingency = 0.2;
+  return {
+    attempts,
+    perAttemptUsd,
+    usd: ceilCent(perAttemptUsd * attempts * (1 + contingency)),
+    capUsd: budget.maxUsd,
+    contingency,
+  };
+}
 
 function hasForbiddenContent(value) {
   if (Array.isArray(value)) return value.some(hasForbiddenContent);
@@ -35,13 +51,18 @@ function hasForbiddenContent(value) {
   );
 }
 
-function validate(input) {
+function validate(input, expected) {
   const reasons = [];
   if (!input || typeof input !== 'object' || Array.isArray(input)) return ['input must be an object'];
   const { manifest, provenance, orderSeed, budget, holdout, arms } = input;
   if (input.mode !== undefined && !MODES.includes(input.mode)) reasons.push('mode must be cost, balanced or quality');
-  if (!Array.isArray(arms) || stable(arms) !== stable(ARMS))
-    reasons.push('all five required arms must be supplied in canonical order');
+  if (!expected) reasons.push('unknown trial candidate');
+  else if (!Array.isArray(arms) || stable(arms) !== stable(expected))
+    reasons.push(
+      expected.length === 5
+        ? 'all five required arms must be supplied in canonical order'
+        : 'all six required arms must be supplied in canonical order',
+    );
   if (manifest?.split !== 'dev' || !Array.isArray(manifest?.tasks) || manifest.tasks.length === 0) {
     reasons.push('manifest must contain development tasks only');
   } else {
@@ -108,12 +129,8 @@ function validate(input) {
       manifest.tasks.some((task) => task && [task.fixtureSha256, task.oracleSha256].includes(holdout.digest)))
   )
     reasons.push('holdout needs a distinct external digest and named independent custodian');
-  if (input.isolation?.safe === true || input.isolation?.sandboxed === true)
-    reasons.push('self-declared isolation flags are not proof');
-  // The preflight cannot inspect the executor, machine policy, credentials or network namespace.
-  reasons.push('runtime isolation must be independently verified before any execution');
-  if (validBudget && Array.isArray(manifest?.tasks)) {
-    const cells = manifest.tasks.length * budget.repeats * ARMS.length;
+  if (expected && validBudget && Array.isArray(manifest?.tasks)) {
+    const cells = manifest.tasks.length * budget.repeats * expected.length;
     const attempts = cells * budget.maxAttempts;
     if (!Number.isSafeInteger(cells) || cells > MAX_CELLS)
       reasons.push(`trial exceeds the ${MAX_CELLS}-cell preflight limit`);
@@ -124,64 +141,43 @@ function validate(input) {
       budget.tokens &&
       ['input', 'output', 'cacheWrite'].every((key) => nonnegative(budget.rates[key]) && positive(budget.tokens[key]))
     ) {
-      const estimate =
-        (budget.tokens.input * budget.rates.input +
-          budget.tokens.output * budget.rates.output +
-          budget.tokens.cacheWrite * budget.rates.cacheWrite) /
-        1_000_000;
-      const reservation = ceilCent(estimate * attempts * 1.2);
-      if (!Number.isFinite(estimate) || !Number.isFinite(reservation))
-        reasons.push('computed reservation is non-finite');
-      else if (reservation > budget.maxUsd) reasons.push('computed reservation exceeds the operator spend cap');
+      const { usd } = reserve(budget, attempts);
+      if (!Number.isFinite(usd)) reasons.push('computed reservation is non-finite');
+      else if (usd > budget.maxUsd) reasons.push('computed reservation exceeds the operator spend cap');
     }
   }
   return reasons;
 }
 
 export function preflightEffortTrial(input) {
-  const blockers = validate(input);
-  const structureBlockers = blockers.filter(
-    (reason) =>
-      reason !== 'runtime isolation must be independently verified before any execution' &&
-      reason !== 'self-declared isolation flags are not proof',
-  );
-  if (structureBlockers.length)
-    return { ready: false, blockers, plan: [], cells: [], arms: [...ARMS], reservation: null };
-  const tasks = input?.manifest?.tasks ?? [];
-  const repeats = input?.budget?.repeats ?? 0;
+  const arms = trialArms(input?.candidate);
+  const blockers = validate(input, arms);
+  if (blockers.length) return { ready: false, blockers, plan: [], cells: [], arms: arms ?? [], reservation: null };
+  if (input.isolation?.safe === true || input.isolation?.sandboxed === true)
+    blockers.push('self-declared isolation flags are not proof');
+  // The preflight cannot inspect the executor, machine policy, credentials or network namespace.
+  blockers.push('runtime isolation must be independently verified before any execution');
+  const protocol = input.candidate === 'goal-first' ? { candidate: input.candidate } : {};
+  const { tasks } = input.manifest;
+  const { repeats } = input.budget;
   const plan = [];
   for (const task of tasks)
     for (let repeat = 1; repeat <= repeats; repeat++)
-      plan.push({ task: task?.id, mode: input.mode ?? 'balanced', repeat });
+      plan.push({ ...protocol, task: task.id, mode: input.mode ?? 'balanced', repeat });
   const cells = plan.flatMap((cell) =>
-    orderFor(input?.orderSeed ?? '', cell.task, cell.repeat).map((arm, position) => ({
+    orderFor(arms, input.orderSeed, cell.task, cell.repeat).map((arm, position) => ({
       ...cell,
       arm,
       position: position + 1,
     })),
   );
-  const attempt =
-    input?.budget?.tokens && input?.budget?.rates
-      ? (input.budget.tokens.input * input.budget.rates.input +
-          input.budget.tokens.output * input.budget.rates.output +
-          input.budget.tokens.cacheWrite * input.budget.rates.cacheWrite) /
-        1_000_000
-      : null;
-  const runs = cells.length * (input?.budget?.maxAttempts ?? 0);
-  const reservationUsd = Number.isFinite(attempt) ? ceilCent(attempt * runs * 1.2) : null;
   return {
-    ready: blockers.length === 0,
+    ready: false,
     blockers,
     plan,
     cells,
-    arms: [...ARMS],
-    reservation: {
-      attempts: runs,
-      perAttemptUsd: attempt,
-      usd: reservationUsd,
-      capUsd: input?.budget?.maxUsd ?? null,
-      contingency: 0.2,
-    },
+    arms,
+    reservation: reserve(input.budget, cells.length * input.budget.maxAttempts),
   };
 }
 

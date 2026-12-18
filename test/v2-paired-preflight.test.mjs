@@ -62,6 +62,53 @@ test('preflight deterministically emits counterbalanced cells compatible with tr
   assert.equal(summarizeTrial(result.plan, accountingRows).complete, true);
 });
 
+test('goal-first requires six fresh arms, including the released effort-first control', () => {
+  const input = fixture({ candidate: 'goal-first', arms: [...ARMS, 'goal-first'] });
+  input.budget.repeats = 2;
+  const result = preflightEffortTrial(input);
+  assert.equal(result.ready, false);
+  assert.equal(result.cells.length, 12);
+  assert.equal(result.reservation.attempts, 24);
+  assert.deepEqual(
+    result.cells.slice(0, 6).map((c) => c.arm),
+    result.cells
+      .slice(6)
+      .reverse()
+      .map((c) => c.arm),
+  );
+  const rows = result.cells.map((c) => ({ ...c, passed: c.arm !== 'effort-first', charges: [] }));
+  const trial = summarizeTrial(result.plan, rows);
+  assert.equal(trial.complete, true);
+  assert.equal(trial.arms['goal-first'].passed, 2);
+  assert.equal(trial.arms['goal-first'].cash.perSuccess, null);
+  assert.deepEqual(
+    trial.discordances.map((f) => [f.control, f.candidatePassed]),
+    [
+      ['effort-first', true],
+      ['effort-first', true],
+    ],
+  );
+  assert.equal(
+    summarizeTrial(
+      result.plan,
+      rows.filter((c) => c.arm !== 'goal-first'),
+    ).complete,
+    false,
+  );
+  assert.throws(
+    () =>
+      summarizeTrial(
+        result.plan.map((c, i) => (i ? c : { ...c, candidate: 'effort-first' })),
+        rows,
+      ),
+    /candidate/,
+  );
+  assert.equal(preflightEffortTrial({ ...input, arms: ARMS }).cells.length, 0);
+  assert.equal(preflightEffortTrial({ ...input, candidate: 'unrecognized' }).cells.length, 0);
+  input.budget.maxArmRuns = 20;
+  assert.equal(preflightEffortTrial(input).cells.length, 0);
+});
+
 for (const [name, mutate, expected] of [
   [
     'manifest hash mismatch',

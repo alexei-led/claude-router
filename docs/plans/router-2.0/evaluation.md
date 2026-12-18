@@ -2,7 +2,7 @@
 
 [Design proposal](README.md) · [Policy](policy.md) · [Dependencies](plan.md)
 
-The candidate must justify its extra complexity against one model with variable effort. A cheaper request is not sufficient. No engineering comparison of this candidate exists.
+The candidate must justify its extra complexity against one model with variable effort. A cheaper request is not sufficient. The [1.43.0 Go comparison](../../reports/router-1.43.0-go.md) exercised the released policies. Both Auto variants chose identical starting routes on every matched turn. It did not test goal-first.
 
 ## What the experiments show
 
@@ -61,6 +61,10 @@ Replay fixes observed output lengths, failures, times, and tools. It cannot meas
 
 [Trial accounting](../../../experiments/adaptive/effort-trial.mjs) takes a frozen list of task, mode, and repeat combinations. For each combination, supply one row per arm: `table`, `classic`, `effort-first`, `fixed`, and `effort-only`. Do not pool different modes or task weights in one comparison.
 
+For a **separate goal-first comparison**, set `candidate: "goal-first"` and append `goal-first` to the five arms. Keep `effort-first` as a control. With four task families and two repeats, this is 48 attempts per mode before retries. Freeze a new plan. Do not reuse outcomes or change the five-arm trial. Pass the candidate marker from the plan into every result row. A missing baseline, mixed plan or missing candidate blocks the comparison.
+
+The [offline preflight](../../../scripts/preflight-effort-trial.mjs) reads development metadata as JSON on standard input. See the [input fixture](../../../test/v2-paired-preflight.test.mjs). It checks the stated release, checkout and plugin hashes against supplied expectations, reverses each pair of repeats and reserves the declared token costs for all attempts plus 20%. It cannot verify an installation, enforce limits, price unspecified work or prove isolation. It always returns `ready: false`. Never use a generated plan or a zero exit code as permission to execute.
+
 Give each row an independent boolean grade in `passed`. Use null for an interruption. Include retries in `charges`. Each charge separates `cash` from list-price `equivalent` in US dollars. Each measure has four distinct amounts: `main`, `classifier`, `tools`, and `subagents`. Set a known absence to zero and an unknown amount to null.
 
 The [test cases](../../../test/effort-trial.test.mjs) show the input format. Missing or duplicate rows block all ratios. Missing prices block the affected ratio but preserve known spend. This function does not run an agent or authorize a comparison.
@@ -74,7 +78,7 @@ The [existing harness](../../evaluation.md#benchmark-harness) tests mechanics. I
 3. Use development cases for classifier contrasts, startup, effort, and cache experiments. Grade documentation separately for accuracy and compliance.
 4. Freeze the candidate, classifier, catalog, ratings, and client. Match provider, permissions, seed files, and initial cache conditions.
 5. Use fresh isolated copies for each arm. Randomize and counterbalance order within each task. Run serially with at least two repeats.
-6. Compare Table, classic Auto, the candidate, fixed capable effort, and variable effort on one model. Use identical modes where applicable.
+6. Compare Table, classic Auto, the candidate, fixed capable effort, and variable effort on one model. For goal-first, include released effort-first as a sixth arm. Use identical modes where applicable.
 7. Record engine identity, requested model, reply model, effort evidence, and usage for each attempt. Do not record request text. Report substitutions and missing observations.
 8. Grade without policy labels. Give tuners only aggregate results. Retire the holdout after disclosure or a change to the candidate.
 

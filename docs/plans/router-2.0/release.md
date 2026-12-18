@@ -26,6 +26,6 @@ The [first design](README.md) describes that baseline experiment. The next relea
 
 ## Gates
 
-Use the [evaluation contract](evaluation.md#decision-rule). The initial four-task split gives 40 attempts per mode with five arms and two repeats. It is a smoke test, not evidence of general quality. A new policy needs its own frozen comparison against the released effort-first policy. Do not relabel an existing arm or reuse disclosed outcomes for tuning.
+Use the [evaluation contract](evaluation.md#decision-rule). The initial four-task split gives 40 attempts per mode with five arms and two repeats. The [separate goal-first protocol](evaluation.md#offline-accounting) adds a sixth arm for 48 attempts per mode. It is a smoke test, not evidence of general quality. A new policy needs its own frozen comparison against the released effort-first policy. Do not relabel an existing arm or reuse disclosed outcomes for tuning.
 
 The [default cutover rule](../paired-benchmark.md#cutover-rule) remains independent of the version. Keep Table and classic Auto available. Do not silently change existing profiles, disclose additional text, or make new paid calls. Keep the shipped classifier request unchanged until a separate contract and validation permit a change.
