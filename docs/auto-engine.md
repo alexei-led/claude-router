@@ -192,9 +192,9 @@ If `autoUse` also excludes that native request, the step returns `No eligible mo
 
 ## State
 
-The adapter keeps its state in the main loop as `loop.auto`. Classic Auto writes its decision and state together before dispatch. The effort-first policy reserves a version with the previous state. A reservation contains no proposed vote, route, or pin. Before sending the selected request, Router must save the decision against the reserved version. A failed write cannot authorize that request or consume the queued command.
+The adapter keeps its state in the main loop as `loop.auto`. Classic Auto writes its decision and state together before dispatch. The effort-first policy reserves a version with the previous state. A reservation contains no proposed vote, route, or pin. A failed reservation cannot authorize the selected request or consume the queued command. At dispatch, Router starts the decision write against the reserved version.
 
-If the final write loses a race, Router can use a permitted native request on a different model. If both requests name the same physical model, Router refuses the step. A lost reply write cannot overwrite newer state or repeat a command that Router already sent.
+If the reservation fails or Router detects a new hold, it can use a permitted native request on a different model. If both requests name the same physical model or the native model is held, Router refuses the step. A lost reply write cannot overwrite newer state or repeat a command that Router already sent.
 
 | Field | Content |
 | --- | --- |

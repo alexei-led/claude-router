@@ -341,7 +341,10 @@ stateDiagram-v2
 | `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
 | `loops`, id `first` | Auto dispatch | First request on hosts with per-message effort. Also records fallback suspension after a failure or model substitution |
+| `loops`, id `intent` | Command handling | A boolean indicates a pending command. The record version identifies the command. |
 | `lines`, id `rl-<turn>` | `placeRouteLine` | What one route line shows |
+
+A queued pin or effort change has a version in the view. Dispatch retires only the matching version. On reload, Router compares the saved view with the command record. An effort-first attempt in the main loop also prevents reuse of a stale command.
 
 On hosts with per-message effort, Auto records the first model and effort at dispatch. A failed or substituted reply can suspend routing for the turn even if the main loop write fails. After a reload, a continuation can use only a valid record for its session and turn. If Auto needs this record but cannot establish the first effort, it uses the native fallback rules.
 

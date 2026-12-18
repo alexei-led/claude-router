@@ -592,7 +592,8 @@ To stop routing in a session, run `/router off`. To keep tier routing and stop t
 | Invalid configuration | The file is invalid, or project settings redirect the profile | Inspect the file shown in the pane. Remove project or local `HOME`, `CLAUDE_CONFIG_DIR` or `CLAUDE_ROUTER_PROVIDER` overrides |
 | Old settings need migration | `router.json` has v0.8 gateway keys or the 1.1 `jev` section | Run the [migration](configuration.md#convert-an-older-file) |
 | `v0.8 gateway settings remain` | `jev-router[1m]` or the `127.0.0.1:43170` base URL is still set | `/router` lists the keys. Remove them, then restart |
-| `No eligible model: routing state changed before dispatch.` | Effort-first Auto could not save its selection. The native request names the same model. | Review any pending pin or effort change before trying again. |
+| `Pin not queued: session state unavailable.` or `Effort change not queued: session state unavailable.` | Router could not record the pending command. | Check the band before queuing the command again. |
+| `No eligible model: routing state changed before dispatch.` | Effort-first Auto lost its reservation or detected a new hold. The native request uses the same model or another blocked model. | Review any pending pin or effort change before trying again. |
 | Pane reads `ROUTER  unavailable` | Gateway settings or an invalid `router.json`. The line under it names which | Fix the cause and restart. Until then Claude's model answers, and `/router on`, `off`, `engine`, `pin` and `activities` reply with the reason and change nothing |
 | Context reads unknown | No reliable estimate of the history | Keep the model, or start a new history. An unknown context blocks a move to a smaller window |
 | Cost shows `—` or "no comparison" | Replies without a price or cache history | See [Compare routing with no routing](#compare-routing-with-no-routing) |

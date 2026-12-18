@@ -62,13 +62,21 @@ These rules apply to the candidate. Classic keeps its selection policy. Both pol
 | Event                                        | Required transition                                                                                                                                                                                                           |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | First main decision                          | Use [startup eligibility](../../../test/auto-startup.test.mjs). A dispatched pin consumes it. A rejected reservation does not.                                                                                                       |
-| Start or applied review                      | Advance demand once. Reject a stale session, turn, history prefix, intent or state version. A failed reservation or final decision write leaves the command pending. Dispatch consumes it once. A lost reply write cannot requeue it.                                                                   |
+| Start or applied review                      | Advance demand once. Reject a stale session, turn, history prefix, intent or state version. A failed reservation leaves the command pending. Dispatch consumes only the matching command. A lost reply write cannot requeue it.                                                                   |
 | Tool continuation                            | Reassess eligibility without a vote. Use the first request of this turn for a host effort hold.                                                                                                                               |
 | Response                                     | Use [observed requests](../../../lib/route.mjs) for dwell. A model or effort change restarts it. Count physical model changes separately.                                                                                     |
 | External fallback                            | Use the responding model. Mark substituted effort unknown. Preserve demand and recovery. Restore the fallback after a pin if necessary.                                                                                       |
 | Compaction or rewind                         | Restart Auto demand and votes. Reset prefix and checkpoint evidence. The physical loop keeps the active route or pin, request dwell, model holds, and spent startup.                                                          |
 | Clear or resume                              | Start a new history on clear. On resume, discard untrusted cursors. Treat ambiguous startup as spent and missing cache evidence as unknown. Model holds [do not survive resume](../../backlog/model-holds-lost-on-resume.md). |
 | Reload, engine change, policy change, or off | Keep compatible state on reload only. Cancel stale work. Drop incompatible policy state without erasing valid physical observations. Manual control stops new automatic choices.                                              |
+
+### Authorization and observation
+
+A queued command belongs to a particular user action. Two pins to the same tier are different commands. A view is not proof that a command is still pending.
+
+Keep the proposed decision local. Reserve the prior state so that a concurrent compaction or mode change cannot adopt a proposal. If the reservation fails, do not send the selected request. Never retry the rejected model through a native alias.
+
+An authorized attempt is not a reply. Keep the attempted request separate from the responding model. A substitution does not establish the effort that ran. The host cannot commit session state and send a request in one atomic operation. Do not promise exactly-once delivery across a crash or loss of all state writes.
 
 ## Records and privacy
 
