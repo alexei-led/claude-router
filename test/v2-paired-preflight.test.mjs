@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { summarizeTrial } from '../experiments/adaptive/effort-trial.mjs';
+import { ARMS, canonicalManifestDigest, preflightEffortTrial } from '../scripts/preflight-effort-trial.mjs';
+
+const hash = (text) => createHash('sha256').update(text).digest('hex');
+function fixture(overrides = {}) {
+  const task = { id: 'dev-a', split: 'dev', fixtureSha256: hash('fixture'), oracleSha256: hash('oracle') };
+  const manifest = { split: 'dev', tasks: [task] };
+  manifest.sha256 = canonicalManifestDigest(manifest);
+  return {
+    manifest,
+    arms: [...ARMS],
+    provenance: {
+      releaseVersion: '2.0.0',
+      expectedReleaseVersion: '2.0.0',
+      checkoutCommit: hash('commit'),
+      expectedCheckoutCommit: hash('commit'),
+      pluginSha256: hash('plugin'),
+      tuner: 'tuner-a',
+    },
+    orderSeed: 'frozen-seed-2026',
+    mode: 'balanced',
+    budget: {
+      repeats: 5,
+      maxAttempts: 2,
+      maxMinutesPerAttempt: 30,
+      maxArmRuns: 100,
+      maxUsd: 100,
+      tokens: { input: 1000, output: 500, cacheWrite: 1000 },
+      rates: { input: 1, output: 2, cacheWrite: 3 },
+    },
+    holdout: { split: 'external', digest: hash('held-out-digest'), custodian: 'evaluator-b' },
+    isolation: { safe: true },
+    ...overrides,
+  };
+}
+
+test('preflight deterministically emits counterbalanced cells compatible with trial accounting', () => {
+  const input = fixture();
+  const result = preflightEffortTrial(input);
+  assert.equal(result.ready, false, 'preflight cannot verify the executor isolation');
+  assert.deepEqual(result.cells, preflightEffortTrial(input).cells);
+  assert.equal(result.plan.length, 5);
+  assert.equal(result.cells.length, 25);
+  assert.equal(result.reservation.attempts, 50);
+  assert.equal(result.reservation.perAttemptUsd, 0.005);
+  assert.equal(result.reservation.usd, 0.3);
+  assert.ok(result.blockers.includes('self-declared isolation flags are not proof'));
+  assert.ok(result.blockers.includes('runtime isolation must be independently verified before any execution'));
+  for (const arm of ARMS) assert.equal(result.cells.filter((cell) => cell.arm === arm).length, 5);
+  const positions = Object.fromEntries(ARMS.map((arm) => [arm, Array(5).fill(0)]));
+  for (const cell of result.cells) positions[cell.arm][cell.position - 1]++;
+  for (const counts of Object.values(positions)) assert.deepEqual(counts, [1, 1, 1, 1, 1]);
+  const accountingRows = result.cells.map((cell) => ({ ...cell, passed: true, charges: [] }));
+  assert.equal(summarizeTrial(result.plan, accountingRows).complete, true);
+});
+
+for (const [name, mutate, expected] of [
+  [
+    'manifest hash mismatch',
+    (x) => {
+      x.manifest.sha256 = hash('wrong');
+    },
+    'manifest digest mismatch',
+  ],
+  [
+    'nested manifest tamper',
+    (x) => {
+      x.manifest.tasks[0].notes = ['tampered'];
+    },
+    'manifest digest mismatch',
+  ],
+  [
+    'malformed task row',
+    (x) => {
+      x.manifest.tasks[0] = null;
+    },
+    'every task needs',
+  ],
+  [
+    'run cap',
+    (x) => {
+      x.budget.maxArmRuns = 49;
+    },
+    'computed arm runs exceed',
+  ],
+  [
+    'incomplete arms',
+    (x) => {
+      x.arms = ARMS.slice(1);
+    },
+    'all five required arms',
+  ],
+  [
+    'heldout task',
+    (x) => {
+      x.manifest.tasks[0].split = 'heldout';
+    },
+    'every task needs a dev label',
+  ],
+  [
+    'release mismatch',
+    (x) => {
+      x.provenance.releaseVersion = '1.43.0';
+    },
+    'release provenance does not match',
+  ],
+  [
+    'checkout mismatch',
+    (x) => {
+      x.provenance.checkoutCommit = hash('other');
+    },
+    'checkout provenance does not match',
+  ],
+  [
+    'tuner is the holdout custodian',
+    (x) => {
+      x.holdout.custodian = 'tuner-a';
+    },
+    'holdout must have',
+  ],
+  [
+    'cap too low',
+    (x) => {
+      x.budget.maxUsd = 0.1;
+    },
+    'computed reservation exceeds',
+  ],
+  [
+    'unknown mode',
+    (x) => {
+      x.mode = 'automatic';
+    },
+    'mode must be',
+  ],
+]) {
+  test(`preflight blocks ${name}`, () => {
+    const input = fixture();
+    mutate(input);
+    const result = preflightEffortTrial(input);
+    assert.equal(result.ready, false);
+    assert.ok(
+      result.blockers.some((reason) => reason.includes(expected)),
+      result.blockers.join('; '),
+    );
+  });
+}
