@@ -47,6 +47,10 @@ Use public examples for development. For each requirement, add the following tes
 
 Keep [Biome restrictions](../../../biome.json), [store call tests](../../../test/hook-store-calls.test.mjs), and [CI on the minimum host](../../../.github/workflows/ci.yml). Add tests for immutable inputs, deterministic outcomes, and agreement between hook and replay with identical facts. Do not add a runtime dependency or a host API above `MIN_CLAUDE_CODE`.
 
+### Multi-turn screen
+
+The [three-arm public pilot](../../reports/router-2-session-pilot.md) tested the session candidate separately from the frozen goal-first protocol. It covers startup and effort changes, not cross-model economics. In the next wave, never run a diagnostic in a scored conversation before its last user turn. Confirm with a canary that neither the classifier nor the main model can see a preceding diagnostic. If evidence is missing, stop rather than relabel a native response.
+
 ### Public development cases
 
 The [offline comparison](../../../experiments/adaptive/development-comparison.mjs) tests 15 hand-written [work descriptions](../../../experiments/adaptive/work-signals-cases.mjs) against a demand-only rule. It is not the live goal-first policy. Reproduce the rows from the repository root:

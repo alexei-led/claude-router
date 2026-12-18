@@ -188,6 +188,8 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 **Goal-first startup.** A second loopback pair supplies the same medium code-reasoning answer to both policies. Effort-first starts on Opus at `medium`. Goal-first starts on Opus at `xhigh`. Both take `xhigh` on the second turn. In each run, `/router report` counts four priced replies without another classifier call or model request. These are synthetic responses, unlike the [1.43.0 Go workload](reports/router-1.43.0-go.md).
 
+**Multi-turn session pilot.** [Native vs 1.43 vs Session Auto](reports/router-2-session-pilot.md) covered 18 four-turn conversations and 36 passing code checks. Requested effort differed, but all replies came from Sonnet. Diagnostic commands entered the routed histories, so the cost and time comparisons are exploratory.
+
 **Live Go pilot.** [All 24 public development sessions passed](reports/router-2-go-pilot.md), but every Jev answer selected the same tier, goal and phase. No session exercised the extra startup effort. This was not an independent quality comparison.
 
 **Six configurations.** The [candidate rehearsal](reports/router-2-rehearsal.md) checks 48 fresh sessions per client. It verifies the loaded checkout, the initial model request, tool continuation and session report. A separate container run checks the public Go tests with good and broken solutions. These checks do not grade an agent.
