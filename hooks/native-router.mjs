@@ -4885,7 +4885,8 @@ async function* sendRouted($, router, e, next, step) {
 function resetEngine(router, cfg, configured, { model, turnId }, previous) {
   let loop = previous;
   // Engine state is incompatible, but physical cache/usage observations remain valid across engine changes.
-  const changed = loop.activeEngine !== cfg.routingEngine || effortFirst(cfg) !== (loop.autoPolicy === 'effort-first');
+  const changed =
+    loop.activeEngine !== cfg.routingEngine || (effortFirst(cfg) ? cfg.autoPolicy : undefined) !== loop.autoPolicy;
   if ((cfg.routingEngine === 'auto' || loop.activeEngine === 'auto') && changed) {
     const fresh = emptyLoop(configured, model);
     // A policy swap does not start a new turn. Keep the engine's fallback and one-turn

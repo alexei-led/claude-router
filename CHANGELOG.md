@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With `"autoPolicy": "goal-first"`, Auto can raise the first effort on the same model for code reasoning in balanced mode. This experiment needs capability ratings. Existing profiles keep their current policy.
 - Run `/router report` for a summary of this session’s priced replies, estimated cost and moves to cheaper routes. It leaves out prompts and error text.
 
 ## 1.43.0 (2026-12-18)

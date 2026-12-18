@@ -152,6 +152,17 @@ A held tool step can hide the target of an explicit mode or catalog change. That
 
 A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
+### Goal first
+
+The experimental `goal-first` policy uses [effort first](#effort-first) with one exception. At the first routed decision in balanced mode, it tests a requirement of 2.5 instead of 2 when all of these conditions hold:
+
+- The classifier chooses `medium` with at least `policy.upgradeBase` probability. Auto accepts demand 2.
+- Activity routing is on. The accepted goal is `code` and the phase is `reason`. Each answer must meet `policy.activityMass`.
+- Auto would keep the current model and effort, rated 2. No control, payment preference, recovery, hold or explicit configuration change takes priority.
+- A higher eligible effort under the same model key has a rating of at least 2.5. Auto takes the lowest such effort.
+
+The target reason is `goal-first`. The normal startup move rule still applies. The extra half-step does not change votes or accepted demand. A progress notification, tool step, or missing rating cannot trigger the exception. This is a hypothesis about code reasoning, not a measurement of task difficulty. The policy does not add a classifier question or predict how much work remains.
+
 ### Move reasons
 
 `decideMove` compares the target with the current route. The table is in evaluation order.
@@ -229,7 +240,7 @@ The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.
 
-A `start` or `review` decision row then carries `alt`. An `auto` row adds `policy: "effort-first"` only for that policy. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
+A `start` or `review` decision row then carries `alt`. An `auto` row records `policy` for `effort-first` and `goal-first`. Classic rows omit it. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
 
 | Field | Meaning |
 | --- | --- |

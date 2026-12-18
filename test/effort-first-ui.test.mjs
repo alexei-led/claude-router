@@ -48,6 +48,20 @@ test('only effective effort-first Auto changes the engine chip', () => {
     assert.ok(!chip(config).some((value) => value.includes('effort-first')));
 });
 
+test('goal-first identifies the policy on both surfaces and keeps the recorded target reason', () => {
+  const config = { ...classic, autoPolicy: 'goal-first' };
+  const decision = row({ policy: 'goal-first', targetReason: 'goal-first', move: 'startup' }, 'startup');
+  const stored = readDecisions({ version: 1, since: 1, rows: [decision] }).rows;
+  assert.match(decisionLines(stored)[0], /goal-first.*target.*goal-first/);
+  assert.match(decisionsOf(config, stored).turns[0].why, /goal-first target/);
+  for (const surface of ['terminal', 'desktop']) {
+    const options = { surface, columns: 160, now: 100 };
+    const actions = new Proxy({}, { get: () => () => {} });
+    assert.match(JSON.stringify(renderPanel(ELEMENTS, config, view, null, actions, options)), /Goal-first Auto/);
+    assert.match(JSON.stringify(renderBand(ELEMENTS, config, view, null, options, actions)), /auto · goal-first/);
+  }
+});
+
 test('decision records accept only exact codes and keep classic shapes', () => {
   const valid = row({ policy: 'effort-first', targetReason: 'effort-first', move: 'dwell-held' });
   assert.equal(valid.auto.policy, 'effort-first');

@@ -140,6 +140,9 @@ test('a temporary tier pin refits a held request without consuming votes or repl
 for (const [from, to] of [
   ['classic', 'effort-first'],
   ['effort-first', 'classic'],
+  ['effort-first', 'goal-first'],
+  ['goal-first', 'effort-first'],
+  ['goal-first', 'classic'],
 ]) {
   test(`switching from ${from} to ${to} resets votes but not startup eligibility or observations`, async () => {
     const h = fixture({ autoPolicy: from, mode: 'quality' });

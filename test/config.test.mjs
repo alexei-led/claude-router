@@ -86,14 +86,14 @@ test('routingEngine defaults to table and accepts only the strict engine enum', 
 
 test('effort-first is an explicit Auto profile choice and does not change the engine', () => {
   assert.equal(loadConfig().autoPolicy, 'classic');
-  for (const autoPolicy of ['classic', 'effort-first']) {
+  for (const autoPolicy of ['classic', 'effort-first', 'goal-first']) {
     const config = loadConfig({ userFile: { autoPolicy } });
     assert.equal(config.autoPolicy, autoPolicy);
     assert.equal(config.routingEngine, 'table');
   }
   for (const autoPolicy of ['invalid-value', null, {}, false, 1])
     assert.throws(() => loadConfig({ userFile: { autoPolicy } }), {
-      message: 'autoPolicy must be classic or effort-first',
+      message: 'autoPolicy must be classic, effort-first or goal-first',
     });
 });
 
