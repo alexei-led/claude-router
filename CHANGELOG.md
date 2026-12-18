@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.43.0 (2026-12-18)
 
 - With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current selection policy.
 - Router confirms a pin or effort change only after saving it. A temporary read error during reload no longer discards the queued choice.
