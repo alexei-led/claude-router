@@ -2165,14 +2165,24 @@ async function knownFirstEffort($, router, cfg, e, send, loop) {
   if (cfg.routingEngine !== 'auto') return true;
   const previous = router.firstEffort;
   const cached = previous?.sessionId === send.sessionId && (previous.turnId === e.turnId || previous.startupSpent);
-  const stored = cached ? previous : (await $.state.get(FIRST).catch(() => null))?.value;
-  if (!send.current()) return false;
+  let stored = previous;
+  if (!cached) {
+    send.unverifiedFirst = true;
+    try {
+      stored = (await $.state.get(FIRST)).value;
+    } catch {
+      // Unknown ownership is not absence: even index zero can be a suspended retry.
+      return null;
+    }
+  }
+  if (!send.current()) return null;
   return restoreDispatch(router, cfg, e, send, loop, router.firstEffort === previous ? stored : router.firstEffort);
 }
 
 // A retry can be index zero again. Suspension owns the entire turn, whereas
 // the effort must match the specific first dispatch that the main loop kept.
 function restoreDispatch(router, cfg, e, send, loop, first) {
+  send.unverifiedFirst = false;
   const { sessionId } = send;
   // Only startup crosses turns. Reconcile into the prepared loop, not the
   // competing writer's record, and carry it through later native first steps.
@@ -4637,6 +4647,12 @@ async function saveReply($, router, next, observed, version, request, response) 
 }
 
 async function* forwardMain($, router, request, send, next) {
+  // This native request passed the exclusion guard, but neither its start nor
+  // its reply may replace the unreadable evidence needed by the next dispatch.
+  if (send.unverifiedFirst) {
+    if (send.current()) router.lastServedEffort = null;
+    return yield* next(request);
+  }
   // The final exclusion check has passed. Start publication with the actual
   // send, with no state wait in between. A rejected publication blocks the reply write.
   const authorized = send.wire?.authorized;
@@ -5106,12 +5122,13 @@ function clearUntrustedObserved(loop, loaded, turnId) {
     : loop;
 }
 
-// Only legacy engines write a changed checkpoint here. A candidate review is
-// still local and will use the same reservation as a new turn.
+// Classic also needs a new first-attempt identity on an index-zero retry,
+// even if the checkpoint did not move. Effort-first reserves at dispatch.
 async function reserveContinuation($, router, next, step) {
   const { cfg, loop, loopVersion, sessionId, wire } = step;
   const invalidated = invalidateChangedRouteCheckpoint(loop);
-  if (wire || invalidated === loop) return { loop: invalidated, loopVersion };
+  const retry = cfg.routingEngine === 'auto' && cfg.effortPerMessage && step.index === 0;
+  if (wire || (invalidated === loop && !retry)) return { loop: invalidated, loopVersion };
   if (next.signal.aborted || (await $.session.id()) !== sessionId) return null;
   const written = await $.state.set({ ...LOOP, id: 'main' }, invalidated, { ifVersion: loopVersion });
   if (!written.isSet) {
@@ -5173,10 +5190,9 @@ async function* mainStep($, router, e, next) {
   if (view.phase === 'unavailable' || mode === 'manual') {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'manual', router);
   }
-  if (
-    !(await knownFirstEffort($, router, cfg, e, next, loop)) ||
-    (loop.turnId === e.turnId && isNativeFallback(loop, e.model))
-  ) {
+  const firstKnown = await knownFirstEffort($, router, cfg, e, next, loop);
+  if (firstKnown === null) return yield* next(e);
+  if (!firstKnown || (loop.turnId === e.turnId && isNativeFallback(loop, e.model))) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);
   }
   const wire = stepWire(router, cfg, e, turn, loaded.value ?? loop, next);
@@ -5217,7 +5233,14 @@ async function* mainStep($, router, e, next) {
     loopVersion = selected.version;
   } else if (loop.decision.reason !== CLASSIFIER_OUTAGE) {
     loop = await continueMain($, router, cfg, loop, e, context, nativeModel, availableModels, wire);
-    const reserved = await reserveContinuation($, router, next, { cfg, loop, loopVersion, sessionId, wire });
+    const reserved = await reserveContinuation($, router, next, {
+      cfg,
+      loop,
+      loopVersion,
+      sessionId,
+      wire,
+      index: e.index,
+    });
     if (!reserved) return yield* next(e);
     ({ loop, loopVersion } = reserved);
   }
