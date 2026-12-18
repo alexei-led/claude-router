@@ -350,7 +350,7 @@ function createRouter(options) {
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
     firstEffort:
-      /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, attempt?:number, suspended?:boolean} | null} */ (
+      /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, attempt?:number, startupSpent?:boolean, suspended?:boolean} | null} */ (
         null
       ),
     // The latest main turn's id: `StopFailure` carries none, and its failure row belongs to that turn.
@@ -2099,37 +2099,48 @@ const FIRST = { ...LOOP, id: 'first' };
 async function rememberFirstEffort($, router, request, send) {
   if (!send.current() || send.wire?.live() === false) return;
   router.lastServedEffort = null;
-  const previous = router.firstEffort;
-  if (
-    request.index !== 0 ||
-    (previous?.suspended && previous.sessionId === send.sessionId && previous.turnId === request.turnId)
-  )
-    return;
+  if (request.index !== 0 || send.preserveFirst) return;
   const first = {
     sessionId: send.sessionId,
     attempt: send.firstAttempt,
+    startupSpent: Boolean(send.wire?.authorized || send.startupSpent),
     turnId: request.turnId,
     model: request.model,
     effort: request.effort ?? null,
   };
   router.firstEffort = first;
-  if (send.autoConfig?.effortPerMessage) await $.state.set(FIRST, first);
+  // Per-step hosts need no hold, but a competing writer can still defeat
+  // the first publication. Record startup at dispatch, never at reservation.
+  if (send.autoConfig?.effortPerMessage || (send.wire?.authorized && !hasRoutedDecision(send.wire.before)))
+    await $.state.set(FIRST, first);
+}
+
+async function knownFirstEffort($, router, cfg, e, send, loop) {
+  if (cfg.routingEngine !== 'auto') return true;
+  const previous = router.firstEffort;
+  const cached = previous?.sessionId === send.sessionId && (previous.turnId === e.turnId || previous.startupSpent);
+  const stored = cached ? previous : (await $.state.get(FIRST).catch(() => null))?.value;
+  if (!send.current()) return false;
+  return restoreDispatch(router, cfg, e, send, loop, router.firstEffort === previous ? stored : router.firstEffort);
 }
 
 // A retry can be index zero again. Suspension owns the entire turn, whereas
 // the effort must match the specific first dispatch that the main loop kept.
-async function knownFirstEffort($, router, cfg, e, sessionId, loop) {
-  if (cfg.routingEngine !== 'auto') return true;
-  const matches = (pair) => pair?.sessionId === sessionId && pair.turnId === e.turnId;
-  const previous = router.firstEffort;
-  const epoch = router.sessionEpoch;
-  let first = matches(previous) ? previous : (await $.state.get(FIRST).catch(() => null))?.value;
-  if (router.sessionEpoch !== epoch) return false;
-  if (router.firstEffort !== previous) first = router.firstEffort;
-  if (!matches(first)) return !(e.index > 0) || !cfg.effortPerMessage;
+function restoreDispatch(router, cfg, e, send, loop, first) {
+  const { sessionId } = send;
+  // Only startup crosses turns. Reconcile into the prepared loop, not the
+  // competing writer's record, and carry it through later native first steps.
+  if (first?.sessionId === sessionId && first.startupSpent === true) loop.hasRoutedDecision = true;
+  send.startupSpent = loop.hasRoutedDecision;
+  const sameTurn = first?.sessionId === sessionId && first.turnId === e.turnId;
+  send.preserveFirst = (sameTurn && first.suspended) || (loop.turnId === e.turnId && loop.suspended);
+  if (!sameTurn) return !(e.index > 0) || !cfg.effortPerMessage;
   if (first.suspended && !first.model) return false;
   if (
-    (loop.turnId === e.turnId && loop.firstAttempt != null && first.attempt !== loop.firstAttempt) ||
+    (cfg.effortPerMessage &&
+      loop.turnId === e.turnId &&
+      loop.firstAttempt != null &&
+      first.attempt !== loop.firstAttempt) ||
     typeof first.model !== 'string' ||
     !first.model ||
     !(first.effort === null || EFFORTS.includes(first.effort) || Number.isFinite(first.effort))
@@ -2148,7 +2159,12 @@ async function suspendFirst($, router, send, request, response) {
   const first = router.firstEffort;
   if (first?.turnId !== request.turnId || first?.sessionId !== send.sessionId) {
     // A per-step host does not persist the first pair. Never invent it on resume.
-    await $.state.set(FIRST, { sessionId: send.sessionId, turnId: request.turnId, suspended: true });
+    await $.state.set(FIRST, {
+      sessionId: send.sessionId,
+      turnId: request.turnId,
+      suspended: true,
+      startupSpent: send.startupSpent,
+    });
     return;
   }
   if (first.suspended) return;
@@ -5102,7 +5118,7 @@ async function* mainStep($, router, e, next) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'manual', router);
   }
   if (
-    !(await knownFirstEffort($, router, cfg, e, sessionId, loop)) ||
+    !(await knownFirstEffort($, router, cfg, e, next, loop)) ||
     (loop.turnId === e.turnId && isNativeFallback(loop, e.model))
   ) {
     return yield* passMain($, e, next, loop, loopVersion, nativeModel, 'native-fallback', router);

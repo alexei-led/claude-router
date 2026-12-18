@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
@@ -7,8 +8,9 @@ const command = (h, args) => h.event('command.run', { command: 'router', args })
 const sonnet = 'claude-sonnet-5-5';
 const tool = { ...step, index: 1, messageCount: 3 };
 
-async function fixture(mode = 'balanced') {
+async function fixture(mode = 'balanced', version = undefined) {
   const h = harness(JEV_KEY);
+  if (version) h.version(version);
   h.files.set(
     CONFIG,
     JSON.stringify({
@@ -129,3 +131,55 @@ test('a synchronously rejected reservation cannot run the selected model through
   assert.deepEqual(h.requests, []);
   assert.match(reply.answer, /No eligible model/);
 });
+
+for (const recovery of ['in memory', 'after reload', 'after a native prefix and reload', 'after clear']) {
+  test(`startup after a competing hold defeats pin publication: ${recovery}`, async () => {
+    const version = recovery === 'after reload' ? undefined : WIRE_EFFORT_FROM;
+    const h = await fixture('quality', version);
+    await command(h, 'pin high');
+    const { set } = h.$.state;
+    const held = { 'claude-opus-5-5': { until: Date.now() + 60000 } };
+    let won;
+    h.$.state.set = async (ref, value, options) => {
+      if (ref.id === 'main' && value.decision?.pinned && !won) won = await set(ref, { ...h.loop(), held }, options);
+      return set(ref, value, options);
+    };
+    await drain(h.step(step));
+    assert.equal(won?.isSet, true);
+    assert.equal(h.requests[0].model, sonnet);
+    assert.equal(h.view().pendingPin, null);
+    assert.equal(h.state.get('loops:main').version, won.version);
+    assert.equal(h.loop().hasRoutedDecision, false);
+    assert.deepEqual(h.loop().held, held);
+    h.$.state.set = set;
+    if (recovery === 'after a native prefix and reload') {
+      const { read } = h.$.settings;
+      h.$.settings.read = async () => null;
+      await h.event('turn.start', { turnId: 'gap', text: 'Native' });
+      await drain(h.step({ ...step, turnId: 'gap' }));
+      h.$.settings.read = read;
+    }
+    if (recovery === 'after clear') {
+      await h.event('session.end', { reason: 'clear' });
+      h.clear();
+    }
+    const reload = recovery.includes('reload');
+    const next = reload ? harness(JEV_KEY, h.preferences, h.state) : h;
+    if (reload) {
+      if (version) next.version(version);
+      next.files.set(CONFIG, h.files.get(CONFIG));
+      answering(next, jevResponse('low', { low: 1 }));
+      await next.event('session.start', { cwd: '/fixture' });
+    }
+    await next.event('turn.start', { turnId: 'ordinary', text: 'Next' });
+    await drain(next.step({ ...step, turnId: 'ordinary' }));
+    if (recovery === 'after clear') {
+      assert.equal(next.loop().decision.reason, 'startup');
+      assert.equal(next.requests.at(-1).model, sonnet);
+      return;
+    }
+    assert.equal(next.loop().decision.reason, 'no-evidence');
+    assert.equal(next.requests.at(-1).model, step.model);
+    assert.deepEqual(next.loop().held, held);
+  });
+}

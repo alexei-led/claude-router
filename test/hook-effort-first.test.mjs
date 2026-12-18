@@ -902,3 +902,18 @@ for (const write of ['ok', 'rejected', 'thrown']) {
     }
   });
 }
+
+test('a suspension-only record cannot gain an invented first pair from an index-zero retry', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  await drain(h.step(step));
+  h.state.set('loops:first', { version: 9, value: { sessionId: 's1', turnId: step.turnId, suspended: true } });
+  const resumed = fixture({}, h);
+  await drain(resumed.step(step));
+  assert.deepEqual(resumed.requests, [step]);
+  const saved = resumed.state.get('loops:first').value;
+  assert.equal(saved.suspended, true);
+  assert.equal(saved.model, undefined);
+  assert.equal(saved.effort, undefined);
+});
