@@ -79,3 +79,50 @@ test('overlay outranks bundled cells while untouched bundled efforts remain', ()
   assert.deepEqual(result.models.model.capability.high, { default: 0.5 });
   assert.deepEqual(result.models.model.capability.max, EVIDENCE[id].capability.max);
 });
+
+test('Synthetic HF and gateway identities use exact effort evidence without rewriting wire ids', () => {
+  const ids = [
+    'hf:moonshotai/Kimi-K3.1-Pro',
+    'hf:zai-org/GLM-5.3-Flash',
+    'hf:deepseek-ai/DeepSeek-V4.1-Flash-1214',
+    'openai/gpt-6.3-astra',
+    'syn:large:vision',
+  ];
+  const catalog = {
+    autoPolicy: 'session',
+    provider: 'gateway',
+    models: Object.fromEntries(ids.map((id) => [id, { id, efforts: ['low', 'high', 'max'] }])),
+  };
+  const result = applyBundledEvidence(catalog);
+  assert.deepEqual(
+    Object.values(result.models).map((m) => m.id),
+    ids,
+  );
+  assert.equal(result.models[ids[0]].capability.high, 1);
+  assert.deepEqual(result.models[ids[1]].capability.max, EVIDENCE['glm-5.3-flash'].capability.max);
+  assert.deepEqual(result.models[ids[2]].provisional, ['low', 'high', 'max']);
+  assert.deepEqual(result.models[ids[3]].capability.high, { debug: 3 });
+  assert.equal(result.models[ids[4]].capability, undefined);
+  const overlay = {
+    entries: {
+      'deepseek-v4.1-flash-1214': { aliases: ['deepseek-ai/DeepSeek-V4.1-Flash-1214'], capability: { high: 2.5 } },
+    },
+  };
+  const applied = applyEvidenceOverlay(result, overlay);
+  assert.equal(applied.models[ids[2]].capability.high, 2.5);
+  assert.deepEqual(applied.models[ids[2]].provisional, ['low', 'max']);
+  assert.equal(result.models[ids[2]].capability.high, 1);
+});
+
+test('session profile declarations including empty maps override every heuristic and overlay', () => {
+  const userFile = { models: { sonnet: { capability: {} } } };
+  const config = {
+    autoPolicy: 'session',
+    provider: 'anthropic',
+    models: { sonnet: { id: 'claude-sonnet-5-5', efforts: ['low', 'high'], capability: {} } },
+  };
+  const overlay = { entries: { 'claude-sonnet-5-5': { capability: { low: 1, high: 3 } } } };
+  const explicit = applyEvidenceOverlay(applyBundledEvidence(config, userFile), overlay, userFile);
+  assert.deepEqual(explicit.models.sonnet.capability, {});
+  assert.equal(explicit.models.sonnet.provisional, undefined);
+});

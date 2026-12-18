@@ -395,3 +395,16 @@ test('probe import rejects malformed rows without overwriting saved results', (t
   assert.equal(readFileSync(raw, 'utf8'), 'original raw');
   assert.equal(readFileSync(aggregate, 'utf8'), 'original aggregate');
 });
+
+test('the December DeepSeek release has its own lookup and cannot inherit the October row', () => {
+  const rows = ['DeepSeek V4.1 Flash 1017 (High)', 'DeepSeek V4.1 Flash 1214 (High)'].map((name, i) => ({
+    name,
+    model_creator: { name: 'DeepSeek' },
+    evaluations: { artificial_analysis_intelligence_index: 20 + 20 * i },
+  }));
+  const { entries } = aaOverlay([...calibrationRows, ...rows], { checked: '2026-12-18' });
+  const newer = entries['deepseek-v4.1-flash-1214'];
+  assert.ok(newer.aliases.includes('deepseek-ai/DeepSeek-V4.1-Flash-1214'));
+  assert.ok(!newer.aliases.includes('deepseek-flash'));
+  assert.notDeepEqual(newer.capability, entries['deepseek-v4.1-flash-1017'].capability);
+});
