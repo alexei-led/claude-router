@@ -255,6 +255,7 @@ import {
 
 const VIEW = { plugin: 'router', key: 'view' };
 const LOOP = { plugin: 'router', key: 'loops' };
+const INTENT = { ...LOOP, id: 'intent' };
 // One record per route line placed, by its `$.ui.place` id: what its `Placed` row draws.
 const LINES = { plugin: 'router', key: 'lines' };
 const PANE = 'jev-router';
@@ -902,7 +903,18 @@ function reviewClientOf(router, id) {
 
 // `router.view` is a write-through cache of $.state, because state reads are frozen within one dispatch.
 async function readView($, router) {
-  return (await $.state.get(VIEW)).value ?? router.view ?? initialView(await $.session.model());
+  const view = (await $.state.get(VIEW)).value ?? router.view ?? initialView(await $.session.model());
+  if (!view.pendingPin && !view.pendingEffort) return view;
+  // Old views have no ID and can be pending only before the first intent receipt.
+  const receipt = await $.state.get(INTENT).catch(() => null);
+  const id = view.intentVersion ?? 0;
+  if (receipt?.version === id && (id === 0 || receipt.value === true)) {
+    if (router.initialized && router.view?.intentVersion === id) return view;
+    // On reload, the authorized attempt is a second witness if both UI writes lost.
+    const loop = await $.state.get({ ...LOOP, id: 'main' }).catch(() => null);
+    if (loop && loop.value?.attemptedIntent !== id) return view;
+  }
+  return { ...view, pendingPin: null, pendingEffort: null, intentVersion: null };
 }
 
 // The session's mode as held or saved: null when none is saved, undefined when the store cannot be read. Only a saved
@@ -1595,10 +1607,8 @@ async function changeMode($, router, mode) {
   }
   router.modes.set(await $.session.id(), mode);
   // The band redraws before the save, which can wait behind other store calls; a failed save then says so.
-  await updateView($, router, {
+  await clearIntent($, router, view, {
     mode,
-    pendingPin: null,
-    pendingEffort: null,
     routeSnapshot: null,
     routeDetails: false,
     phase: view.phase === 'unavailable' ? 'unavailable' : mode === 'manual' ? 'manual' : 'ready',
@@ -1609,13 +1619,38 @@ async function changeMode($, router, mode) {
   if (router.config.routingEngine === 'shadow') traceControl(router);
 }
 
+// The host's session-state version distinguishes two presses of the same control.
+// The slot contains no command value. Only a pending view at that version is live.
+async function queueIntent($, router, choice) {
+  const { sessionEpoch } = router;
+  const issued = await $.state.set(INTENT, true).catch(() => null);
+  if (!issued?.isSet || router.sessionEpoch !== sessionEpoch) return false;
+  router.pinPresses += 1;
+  await updateView($, router, { ...choice, intentVersion: issued.version });
+  return true;
+}
+
+async function clearIntent($, router, view, patch) {
+  // A view write may fail after dispatch. Retire this exact identity independently;
+  // a newer queue write wins even if it requests the very same tier or effort.
+  const receipt =
+    view?.pendingPin || view?.pendingEffort
+      ? $.state.set(INTENT, false, { ifVersion: view.intentVersion ?? 0 }).catch(() => null)
+      : null;
+  try {
+    await updateView($, router, { ...patch, pendingPin: null, pendingEffort: null, intentVersion: null });
+  } finally {
+    await receipt;
+  }
+}
+
 async function setPin($, router, tier) {
   const view = router.view ?? (await readView($, router));
   if (view.phase === 'unavailable') return unavailableText(view);
   const mode = await modeOf($, router, view.mode);
   if (mode === 'manual') return 'Routing is off. Turn routing on before pinning a turn.';
-  router.pinPresses += 1;
-  await updateView($, router, { pendingPin: tier, pendingEffort: null });
+  if (!(await queueIntent($, router, { pendingPin: tier, pendingEffort: null })))
+    return 'Pin not queued: session state unavailable.';
   if (router.config.routingEngine === 'shadow') traceControl(router);
   return `${tier} pinned for the next turn and its tool continuations.`;
 }
@@ -1628,7 +1663,7 @@ async function unpin($, router, rendered) {
     return;
   }
   router.pinPresses += 1;
-  await updateView($, router, { pendingPin: null, notice: null });
+  await clearIntent($, router, router.view ?? rendered, { notice: null });
   if (router.config.routingEngine === 'shadow') traceControl(router);
 }
 
@@ -1639,7 +1674,7 @@ async function setEffort($, router, value) {
     if (!view.pendingEffort) return 'No pending effort change.';
     if ([...router.turnPins.values()].includes(router.pinPresses)) return 'The effort change is already being applied.';
     router.pinPresses += 1;
-    await updateView($, router, { pendingEffort: null });
+    await clearIntent($, router, view, {});
     return 'Pending effort change cancelled.';
   }
   if (view.phase === 'unavailable') return unavailableText(view);
@@ -1659,8 +1694,8 @@ async function setEffort($, router, value) {
     return 'Cannot change effort: the served effort is missing or unsupported.';
   const bound = bindEffort(router.config, served, value);
   if (!bound) return 'Cannot change effort: already at the end of the supported effort range.';
-  router.pinPresses += 1;
-  await updateView($, router, { pendingPin: null, pendingEffort: bound });
+  if (!(await queueIntent($, router, { pendingPin: null, pendingEffort: bound })))
+    return 'Effort change not queued: session state unavailable.';
   return bound;
 }
 
@@ -2348,8 +2383,14 @@ async function writeTurnDecision($, router, turnId, selected, version, generatio
 }
 
 function pendingIntent(router, view) {
-  const { pendingPin, pendingEffort } = router.view ?? view;
-  return { pendingPin, pendingEffort, explicit: Boolean(pendingPin || pendingEffort), generation: router.pinPresses };
+  const { pendingPin, pendingEffort, intentVersion } = router.view ?? view;
+  return {
+    pendingPin,
+    pendingEffort,
+    explicit: Boolean(pendingPin || pendingEffort),
+    generation: router.pinPresses,
+    id: intentVersion ?? 0,
+  };
 }
 
 function warnUnratedCatalog($, router, cfg) {
@@ -2535,6 +2576,7 @@ async function decideTurn($, router, e, signal, step) {
     };
     const selected = invalidateChangedRouteCheckpoint(selectEffortOrRoute(cfg, loop, input, e.model, step.wire));
     const alt = shadowForEffort(step, router, loop, selected, traceInput);
+    if (step.wire && explicit) selected.attemptedIntent = step.intent.id;
     selected.engineModel = e.model;
     selected.noAdvice = effortOverride ? loop.noAdvice : outage.streak;
     const written = await writeTurnDecision(
@@ -4436,10 +4478,7 @@ async function publishDispatch($, router, request, send) {
   if (from && decision.route) announceSwitch($, null, send.autoConfig, from, decision);
   for (const choice of wire.choices)
     addDecision(router, request.turnId, decisionRow({ ...choice, decision: observed(choice.decision) }));
-  return updateView($, router, {
-    ...wire.view,
-    ...(consume ? { pendingPin: null, pendingEffort: null } : {}),
-  });
+  return consume ? clearIntent($, router, router.view, wire.view) : updateView($, router, wire.view);
 }
 
 // A lost write must not update the winning loop. Its still-current physical
@@ -4532,7 +4571,7 @@ async function* dispatchStep($, router, e, next, step) {
     const pinPresses = router.turnPins.get(e.turnId);
     if (pinPresses !== undefined) {
       router.turnPins.delete(e.turnId);
-      if (pinPresses === router.pinPresses) await updateView($, router, { pendingPin: null, pendingEffort: null });
+      if (pinPresses === router.pinPresses) await clearIntent($, router, router.view, {});
     }
     return yield* sendRouted($, router, e, next, step);
   }
