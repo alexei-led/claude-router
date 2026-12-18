@@ -98,6 +98,7 @@ Costs are list-price estimates. The [coding agent routing report](docs/reports/r
 | Pin the next turn to a tier            | `/router pin micro\|low\|medium\|high`                                                   |
 | Change the effort of the next turn     | `/router effort up\|down`                                                                |
 | Move one turn from the prompt          | Start it with `morethink`, `highthink`, `maxthink`, `lessthink`, `lowthink` or `nothink` |
+| Summarize this session’s costs and moves | `/router report` |
 | See why each turn ran where it did     | `/router decisions`                                                                      |
 
 The [user guide](docs/user-guide.md#change-routing) lists every control.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Run `/router report` for a summary of this session’s priced replies, estimated cost and moves to cheaper routes. It leaves out prompts and error text.
+
 ## 1.43.0 (2026-12-18)
 
 - With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current selection policy.

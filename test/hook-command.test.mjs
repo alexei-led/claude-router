@@ -26,7 +26,7 @@ test('typeahead after /router offers the words that start with what is typed', a
     ['/router d', ['decisions [n]']],
     ['/router t', ['trace export']],
     ['/router h', ['holds']],
-    ['/router r', ['release <model|account>']],
+    ['/router r', ['report', 'release <model|account>']],
     ['/router release p', []],
     ['/router m', ['mode cost', 'mode balanced', 'mode quality', 'mode default']],
     ['/router mode', ['mode cost', 'mode balanced', 'mode quality', 'mode default']],

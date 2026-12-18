@@ -349,6 +349,7 @@ Type `/router ` and a letter to see the matching words in the prompt.
 | `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it |
 | `/router activities <off\|on>` | Set activity routing. Saved as a project override with **Undo** |
 | `/router line <off\|moves\|all>` | Choose when a turn leaves a [route line](#the-route-line). Default `moves` |
+| `/router report` | Print this session’s recorded costs and routing outcomes |
 | `/router decisions [n]` | Print the last `n` routing decisions. Default 20, from 1 to 60 |
 | `/router holds` | List held models and accounts. See [When a model fails](#when-a-model-fails) |
 | `/router release <model\|account>` | End a hold early |
@@ -406,6 +407,10 @@ After a routed turn the router can add one dim row to the transcript in the band
 No row appears for an interrupted turn, a subagent turn or a turn with routing off. The model never reads the row. `claude --resume` does not bring it back. The setting has no pane control and persists across sessions.
 
 ### Routing decisions
+
+`/router report` prints a local summary you can paste into an issue. It contains counts and cost estimates, not prompts, file names, model names or error messages. **Delete history** resets the counts.
+
+The estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. No priced replies means the cost is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
 
 `/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. It holds no prompt, tool or file text.
 

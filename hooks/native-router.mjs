@@ -213,6 +213,7 @@ import {
   subagentCacheTtl,
   unpricedCause,
 } from '../lib/savings.mjs';
+import { sessionReport } from '../lib/session-report.mjs';
 import {
   addAgentReply,
   agentFrontmatter,
@@ -1807,6 +1808,8 @@ async function runSubcommand($, router, action, value) {
       return {
         text: LINE_MODES.includes(value) ? await setRouteLine($, value) : `Choose line ${LINE_MODES.join(', ')}.`,
       };
+    case 'report':
+      return { text: await reportText($, router) };
     case 'decisions':
       return { text: await decisionsText($, router, value) };
     case 'holds':
@@ -3551,6 +3554,40 @@ async function paneDecisionRows($, router) {
   return [...decisionsAfterReset(record, router.resetAt).rows, ...[...router.turnDecisions.values()].flat()];
 }
 
+async function reportText($, router) {
+  const unavailable = 'Session report could not be read.';
+  try {
+    const sessionId = await $.session.id();
+    const [{ own: usage }, { own: metrics }] = await Promise.all([
+      ownRecord($, router, 'usage'),
+      ownRecord($, router, 'metrics'),
+      loadDecisionRecord($, router),
+    ]);
+    const resetAt = await $.store.get(SAVINGS_RESET_KEY);
+    if (
+      (await $.session.id()) !== sessionId ||
+      usage.sessionId !== sessionId ||
+      metrics.sessionId !== sessionId ||
+      router.decisionRecord?.sessionId !== sessionId
+    )
+      return unavailable;
+    let pending = 0;
+    for (const [id, entries] of router.turnUsage) {
+      if (router.turnActivities.get(id)?.sessionId === sessionId)
+        pending += entries.filter((entry) => !Number.isFinite(resetAt) || entry.at >= resetAt).length;
+    }
+    return sessionReport({
+      usage: usage.record,
+      metrics: metrics.record,
+      decisions: router.decisionRecord.record,
+      resetAt,
+      pending,
+    });
+  } catch {
+    return unavailable;
+  }
+}
+
 async function decisionsText($, router, value) {
   const asked = value === undefined ? 20 : /^\d+$/.test(value) ? Number(value) : 0;
   if (asked < 1) return `Choose decisions 1 to ${MAX_ROWS}, or none for 20.`;
@@ -5261,7 +5298,7 @@ async function initializeSession($, router) {
       await $.command.register({
         name: 'router',
         description:
-          'Open the Router pane, or switch routing: on, off, engine <table|shadow|auto>, pin <tier>, effort <up|down|cancel>, activities <mode>, mode <mode>, line <mode>; decisions [n] lists the last routing decisions; holds lists what is held out of routing, release <model|account> ends a hold.',
+          'Open the Router pane, or switch routing: on, off, engine <table|shadow|auto>, pin <tier>, effort <up|down|cancel>, activities <mode>, mode <mode>, line <mode>; report summarizes this session; decisions [n] lists the last routing decisions; holds lists what is held out of routing, release <model|account> ends a hold.',
         argumentHint: argumentHint(),
         immediate: true,
       });
