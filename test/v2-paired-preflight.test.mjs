@@ -15,9 +15,10 @@ function fixture(overrides = {}) {
     provenance: {
       releaseVersion: '2.0.0',
       expectedReleaseVersion: '2.0.0',
-      checkoutCommit: hash('commit'),
-      expectedCheckoutCommit: hash('commit'),
+      checkoutCommit: hash('commit').slice(0, 40),
+      expectedCheckoutCommit: hash('commit').slice(0, 40),
       pluginSha256: hash('plugin'),
+      expectedPluginSha256: hash('plugin'),
       tuner: 'tuner-a',
     },
     orderSeed: 'frozen-seed-2026',
@@ -44,15 +45,19 @@ test('preflight deterministically emits counterbalanced cells compatible with tr
   assert.deepEqual(result.cells, preflightEffortTrial(input).cells);
   assert.equal(result.plan.length, 5);
   assert.equal(result.cells.length, 25);
+  for (let i = 0; i < ARMS.length; i++)
+    assert.equal(result.cells[ARMS.length + i].arm, result.cells[ARMS.length - i - 1].arm);
   assert.equal(result.reservation.attempts, 50);
   assert.equal(result.reservation.perAttemptUsd, 0.005);
   assert.equal(result.reservation.usd, 0.3);
   assert.ok(result.blockers.includes('self-declared isolation flags are not proof'));
   assert.ok(result.blockers.includes('runtime isolation must be independently verified before any execution'));
   for (const arm of ARMS) assert.equal(result.cells.filter((cell) => cell.arm === arm).length, 5);
-  const positions = Object.fromEntries(ARMS.map((arm) => [arm, Array(5).fill(0)]));
-  for (const cell of result.cells) positions[cell.arm][cell.position - 1]++;
-  for (const counts of Object.values(positions)) assert.deepEqual(counts, [1, 1, 1, 1, 1]);
+  for (const arm of ARMS) {
+    const first = result.cells.find((cell) => cell.arm === arm && cell.repeat === 1);
+    const second = result.cells.find((cell) => cell.arm === arm && cell.repeat === 2);
+    assert.equal(first.position + second.position, ARMS.length + 1);
+  }
   const accountingRows = result.cells.map((cell) => ({ ...cell, passed: true, charges: [] }));
   assert.equal(summarizeTrial(result.plan, accountingRows).complete, true);
 });
@@ -97,8 +102,9 @@ for (const [name, mutate, expected] of [
     'heldout task',
     (x) => {
       x.manifest.tasks[0].split = 'heldout';
+      x.manifest.sha256 = canonicalManifestDigest(x.manifest);
     },
-    'every task needs a dev label',
+    'every task needs a safe dev id',
   ],
   [
     'release mismatch',
@@ -119,7 +125,7 @@ for (const [name, mutate, expected] of [
     (x) => {
       x.holdout.custodian = 'tuner-a';
     },
-    'holdout must have',
+    'holdout needs',
   ],
   [
     'cap too low',
