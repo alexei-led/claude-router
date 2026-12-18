@@ -910,16 +910,16 @@ function reviewClientOf(router, id) {
 async function readView($, router) {
   const view = (await $.state.get(VIEW)).value ?? router.view ?? initialView(await $.session.model());
   if (!view.pendingPin && !view.pendingEffort) return view;
-  // Old views have no ID and can be pending only before the first intent receipt.
-  const receipt = await $.state.get(INTENT).catch(() => null);
+  // A failed read is not proof of retirement. Keep the payload but do not apply
+  // it until a later dispatch can verify both witnesses.
   const id = view.intentVersion ?? 0;
-  if (receipt?.version === id && (id === 0 || receipt.value === true)) {
-    if (router.initialized && router.view?.intentVersion === id) return view;
-    // On reload, the authorized attempt is a second witness if both UI writes lost.
-    const loop = await $.state.get({ ...LOOP, id: 'main' }).catch(() => null);
-    if (loop && loop.value?.attemptedIntent !== id) return view;
-  }
-  return { ...view, pendingPin: null, pendingEffort: null, intentVersion: null };
+  const receipt = await $.state.get(INTENT).catch(() => null);
+  if (receipt && (receipt.version !== id || (id !== 0 && receipt.value !== true)))
+    return { ...view, pendingPin: null, pendingEffort: null, intentVersion: null, intentUnverified: false };
+  const loop = await $.state.get({ ...LOOP, id: 'main' }).catch(() => null);
+  if (loop?.value?.attemptedIntent === id)
+    return { ...view, pendingPin: null, pendingEffort: null, intentVersion: null, intentUnverified: false };
+  return { ...view, intentUnverified: !receipt || !loop };
 }
 
 // The session's mode as held or saved: null when none is saved, undefined when the store cannot be read. Only a saved
@@ -1630,24 +1630,58 @@ async function changeMode($, router, mode) {
 async function queueIntent($, router, choice) {
   const { sessionEpoch } = router;
   const write = ++router.intentWrites;
-  const issued = await $.state.set(INTENT, true).catch(() => null);
+  let issued;
+  try {
+    issued = await $.state.set(INTENT, true);
+  } catch {
+    return false;
+  }
   if (!issued?.isSet || router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
   router.pinPresses += 1;
-  await updateView($, router, { ...choice, intentVersion: issued.version });
+  const stored = router.view ? null : await readView($, router);
+  if (router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
+  const next = { ...(router.view ?? stored), ...choice, intentVersion: issued.version, intentUnverified: false };
+  router.view = { ...router.view, pendingPin: null, pendingEffort: null, intentVersion: null };
+  let saved;
+  try {
+    const snapshot = await $.state.get(VIEW);
+    if (router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) return false;
+    saved = await $.state.set(VIEW, next, { ifVersion: snapshot.version });
+  } catch {
+    saved = null;
+  }
+  if (!saved?.isSet || router.sessionEpoch !== sessionEpoch || write !== router.intentWrites) {
+    if (router.view?.intentVersion === issued.version)
+      router.view = { ...router.view, pendingPin: null, pendingEffort: null, intentVersion: null };
+    return false;
+  }
+  router.view = { ...router.view, ...choice, intentVersion: issued.version, intentUnverified: false };
   return true;
 }
 
 async function clearIntent($, router, view, patch) {
-  // A view write may fail after dispatch. Retire this exact identity independently;
-  // a newer queue write wins even if it requests the very same tier or effort.
-  const receipt =
-    view?.pendingPin || view?.pendingEffort
-      ? $.state.set(INTENT, false, { ifVersion: view.intentVersion ?? 0 }).catch(() => null)
-      : null;
+  const id = view?.intentVersion ?? 0;
+  let receipt;
   try {
-    await updateView($, router, { ...patch, pendingPin: null, pendingEffort: null, intentVersion: null });
+    receipt = view?.pendingPin || view?.pendingEffort ? $.state.set(INTENT, false, { ifVersion: id }) : null;
+  } catch {
+    receipt = null;
+  }
+  try {
+    if (!router.view || (router.view.intentVersion ?? 0) === id) {
+      const cleared = {
+        ...(router.view ?? view),
+        ...patch,
+        pendingPin: null,
+        pendingEffort: null,
+        intentVersion: null,
+      };
+      router.view = cleared;
+      const snapshot = await $.state.get(VIEW);
+      if (router.view === cleared) await $.state.set(VIEW, cleared, { ifVersion: snapshot.version });
+    }
   } finally {
-    await receipt;
+    await Promise.resolve(receipt).catch(() => null);
   }
 }
 
@@ -1665,6 +1699,7 @@ async function setPin($, router, tier) {
 async function unpin($, router, rendered) {
   // A surface can mount from session state before this copy of the hook has a cached view.
   if (!(router.view ?? rendered).pendingPin) return;
+  if (router.view && (rendered.intentVersion ?? 0) !== (router.view.intentVersion ?? 0)) return;
   if ([...router.turnPins.values()].includes(router.pinPresses)) {
     $.ui.toast('The pin is already being applied.');
     return;
@@ -2394,7 +2429,10 @@ async function stageDecision($, router, turnId, selected, { loopVersion, intent,
 }
 
 function pendingIntent(router, view) {
-  const { pendingPin, pendingEffort, intentVersion } = router.view ?? view;
+  const current = router.view?.intentUnverified ? view : (router.view ?? view);
+  const { pendingPin, pendingEffort, intentVersion } = current.intentUnverified
+    ? { pendingPin: null, pendingEffort: null, intentVersion: null }
+    : current;
   return {
     pendingPin,
     pendingEffort,
@@ -4203,6 +4241,7 @@ function paneActions($, router, view) {
 // The session's turns, open run and running agents end with it; the view starts the next session from the counts kept
 // across sessions.
 async function endSession($, router) {
+  router.intentWrites++;
   router.lastServedEffort = null;
   router.firstEffort = null;
   for (const controller of router.controllers) controller.abort();

@@ -105,7 +105,10 @@ for (const action of ['replace', 'unpin', 'cancel effort', 'off']) {
     else if (action === 'off') {
       await command(h, 'off');
       await command(h, 'on');
-    } else await command(h, action === 'replace' ? 'pin low' : 'effort cancel');
+    } else {
+      const response = await command(h, action === 'replace' ? 'pin low' : 'effort cancel');
+      if (action === 'replace') assert.match(response.text, /not.*queued/i);
+    }
     assert.equal(h.view().pendingPin ?? h.view().pendingEffort?.effort, 'high');
     const next = fixture(h);
     await next.event('session.start', { cwd: '/fixture' });
@@ -187,5 +190,178 @@ test('a failed decision log does not requeue a dispatched pin in the same module
   h.$.ui.log = log;
   await turn(h, 'next');
   await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.loop().decision.pinned, false);
+});
+
+test('a failed command payload write cannot acknowledge a replacement', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) =>
+    ref.key === 'view' ? { isSet: false, version: 0 } : set(ref, value, options);
+  assert.match((await command(h, 'pin low')).text, /not.*queued/i);
+});
+
+for (const id of ['intent', 'main']) {
+  test(`a transient ${id} read failure does not erase a queued pin`, async () => {
+    const h = fixture();
+    await start(h);
+    await command(h, 'pin high');
+    const next = fixture(h);
+    const { get } = next.$.state;
+    let failed = false;
+    next.$.state.get = (ref) => {
+      if (!failed && ref.id === id) {
+        failed = true;
+        return Promise.reject(new Error('temporary'));
+      }
+      return get(ref);
+    };
+    await next.event('session.start', { cwd: '/fixture' });
+    assert.equal(failed, true);
+    await turn(next, 'next');
+    await drain(next.step({ ...step, turnId: 'next' }));
+    assert.equal(next.loop().decision.pinned, true);
+  });
+}
+
+test('a synchronous receipt retirement failure does not reapply a dispatched pin', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  const { set } = h.$.state;
+  h.$.state.set = (ref, value, options) => {
+    if (ref.id === 'intent' && value === false) throw new Error('temporary');
+    return set(ref, value, options);
+  };
+  await drain(h.step(step));
+  await turn(h, 'next');
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.loop().decision.pinned, false);
+});
+
+test('a delayed queue acknowledgement cannot cross clear', async () => {
+  const h = fixture();
+  await start(h);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    const saved = await set(ref, value, options);
+    if (ref.id === 'intent' && value === true) {
+      entered.resolve();
+      await release.promise;
+    }
+    return saved;
+  };
+  const queued = command(h, 'pin high');
+  await entered.promise;
+  await h.event('session.end', { reason: 'clear' });
+  release.resolve();
+  assert.match((await queued).text, /not.*queued/i);
+  await turn(h, 'next');
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.loop().decision.pinned, false);
+});
+
+test('a late older view write cannot erase an acknowledged newer pin', async () => {
+  const h = fixture();
+  await start(h);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.key === 'view' && value.pendingPin === 'high') {
+      entered.resolve();
+      await release.promise;
+    }
+    return set(ref, value, options);
+  };
+  const old = command(h, 'pin high');
+  await entered.promise;
+  assert.match((await command(h, 'pin low')).text, /low pinned/);
+  release.resolve();
+  assert.match((await old).text, /not.*queued/i);
+  const next = fixture(h);
+  await next.event('session.start', { cwd: '/fixture' });
+  await turn(next, 'next');
+  await drain(next.step({ ...step, turnId: 'next' }));
+  assert.equal(next.loop().decision.requestedPin, 'low');
+});
+
+test('an unreadable receipt does not replay a dispatched pin after reload', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  const { set } = h.$.state;
+  h.$.state.set = (ref, value, options) => {
+    if (ref.id === 'intent' && value === false) throw new Error('temporary');
+    if (ref.key === 'view' && !value.pendingPin) return Promise.resolve({ isSet: false });
+    return set(ref, value, options);
+  };
+  await drain(h.step(step));
+  const next = fixture(h);
+  const { get } = next.$.state;
+  let failed = false;
+  next.$.state.get = (ref) => {
+    if (!failed && ref.id === 'intent') {
+      failed = true;
+      return Promise.reject(new Error('temporary'));
+    }
+    return get(ref);
+  };
+  await next.event('session.start', { cwd: '/fixture' });
+  await turn(next, 'next');
+  await drain(next.step({ ...step, turnId: 'next' }));
+  assert.equal(next.loop().decision.pinned, false);
+});
+
+for (const id of ['intent', 'main']) {
+  test(`a transient ${id} read failure preserves a queued effort change`, async () => {
+    const h = fixture();
+    await start(h);
+    await drain(h.step(step));
+    await h.event('turn.complete', { turnId: 't1' });
+    await command(h, 'effort up');
+    const next = fixture(h);
+    const { get } = next.$.state;
+    let failed = false;
+    next.$.state.get = (ref) => {
+      if (!failed && ref.id === id) {
+        failed = true;
+        return Promise.reject(new Error('temporary'));
+      }
+      return get(ref);
+    };
+    await next.event('session.start', { cwd: '/fixture' });
+    await turn(next, 'next');
+    await drain(next.step({ ...step, turnId: 'next' }));
+    assert.equal(next.loop().decision.pinned, true);
+    assert.equal(next.requests[0].effort, 'high');
+  });
+}
+
+test('a command whose payload write is still pending cannot be applied', async () => {
+  const h = fixture();
+  await start(h);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { set } = h.$.state;
+  let waiting = true;
+  h.$.state.set = async (ref, value, options) => {
+    if (waiting && ref.key === 'view' && value.pendingPin === 'high') {
+      waiting = false;
+      entered.resolve();
+      await release.promise;
+      return { isSet: false };
+    }
+    return set(ref, value, options);
+  };
+  const queued = command(h, 'pin high');
+  await entered.promise;
+  await drain(h.step(step));
+  release.resolve();
+  assert.match((await queued).text, /not.*queued/i);
   assert.equal(h.loop().decision.pinned, false);
 });

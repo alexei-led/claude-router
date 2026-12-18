@@ -97,3 +97,44 @@ for (const autoPolicy of ['classic', 'effort-first']) {
     assert.ok(!h.loop()?.auto);
   });
 }
+
+for (const [surface, unpin] of Object.entries(cancel)) {
+  test(`a stale ${surface} unpin cannot cancel a newer identical pin`, async () => {
+    const h = harness(JEV_KEY);
+    await start(h);
+    await h.event('command.run', { command: 'router', args: 'pin high' });
+    const old = await unpin(h);
+    await h.event('command.run', { command: 'router', args: 'pin high' });
+    await old();
+    assert.equal(h.view().pendingPin, 'high');
+    await drain(h.step(step));
+    assert.equal(h.loop().decision.pinned, true);
+  });
+}
+
+test('a late unpin view write cannot erase an acknowledged newer pin', async () => {
+  const h = harness(JEV_KEY);
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  const old = await cancel.band(h);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { set } = h.$.state;
+  let waiting = true;
+  h.$.state.set = async (ref, value, options) => {
+    if (waiting && ref.key === 'view' && !value.pendingPin) {
+      waiting = false;
+      entered.resolve();
+      await release.promise;
+    }
+    return set(ref, value, options);
+  };
+  const clear = old();
+  await entered.promise;
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  release.resolve();
+  await clear;
+  const next = harness(JEV_KEY, h.preferences, h.state);
+  await next.event('session.start', { cwd: '/fixture' });
+  assert.equal(next.view().pendingPin, 'high');
+});
