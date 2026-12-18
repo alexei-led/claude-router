@@ -107,7 +107,8 @@ function freeze(repo, baseline, cli) {
     probes,
     system,
     scenario: hash(JSON.stringify(scenario(repo))),
-    base: hash(git(repo, 'archive', revision + ':stage4/base')),
+    // Archiving a tree rather than a commit stamps current time into the tar headers.
+    base: hash(git(repo, 'ls-tree', '-rz', revision + ':stage4/base')),
     setup: hash(gitAsset(repo, 'stage4/steps/3/setup.patch')),
     budget: { probe: 0.5, session: 24 },
     rule: 'second block only if there is a grade difference or Sonnet to Opus to Sonnet',
