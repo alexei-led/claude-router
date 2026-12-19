@@ -4,11 +4,11 @@ export const limits = { requests: 3000, input: 400000000, output: 4000000, usd: 
 const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
 const fields = ['input', 'read', 'write', 'output'];
 const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
-const allowed = (arm, id) => id === sonnet || (arm !== 'native' && id === opus);
+const allowed = (arm, id) => id === sonnet || (['effort-first', 'session', 'episode'].includes(arm) && id === opus);
 
 // A stream can emit several assistant fragments for one request. The final delta,
 // not message_start or the last text fragment, contains the output counter.
-export function observedRequests(events, arm) {
+export function observedRequests(events, arm, paired = false) {
   const requests = [],
     seen = new Set();
   let current = null;
@@ -17,21 +17,27 @@ export function observedRequests(events, arm) {
     const e = event.event;
     if (e.type === 'message_start') {
       const m = e.message;
-      check(!current && m.id && !seen.has(m.id) && allowed(arm, m.model), 'stream identity');
+      check(
+        !current && typeof m.id === 'string' && m.id && !seen.has(m.id) && allowed(arm, m.model),
+        'stream identity',
+      );
       seen.add(m.id);
       current = { id: m.id, model: m.model, usage: { ...m.usage }, final: false };
     }
     if (e.type === 'message_delta') {
-      check(current && validCount(e.usage?.output_tokens), 'stream delta');
+      check(current && (!paired || !current.final) && validCount(e.usage?.output_tokens), 'stream delta');
       Object.assign(current.usage, e.usage);
       current.final = true;
     }
     if (e.type === 'message_stop') {
       check(current?.final, 'missing final usage');
       const u = current.usage;
-      const read = u.cache_read_input_tokens ?? 0,
-        write = u.cache_creation_input_tokens ?? 0;
-      check([u.input_tokens, read, write, u.output_tokens].every(validCount), 'stream tokens');
+      const read = u.cache_read_input_tokens ?? (paired ? null : 0),
+        write = u.cache_creation_input_tokens ?? (paired ? null : 0);
+      check(
+        [u.input_tokens, read, write, u.output_tokens, u.input_tokens + read + write].every(validCount),
+        'stream tokens',
+      );
       requests.push({
         model: current.model,
         input: u.input_tokens + read + write,
@@ -42,11 +48,28 @@ export function observedRequests(events, arm) {
       current = null;
     }
   }
-  const replies = new Map(
-    events
-      .filter((e) => e.type === 'assistant' && e.message?.model !== '<synthetic>')
-      .map((e) => [e.message.id, e.message.model]),
-  );
+  const replies = new Map(),
+    fragments = new Map(),
+    terminal = new Set();
+  for (const e of events) {
+    if (e.type !== 'assistant' || e.message?.model === '<synthetic>') continue;
+    const { id, model } = e.message;
+    check(!replies.has(id) || replies.get(id) === model, 'conflicting reply identity');
+    if (paired) {
+      // One assistant envelope per content block is normal. A repeated envelope or
+      // a second terminal response is not another fragment of the same request.
+      const ids = fragments.get(id) ?? new Set();
+      if (ids.size)
+        check(
+          typeof e.uuid === 'string' && e.uuid && !ids.has(null) && !ids.has(e.uuid) && !terminal.has(id),
+          'duplicate assistant fragment',
+        );
+      ids.add(typeof e.uuid === 'string' && e.uuid ? e.uuid : null);
+      fragments.set(id, ids);
+      if (e.message.stop_reason != null) terminal.add(id);
+    }
+    replies.set(id, model);
+  }
   check(
     !current &&
       requests.length > 0 &&
@@ -54,7 +77,18 @@ export function observedRequests(events, arm) {
       [...seen].every((id, i) => replies.get(id) === requests[i].model),
     'unpaired reply',
   );
-  return requests;
+  if (!paired) return requests;
+  return [...seen].map((id, i) => {
+    const { model, input, read, write, output } = requests[i];
+    return {
+      id,
+      replyId: id,
+      model,
+      replyModel: replies.get(id),
+      final: true,
+      usage: { input: input - read - write, cacheRead: read, cacheWrite: write, output },
+    };
+  });
 }
 
 export function usageOf(result, arm) {
@@ -71,7 +105,7 @@ export function usageOf(result, arm) {
     );
     const price =
       ((model === sonnet ? 2 : 4) * (fresh + read * 0.05 + short * 1.25 + long * 2 + r.outputTokens * 5)) / 1e6;
-    check(Number.isFinite(r.costUSD) && Math.abs(r.costUSD - price) < 1e-6, 'list price mismatch');
+    check(Number.isFinite(r.costUSD) && r.costUSD >= 0 && Math.abs(r.costUSD - price) < 1e-8, 'list price mismatch');
     out.input += fresh + read + short + long;
     out.read += read;
     out.write += short + long;
@@ -79,7 +113,10 @@ export function usageOf(result, arm) {
     out.usd += r.costUSD;
   }
   check(
-    out.usd > 0 && Number.isFinite(result.total_cost_usd) && Math.abs(out.usd - result.total_cost_usd) < 1e-6,
+    fields.every((k) => validCount(out[k])) &&
+      out.usd > 0 &&
+      Number.isFinite(result.total_cost_usd) &&
+      Math.abs(out.usd - result.total_cost_usd) < 1e-8,
     'billing mismatch',
   );
   return out;
@@ -101,7 +138,7 @@ export function quota(events, last, now) {
       five: window?.five_hour?.utilization,
       week: window?.seven_day?.utilization,
       until: Math.min(reset(window?.five_hour?.resetsAt), reset(window?.seven_day?.resetsAt)),
-      at: now,
+      at: e.observedAt ?? now,
     };
     check(
       [fresh.five, fresh.week].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) &&
@@ -193,7 +230,8 @@ export function receipt({ arm, turn, ms, events, result, decisions, jev, previou
       'missing route or advice',
     );
     check(
-      d.route?.startsWith(requests[0].model + '@') &&
+      d.route?.split('@').length === 2 &&
+        d.route.startsWith(requests[0].model + '@') &&
         /@(low|medium|high|xhigh)$/.test(d.route) &&
         /^[a-z-]{1,48}$/.test(d.reason),
       'route mismatch',

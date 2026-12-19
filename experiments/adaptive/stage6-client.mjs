@@ -38,7 +38,7 @@ export function gitAsset(repo, path) {
   return execFileSync('git', ['-C', repo, 'show', revision + ':' + path], { stdio: ['ignore', 'pipe', 'pipe'] });
 }
 export function profile(arm) {
-  requireFact(['native', 'effort-first', 'session'].includes(arm), 'arm');
+  requireFact(['native', 'effort-first', 'session', 'effort-only', 'episode'].includes(arm), 'arm');
   if (arm === 'native') return null;
   const route = (effort) => ({ model: 'sonnet', effort });
   const model = (id, input, capability) => ({
@@ -75,6 +75,11 @@ export function profile(arm) {
       lookbackRequests: 6,
     },
   };
+  if (arm === 'effort-only') {
+    p.routingEngine = 'table';
+    p.autoPolicy = 'classic';
+    delete p.models.opus;
+  }
   const c = loadConfig({ provider: 'stage6', userFile: p });
   requireFact(
     c.mode === 'balanced' &&
@@ -139,8 +144,20 @@ export function decisions(log) {
     const end = raw.indexOf('}');
     if (end < 0) return [];
     try {
-      const { mode, classified, reason, route, pinned, keyword } = JSON.parse(raw.slice(0, end + 1));
-      return [{ mode, classified, reason, route, pinned, keyword }];
+      const { mode, classified, reason, route, pinned, keyword, episode, discovery } = JSON.parse(
+        raw.slice(0, end + 1),
+      );
+      return [
+        {
+          mode,
+          classified,
+          reason,
+          route,
+          pinned,
+          keyword,
+          ...(typeof episode === 'boolean' && typeof discovery === 'boolean' ? { episode, discovery } : {}),
+        },
+      ];
     } catch {
       return [];
     }
@@ -237,7 +254,7 @@ export async function runClient(
     const installed = live ? JSON.parse(readFileSync(join(cfg, 'plugins/installed_plugins.json'), 'utf8')).plugins : {};
     const settings = {
       enabledPlugins: Object.fromEntries(Object.keys(installed).map((id) => [id, false])),
-      availableModels: plugin ? [sonnet, opus] : [sonnet],
+      availableModels: profileData?.models?.opus ? [sonnet, opus] : [sonnet],
       effortLevel: 'xhigh',
       autoUpdates: false,
       permissions: {
@@ -302,17 +319,18 @@ export async function runClient(
     child.stderr.resume();
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     let initialized = false;
-    async function turn(text) {
+    async function turn(text, onIncomplete) {
       const left = deadline - Date.now();
       requireFact(left > 0, 'time stop');
       const timeout = setTimeout(() => child.kill('SIGKILL'), Math.min(left, 900000));
+      const events = [];
       try {
-        const events = [];
         child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
         for (;;) {
           const line = await lines.next();
           requireFact(!line.done, 'unexpected client exit');
           const e = JSON.parse(line.value);
+          if (e.type === 'rate_limit_event') e.observedAt = Date.now();
           if (e.type === 'system' && e.subtype === 'init') {
             if (loopback && !initialized)
               console.error(
@@ -336,6 +354,17 @@ export async function runClient(
             };
           }
         }
+      } catch (error) {
+        if (onIncomplete) {
+          let jev = null;
+          try {
+            jev = readFileSync(debug, 'utf8')
+              .split('\n')
+              .filter((l) => l.includes('api.typesafe.ai')).length;
+          } catch {}
+          onIncomplete(events, jev);
+        }
+        throw error;
       } finally {
         clearTimeout(timeout);
       }
