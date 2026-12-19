@@ -403,6 +403,66 @@ async function runDiscovery(root, url, arm, split = false) {
   return { scenario: 'discovery', arm, split, requests: active.requests, passed: true };
 }
 
+// Exercise the user's actual opt-in. The first high prompt may take one
+// intermediate effort; the next high prompt must not begin another trial.
+async function runEffortStep(root, url, rated) {
+  const dir = join(root, rated ? 'effort-step' : 'standard-auto');
+  const config = join(dir, 'home', '.claude');
+  await mkdir(config, { recursive: true });
+  await writeFile(
+    join(config, 'router.json'),
+    JSON.stringify({
+      classifiers: { jev: { endpoint: `${url}/advice`, keyOption: null } },
+      ...(rated ? { models: { sonnet: { capability: { low: 1, high: 2, xhigh: 2.5 } } } } : {}),
+      policy: { reviewEveryRequests: 0, upgradeVotes: 1 },
+    }),
+  );
+  const file = join(dir, 'probe.txt');
+  await writeFile(file, 'Local routing test.\n');
+  const advice = ['low', 'high', 'high'];
+  active = {
+    requests: [],
+    file,
+    advice,
+    adviceCalls: 0,
+    inspectHistory: true,
+    answers: advice.map((t) => jevResponse(t, { [t]: 1 }, 1, { code: 1 }, 'produce')),
+  };
+  const sonnet = 'claude-sonnet-5-5',
+    opus = 'claude-opus-5-5';
+  const results = await runSession(dir, url, {
+    model: sonnet,
+    effort: 'xhigh',
+    settings: { availableModels: [sonnet, opus] },
+    prompts: [
+      '/router engine auto',
+      'Inspect the fixture.',
+      'Implement the change.',
+      'Complete the harder change.',
+      '/router decisions',
+      '/router engine table',
+    ],
+  });
+  assert.equal(results.length, 6);
+  assert.ok(results.every((r) => !r.is_error));
+  assert.match(results[0].result, /Saved: routing engine table → auto/);
+  assert.match(results.at(-1).result, /Saved: routing engine auto → table/);
+  assert.equal(active.adviceCalls, 3);
+  assert.ok(!active.diagnosticSeen);
+  assert.equal(results.at(-2).result.includes('effort-step'), rated);
+  const expected = [
+    [sonnet, 'low'],
+    [rated ? sonnet : opus, 'xhigh'],
+    [opus, 'xhigh'],
+  ];
+  assert.deepEqual(
+    active.requests.map((r) => [r.model, r.effort]),
+    expected.flatMap((pair) => [pair, pair]),
+    results.at(-2).result,
+  );
+  return { scenario: 'select Auto', rated, requests: active.requests, passed: true };
+}
+
 // Only the local scripted server can request this fixed check of a static test fixture.
 async function runExcursion(root, url, arm, cache) {
   const dir = join(root, `return-${arm}-${cache}`);
@@ -516,6 +576,7 @@ try {
     console.log(JSON.stringify(result));
   } else {
     const reports = [];
+    for (const rated of [true, false]) reports.push(await runEffortStep(root, url, rated));
     for (const [arm, cache] of [
       ['episode', 'disabled'],
       ['session', 'disabled'],

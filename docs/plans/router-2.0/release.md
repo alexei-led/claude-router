@@ -6,6 +6,10 @@ The [first design](README.md) describes that baseline experiment. The next relea
 
 ## Candidate status
 
+The 2.0 interface offers **Table** and **Auto**, not a choice of algorithms. Selecting Auto in a project enables the adaptive path unless the user explicitly set a profile policy. Existing selections do not change on upgrade. Shadow remains a diagnostic command. See [upgrade and rollback](../../user-guide.md#upgrading-from-143).
+
+[Stage 8](stage8-screen.md) tests one intermediate effort before an ordinary model upgrade. The [threshold analysis](../../reports/stage8-contrast.md) shows why a retry can erase the time advantage before it erases the price advantage. A synthetic dispatch test is not a quality result.
+
 The [live four-turn comparison](../../reports/router-2-session-pilot.md) verified different effort paths and passing code checks. It did not establish model switching or a general savings claim. Diagnostic commands affected the routed conversations.
 
 The opt-in candidate is [Episode](../../auto-engine.md#episode-routing). [Session](../../auto-engine.md#session-routing) remains a separate Auto control. Both preserve the effort-first gates. Episode can combine two easy classifier labels at startup and consider a verified return after ordinary dwell. [Stage 7](../../reports/stage7-episode.md) verifies these differences on loopback and tests the assumptions against [Stage 6](../../reports/stage6-ledger.md). In the [16-turn live comparison](../../reports/stage7-episode.md#live-four-arm-results), Episode started lower than Session. Sonnet-only Table cost less and finished faster than both. All four arms passed the one graded task. Speed is observational. Early returns remain a [simulation](../../../experiments/adaptive/return-window.mjs). Router does not request compaction.

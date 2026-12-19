@@ -64,3 +64,14 @@ test('a later explicit user policy wins over a previous Auto selection', async (
   await command(h, 'engine auto');
   assert.equal(await send(await open({ autoPolicy: 'effort-first' }, h)), 'effort-first');
 });
+
+test('switching to Table before rollback keeps the unrelated stored overrides readable by 1.43', async () => {
+  const h = await open();
+  await command(h, 'engine auto');
+  await command(h, 'activities off');
+  await command(h, 'engine table');
+  assert.deepEqual(projectPatch(h), { routingEngine: 'table', activityRouting: 'off' });
+  const restored = await open({}, h);
+  assert.match(await command(restored, 'engine table'), /already table/);
+  assert.equal(restored.view().projectPreferenceError, null);
+});

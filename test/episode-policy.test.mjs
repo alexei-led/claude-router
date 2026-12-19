@@ -224,3 +224,15 @@ for (const provider of Object.keys(PROVIDER_DEFAULTS))
       assert.notEqual(result.target.reason, 'session');
     });
   }
+
+test('a held below-demand upgrade leaves the stronger effort pending in adaptive Auto', () => {
+  const input = fixture();
+  input.incumbent = home;
+  input.state = initialAutoState({ demand: 1 });
+  input.config.models.opus.capability.low = 2;
+  input.advice = advice('high', { high: 1 });
+  const result = proposeAutoRoute({ ...input, wireHold: { model: input.config.models.sonnet.id, effort: 'low' } });
+  assert.equal(result.target.outcome, 'declared-below-demand');
+  assert.deepEqual(result.move.route, { model: 'opus', effort: 'low' });
+  assert.equal(result.state.routedDemand, 1);
+});

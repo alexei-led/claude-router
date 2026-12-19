@@ -195,6 +195,17 @@ The [cost model](../lib/episode-cost.mjs) compares the worker with both the curr
 
 An actual return has move reason `episode-return`. A target with reason `episode` is not evidence that a return ran. The same selection logic runs in candidate replay with an effective Session or Episode catalog and verified model identities. A recorded tool path cannot establish how a different model answers.
 
+### One effort step before switching
+
+When you select **Auto**, Balanced can try a higher effort on the current model for one hard coding turn. The diagnostic reason is `effort-step`. This is a step toward the chosen target, not a new policy. Router never resends a prompt.
+
+- The classifier must confidently raise demand to high for producing code. The current model must be confirmed Sonnet 5.5 at low, medium or high. The normal upgrade must already qualify for Opus 5.5 xhigh.
+- Both routes must be on the plan. Sonnet xhigh must be eligible, cost less at the upper estimate and rate 2.5 for code. The [bundled rating](plans/router-2.0/rating-sources.md#anthropic-preset) of 1.5 does **not** qualify. The [development screen](plans/router-2.0/stage8-screen.md) uses a separate explicit rating, not a new default.
+- The step does not apply on startup, direct reasoning or debugging requests, near the context limit, under plan pressure, or during recovery. Quality does not take this step. Cost keeps its hard exclusions.
+- Demand and the Opus target stay at 3. The accepted level is only 2.5. An ordinary tool continuation keeps the eligible trial route. A fresh review, repeated failure or another hard prompt can take the stronger model. A later drop and new rise in demand can qualify again.
+
+The [retry calculation](reports/stage8-contrast.md) shows why the time to a correct result matters. It supplies no measured probability of success.
+
 ### Move reasons
 
 `decideMove` compares the target with the current route. The table is in evaluation order.
@@ -208,7 +219,7 @@ An actual return has move reason `episode-return`. A target with reason `episode
 | 5 | The target is the same request | | `same-route` |
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
 | 7 | First routed decision of the history | `startup` | `upgrade-pending` |
-| 8 | Demand is above the routed demand | `upgrade` | `upgrade-pending` |
+| 8 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
 | 9 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
 | 10 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
 | 11 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
