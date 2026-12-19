@@ -17,6 +17,7 @@ async function run({
   goal = 'code',
   off = false,
   stale = false,
+  rebound = false,
 } = {}) {
   const file = {
     routingEngine: engine,
@@ -40,13 +41,19 @@ async function run({
   };
   let h = create();
   await h.event('session.start', { cwd: '/fixture' });
-  answering(h, answer('low'), jevResponse('high', { high: 1 }, 1, { [goal]: 1 }, 'reason'), answer('low'));
+  answering(
+    h,
+    answer('low'),
+    jevResponse('high', { high: 1 }, 1, { [goal]: 1 }, 'reason'),
+    ...(rebound ? [jevResponse('micro', { micro: 1 }, 0, { code: 1 }, 'produce')] : []),
+    answer('low'),
+  );
   const states = [];
   const send = async (turnId, index = 0) => {
     await drain(h.step({ ...step, turnId, index, model: sonnet, effort: 'low', messageCount: history.length }));
     states.push(structuredClone(h.loop()));
   };
-  for (const turnId of ['first', 'hard', 'light']) {
+  for (const turnId of ['first', 'hard', 'light', ...(rebound ? ['rebound'] : [])]) {
     if (off && turnId === 'light') {
       for (const args of ['off', 'on']) await h.event('command.run', { command: 'router', args });
       assert.ok(!h.loop()?.episode, 'manual switch retained excursion');
@@ -59,7 +66,7 @@ async function run({
     history.push(user(turnId));
     await h.event('turn.start', { turnId, text: turnId });
     await send(turnId);
-    if (turnId === 'hard') {
+    if (turnId === (rebound ? 'light' : 'hard')) {
       const check = assistant('checking', [activity]);
       check.content[1].input = { command: 'go test ./...' };
       history.push(check, toolResult(passed ? 'ok' : 'failed', { isError: !passed }));
@@ -117,6 +124,15 @@ test('episode and session replay use independent histories for the same graded t
     assert.equal(result.rows.at(-1).pair.model, policy === 'episode' ? sonnet : opus);
     assert.deepEqual(record, before);
   }
+});
+
+test('after verified micro work, rising demand below the peak does not upgrade back to Sonnet', async () => {
+  const { states, pairs } = await run({ rebound: true });
+  assert.equal(states.at(-2).episode.peak, 3);
+  assert.equal(states.at(-2).auto.state.routedDemand, 0);
+  assert.equal(states.at(-1).decision.auto.demand, 1);
+  assert.equal(pairs.at(-1).model, opus);
+  assert.notEqual(states.at(-1).decision.auto.targetReason, 'episode');
 });
 
 test('off and on cannot carry an excursion into a new policy generation', async () => {

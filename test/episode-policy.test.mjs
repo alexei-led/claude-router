@@ -81,6 +81,17 @@ test('an adequate effort on the strong model can yield to a verified cheaper wor
   assert.equal(legacy.move.route.model, 'opus');
 });
 
+test('a rebound below the episode peak cannot send a cheaper return through the upgrade gate', () => {
+  const input = fixture();
+  input.state = { ...initialAutoState({ demand: 1 }), turn: 4 };
+  input.advice = advice('medium', { medium: 1 });
+  input.config.policy.upgradeVotes = 1;
+  const proposal = proposeAutoRoute(input);
+  assert.equal(proposal.demand.level, 2);
+  assert.notEqual(proposal.target.reason, 'episode');
+  assert.equal(proposal.move.route.model, 'opus');
+});
+
 for (const [testCase, patch] of Object.entries({
   'no fresh checkpoint': { downAllowed: false },
   'activity shortcut only': { verified: false },
