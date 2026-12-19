@@ -105,7 +105,7 @@ test('/router engine writes the project engine and answers with the save', async
   const h = await started();
   const answer = await h.event('command.run', { command: 'router', args: 'engine auto' });
   assert.match(answer.text, /Saved: routing engine table → auto\. Applies from the next turn in this project\./);
-  assert.deepEqual(projectPatch(h), { routingEngine: 'auto' });
+  assert.deepEqual(projectPatch(h), { routingEngine: 'auto-v2' });
   assert.equal(h.files.get(CONFIG), '{}');
 });
 

@@ -282,30 +282,24 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 | `shadow` | The same as `table`, and records what `auto` would do |
 | `auto` | `models`, `policy`, `mode`, `autoPolicy` and `autoTuning`. It ignores `routes`, `activities` and `modes` |
 
-To switch one project, run `/router engine auto`. To switch every project, set the key in the profile. `auto` still needs valid `routes`, so you can switch back.
+For one project, run `/router engine auto`. You do not need to edit any file. Use `/router engine table` to go back. Keep valid `routes` in either case.
 
 ### Auto policy
 
-`autoPolicy` is a profile setting. To try effort changes before a model switch, set these two keys in the [profile file](#files-and-precedence):
+**Advanced profiles only.** To use the same adaptive behavior across projects without a saved engine override, put these keys in your [profile](#files-and-precedence):
 
 ```json
 {
   "routingEngine": "auto",
-  "autoPolicy": "effort-first"
+  "autoPolicy": "episode"
 }
 ```
 
-Table and Shadow do not serve the Auto policy. A Shadow capture with `session` or `episode` selected retains the effective catalog for offline comparison. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
+The [adaptive policy](auto-engine.md#episode-routing) includes [session startup and limits](auto-engine.md#session-routing). In Cost it excludes Claude Opus and Fable and caps Claude Sonnet and Haiku at xhigh. An incompatible override can stop a request. Use `/router off` for manual control.
 
-For ordinary work, Auto tries a rated effort on the current model before it changes models. [The exceptions](auto-engine.md#effort-first) include startup, recovery, and payment and quality preferences. Without adequate capability ratings, this policy cannot choose an effort by capability. It does not guarantee lower cost.
+An explicit profile `autoPolicy` always wins. To follow the pane's Auto choice, remove that key, reload the plugin and select Auto. Project files cannot set this key. Table and Shadow never serve an Auto policy.
 
-To try [episode routing](auto-engine.md#episode-routing), set `"routingEngine": "auto"` and `"autoPolicy": "episode"`. It inherits the Session limits, remembers the previous working model after an escalation and tests whether returning after a verified checkpoint pays for both directions. Set `"autoPolicy": "session"` to turn this experiment off without changing the engine. Remove the key before downgrading to a build that does not recognize it.
-
-To try [session routing](auto-engine.md#session-routing), set `"routingEngine": "auto"` and `"autoPolicy": "session"`. It fits a first route for easy work and allows a quick effort increase on the next prompt. It uses additional [capability priors](evidence.md#session-coverage). In Cost it excludes Claude Opus and Fable, and limits Claude Sonnet and Haiku to xhigh. A conflicting override can stop the request. Use `/router off` for manual control. Response time is observational, not a routing input.
-
-To try [goal-first startup](auto-engine.md#goal-first), set `"autoPolicy": "goal-first"`. This experimental policy builds on effort-first. It can raise the first effort on the same model for code reasoning in balanced mode. It uses the existing classifier answers. Higher effort can cost more or take longer. No quality gain has been measured.
-
-Set `"autoPolicy": "effort-first"` to disable the startup change. Remove `autoPolicy` to return to classic Auto. Remove the key before installing an older version of Router. Older versions reject unknown keys.
+**Compatibility.** A bare `"routingEngine": "auto"` in a file or an existing 1.43 selection means `classic`. The pane and command distinguish a new selection from an old one. The profile also accepts the released [effort-first](auto-engine.md#effort-first) override and the [goal-first](auto-engine.md#goal-first) and [session](auto-engine.md#session-routing) experiment controls. You do not need to choose between them. See [rollback](user-guide.md#upgrading-from-143).
 
 ### Auto presets
 

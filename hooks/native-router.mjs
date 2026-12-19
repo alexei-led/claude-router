@@ -145,11 +145,13 @@ import { adviceOutage, CLASSIFIER_OUTAGE, sameTaskOf } from '../lib/policy.mjs';
 import {
   applyRoutingEdits,
   applyRoutingPatch,
+  applyStoredRouting,
   ProjectSettingError,
   projectFileNotice,
   readRoutingPreference,
   routingConflict,
   routingEdits,
+  SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
 import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
 import { startedSince } from '../lib/records.mjs';
@@ -1193,11 +1195,11 @@ async function readProjectFile($, scope, name, parse) {
   }
 }
 
-async function projectPreference($, scope, base) {
+async function projectPreference($, scope, base, adaptive) {
   if (!scope) return readRoutingPreference(undefined, '', base);
   try {
     const raw = await $.store.get(scope.key);
-    return { ...readRoutingPreference(raw, scope.identity, base), raw };
+    return { ...readRoutingPreference(raw, scope.identity, base, adaptive), raw };
   } catch {
     return {
       record: null,
@@ -1211,7 +1213,8 @@ async function projectPreference($, scope, base) {
 async function loadProjectRouting($, { config, profile, userFile }, overlay) {
   const resolved = await projectScope($, profile, config.provider);
   const scope = resolved?.key ? resolved : null;
-  const trusted = applyEvidenceOverlay(applyBundledEvidence(config, userFile), overlay, userFile);
+  const rated = (cfg) => applyEvidenceOverlay(applyBundledEvidence(cfg, userFile), overlay, userFile);
+  const trusted = rated(config);
   const shared = await readProjectFile($, scope, 'router.json', readProjectMode);
   const sharedMode = shared.value?.mode ?? null;
   const inherited = sharedMode === null ? trusted : { ...trusted, mode: sharedMode };
@@ -1221,9 +1224,15 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
     return { config: applied, mode: patch.mode ?? null, settings: Object.keys(patch) };
   });
   const base = local.value?.config ?? inherited;
+  // Build both catalogs from the trusted profile, never from a project's routes or an already rated model.
+  const adaptive =
+    scope && !userFile?.autoPolicy
+      ? { ...base, autoPolicy: 'episode', models: rated({ ...config, autoPolicy: 'episode' }).models }
+      : null;
   return {
     scope,
     base,
+    adaptive,
     sharedMode,
     profileMode: userFile?.mode ?? null,
     localMode: local.value?.mode ?? null,
@@ -1233,7 +1242,7 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
       shared.error ?? (shared.value?.error && `${shared.value.error}; edit or remove it and reload plugins`),
       local.error,
     ].filter(Boolean),
-    preference: await projectPreference($, scope, base),
+    preference: await projectPreference($, scope, base, adaptive),
   };
 }
 
@@ -1891,10 +1900,14 @@ async function routerCommand($, router, args) {
 }
 
 // `/router engine <name>` and `/router activities <mode>` share the pane's project write and Undo.
+function engineChange(router, engine) {
+  if (engine === 'auto' && router.project?.adaptive && !episodePolicy(router.config)) return SELECTED_AUTO;
+  return engine === router.config.routingEngine ? null : engine;
+}
 async function setEngine($, router, engine) {
   const view = router.view ?? (await readView($, router));
   if (view.phase === 'unavailable') return unavailableText(view);
-  if (engine === router.config.routingEngine) return `Engine is already ${engine}.`;
+  if (!engineChange(router, engine)) return `Engine is already ${engine}.`;
   await paneActions($, router, view).engine(engine);
   return router.view.notice;
 }
@@ -4162,7 +4175,7 @@ async function changeProjectPreference($, router, intent) {
     );
   if (router.projectWrite) return notice('A project routing change is already in progress.');
   const run = Promise.resolve().then(async () => {
-    const current = await projectPreference($, scope, project.base);
+    const current = await projectPreference($, scope, project.base, project.adaptive);
     if (intent.refresh)
       return adoptProjectPreference($, router, project, current, {
         notice: current.error ? `Ignored: ${current.error}.` : 'Project routing preferences refreshed.',
@@ -4178,7 +4191,7 @@ async function changeProjectPreference($, router, intent) {
     if (patch === null) return conflict();
     let config;
     try {
-      config = applyRoutingPatch(project.base, patch, true);
+      config = applyStoredRouting(project.base, patch, project.adaptive);
     } catch {
       return notice('Not saved: the overrides do not make a valid routing configuration. Review the pending changes.');
     }
@@ -4342,8 +4355,11 @@ function paneActions($, router, view) {
     },
     engine: (engine) => {
       const from = router.config.routingEngine;
-      if (engine === from || !ROUTING_ENGINES.includes(engine)) return undefined;
-      return write(`routing engine ${from} → ${engine}`, { routingEngine: engine });
+      const routingEngine = engineChange(router, engine);
+      if (!routingEngine || !ROUTING_ENGINES.includes(engine)) return undefined;
+      return write(from === engine ? 'updated Auto for this project' : `routing engine ${from} → ${engine}`, {
+        routingEngine,
+      });
     },
     refreshProject: () => save({ refresh: true }),
     confirmProjectClear: (asked) => {

@@ -154,7 +154,7 @@ Run `/router` or select **Router** on the band. Without a UI, as in `claude -p`,
 
 Every tab shares the same frame:
 
-- A header: `Router`, the classifier status, the engine control (**table**, **shadow**, **auto**) and **On** and **Off**.
+- A header: `Router`, the classifier status, the engine control (**table** or **auto**, plus **shadow** while diagnostics are active) and **On** and **Off**.
 - A warnings line under the tabs: an ignored project config, a native fallback, missing classifier credentials, or [routes Auto cannot rank](evidence.md#unrated-routes).
 - A save bar at the bottom of **Routes** and **Policy**.
 
@@ -329,6 +329,16 @@ The hover controls need a pointer. From the keyboard use `/router off` or the pa
 ![Usage over 7 days: the difference against unrouted, a cost table whose rows add up, tokens, cost by activity, cost by day and the cell worth a look](router-pane-usage.svg)
 
 </details>
+
+## Upgrading from 1.43
+
+No migration is required. Table remains the default. Existing Auto selections keep their behavior until you choose Auto again.
+
+- For automatic model and effort selection, run `/router engine auto` in the project. Start with Balanced. The change applies on the next turn. Use **Undo** to restore the previous choice.
+- If you set `autoPolicy` yourself, that setting still wins. See [advanced profile settings](configuration.md#auto-policy) to remove an override.
+- To go back to Table, run `/router engine table`. To use your own model without routing, run `/router off`.
+
+**Before reinstalling 1.43**, switch each project where you selected the new Auto back to Table. Otherwise 1.43 ignores that project's saved overrides because it cannot read the new selection. Remove any 2.0-only profile settings before restarting the older plugin.
 
 ## Change routing
 
