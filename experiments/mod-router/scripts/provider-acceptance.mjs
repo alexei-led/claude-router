@@ -10,12 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../../lib/config.mjs';
 import { canonicalModel } from '../../../lib/providers.mjs';
 import { jevResponse } from '../../../test/helpers.mjs';
-
 import { rehearse } from '../../adaptive/route-rehearsal.mjs';
+import { observedRequests } from '../../adaptive/stage6-evidence.mjs';
 
 const plugin = fileURLToPath(new URL('../../../', import.meta.url));
 let active;
 let serial = 0;
+const verify = 'node --test checkpoint.test.mjs';
 const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -55,7 +56,8 @@ const server = createServer(async (req, res) => {
       .writeHead(200, { 'content-type': 'application/json' })
       .end(
         JSON.stringify(
-          active.answer ??
+          active.answers?.[active.adviceCalls - 1] ??
+            active.answer ??
             (active.reasoning
               ? jevResponse(choice, { [choice]: 1 }, 0, { code: 1 }, 'reason')
               : jevResponse(choice, { [choice]: 1 })),
@@ -98,27 +100,37 @@ const server = createServer(async (req, res) => {
       stop_reason: null,
       usage: {
         input_tokens: 100,
-        cache_read_input_tokens: 800,
+        cache_read_input_tokens: active.noCache ? 0 : 800,
         ...(active.provider === 'zai' ? {} : { cache_creation_input_tokens: 0 }),
         output_tokens: 1,
       },
     },
   });
-  if (!afterTool && body.tools?.some((t) => t.name === 'Read')) {
+  const tool = active.check ? 'Bash' : 'Read';
+  // One extra check on the hard turn puts the ninth promoted request just before the next user turn.
+  if ((!afterTool || (active.check && active.requests.length === 4)) && body.tools?.some((t) => t.name === tool)) {
     active.pending = `toolu_probe_${serial}`;
     send('content_block_start', {
       index: 0,
-      content_block: { type: 'tool_use', id: active.pending, name: 'Read', input: {} },
+      content_block: { type: 'tool_use', id: active.pending, name: tool, input: {} },
     });
     send('content_block_delta', {
       index: 0,
-      delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: active.file }) },
+      delta: {
+        type: 'input_json_delta',
+        partial_json: JSON.stringify(active.check ? { command: verify } : { file_path: active.file }),
+      },
     });
   } else {
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'OK' } });
   }
   send('content_block_stop', { index: 0 });
+  if (active.check && afterTool && !active.pending) {
+    send('content_block_start', { index: 1, content_block: { type: 'text', text: '' } });
+    send('content_block_delta', { index: 1, delta: { type: 'text_delta', text: ' done' } });
+    send('content_block_stop', { index: 1 });
+  }
   send('message_delta', {
     delta: { stop_reason: active.pending ? 'tool_use' : 'end_turn', stop_sequence: null },
     usage: { output_tokens: 8 },
@@ -134,7 +146,7 @@ async function runSession(
 ) {
   const home = join(dir, 'home');
   const config = join(home, '.claude');
-  const tools = nativeFallback ? '' : 'Read';
+  const tools = nativeFallback ? '' : active.check ? 'Bash' : 'Read';
   const env = {
     PATH: process.env.PATH,
     HOME: home,
@@ -166,7 +178,7 @@ async function runSession(
       ...(native ? [] : ['--plugin-dir', plugin]),
       '--tools',
       tools,
-      ...(tools ? ['--allowedTools', tools] : []),
+      ...(tools ? ['--allowedTools', active.check ? `Bash(${verify})` : tools] : []),
       '--strict-mcp-config',
       '--mcp-config',
       '{"mcpServers":{}}',
@@ -176,6 +188,7 @@ async function runSession(
       '--output-format',
       'stream-json',
       '--verbose',
+      ...(active.check ? ['--include-partial-messages'] : []),
       '--model',
       model,
       ...(nativeFallback ? ['--fallback-model', nativeFallback] : []),
@@ -332,8 +345,8 @@ async function runAuto(root, url, autoPolicy, reasoning = false) {
 
 // Same prompts and ratings, fresh homes. Only the native arm has no plugin at all.
 // The two policy arms here share this checkout; a release comparison needs a separately verified binary.
-async function runDiscovery(root, url, arm) {
-  const dir = join(root, `discovery-${arm}`);
+async function runDiscovery(root, url, arm, split = false) {
+  const dir = join(root, `discovery-${arm}-${split}`);
   const config = join(dir, 'home', '.claude');
   const model = 'claude-sonnet-5-5';
   const native = arm === 'native';
@@ -353,6 +366,7 @@ async function runDiscovery(root, url, arm) {
   const file = join(dir, 'solution.go');
   await writeFile(file, 'package checkpoint\n');
   active = { requests: [], file, advice: ['low', 'medium', 'medium', 'high'], adviceCalls: 0, inspectHistory: true };
+  if (split) active.answers = [jevResponse('low', { low: 0.55, micro: 0.4, medium: 0.05 })];
   const prompts = ['Inspect the starter.', 'Implement the change.', 'Check the result.', 'Explain the trade-off.'];
   // Collect route evidence only after the last user turn.
   if (!native) prompts.push('/router decisions', '/router report');
@@ -375,7 +389,10 @@ async function runDiscovery(root, url, arm) {
     assert.ok(results.at(-2).result.includes(`${arm} · demand`));
     assert.match(results.at(-1).result, /Recent decisions: 8 of 8 replies priced/);
   }
-  const expected = arm === 'session' ? ['low', 'high', 'high', 'high'] : ['xhigh', 'xhigh', 'xhigh', 'xhigh'];
+  const expected =
+    arm === 'episode' || (arm === 'session' && !split)
+      ? ['low', 'high', 'high', 'high']
+      : ['xhigh', 'xhigh', 'xhigh', 'xhigh'];
   assert.deepEqual(
     active.requests.map((r) => [r.model, r.effort, r.afterTool]),
     expected.flatMap((e) => [
@@ -383,7 +400,69 @@ async function runDiscovery(root, url, arm) {
       [model, e, true],
     ]),
   );
-  return { scenario: 'discovery', arm, requests: active.requests, passed: true };
+  return { scenario: 'discovery', arm, split, requests: active.requests, passed: true };
+}
+
+// Only the local scripted server can request this fixed check of a static test fixture.
+async function runExcursion(root, url, arm, cache) {
+  const dir = join(root, `return-${arm}-${cache}`);
+  const config = join(dir, 'home', '.claude');
+  await mkdir(config, { recursive: true });
+  await writeFile(join(dir, 'checkpoint.test.mjs'), "import assert from 'node:assert/strict'; assert.equal(1+1,2);\n");
+  await writeFile(
+    join(config, 'router.json'),
+    JSON.stringify({
+      routingEngine: 'auto',
+      autoPolicy: arm,
+      classifiers: { jev: { endpoint: `${url}/advice`, keyOption: null } },
+      models: {
+        haiku: { capability: {} },
+        fable: { capability: {} },
+        sonnet: { capability: { low: 1, high: 2 } },
+        opus: { capability: { low: 1.5, medium: 2, xhigh: 3 } },
+      },
+      cache: { mode: cache },
+      policy: { upgradeVotes: 1, reviewEveryRequests: 0 },
+    }),
+  );
+  const advice = ['low', 'high', 'low', 'low', 'low', 'low'];
+  active = {
+    requests: [],
+    advice,
+    adviceCalls: 0,
+    check: true,
+    noCache: cache === 'disabled',
+    inspectHistory: true,
+    answers: advice.map((t) => jevResponse(t, { [t]: 1 }, 1, { code: 1 }, t === 'high' ? 'reason' : 'produce')),
+  };
+  const model = 'claude-sonnet-5-5',
+    opus = 'claude-opus-5-5';
+  const events = [];
+  const results = await runSession(dir, url, {
+    model,
+    events,
+    settings: { availableModels: [model, opus] },
+    prompts: [...advice.map((_, i) => `Check milestone ${i + 1}.`), '/router decisions'],
+  });
+  assert.ok(!active.diagnosticSeen && results.every((r) => !r.is_error && !r.permission_denials?.length));
+  assert.equal(active.adviceCalls, advice.length);
+  const checked = events
+    .filter((e) => e.type === 'user')
+    .flatMap((e) => e.message.content)
+    .filter((b) => b.type === 'tool_result' && !b.is_error);
+  assert.equal(checked.length, advice.length + 1);
+  assert.deepEqual(
+    observedRequests(events, arm, true).map((row) => row.model),
+    active.requests.map((row) => row.model),
+  );
+  const returns = arm === 'episode' && cache === 'disabled';
+  assert.deepEqual(
+    active.requests.map((r) => r.model),
+    [model, model, ...Array(9).fill(opus), ...(returns ? [model, model] : [opus, opus])],
+    results.at(-1).result,
+  );
+  assert.equal(results.at(-1).result.includes('episode-return'), returns);
+  return { scenario: 'verified excursion', arm, cache, requests: active.requests, passed: true };
 }
 
 // This checks the real native handoff only. The Router's hold and next route require StopFailure delivery, which
@@ -437,6 +516,13 @@ try {
     console.log(JSON.stringify(result));
   } else {
     const reports = [];
+    for (const [arm, cache] of [
+      ['episode', 'disabled'],
+      ['session', 'disabled'],
+      ['episode', 'explicit'],
+    ])
+      reports.push(await runExcursion(root, url, arm, cache));
+    for (const arm of ['session', 'episode']) reports.push(await runDiscovery(root, url, arm, true));
     for (const arm of ['native', 'effort-first', 'session']) reports.push(await runDiscovery(root, url, arm));
     for (const policy of ['classic', 'effort-first']) reports.push(await runAuto(root, url, policy));
     for (const policy of ['effort-first', 'goal-first']) reports.push(await runAuto(root, url, policy, true));

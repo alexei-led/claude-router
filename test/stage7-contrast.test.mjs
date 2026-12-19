@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { profile } from '../experiments/adaptive/stage6-client.mjs';
 import { compareLedger, comparePilot, returnSensitivity } from '../experiments/adaptive/stage7-contrast.mjs';
+import { loadConfig } from '../lib/config.mjs';
+import { routeCacheKey } from '../lib/cost.mjs';
+import { episodeCost } from '../lib/episode-cost.mjs';
 
 const ledger = JSON.parse(
   readFileSync(new URL('../experiments/mod-router/results/stage6-ledger.json', import.meta.url)),
@@ -133,4 +137,30 @@ test('reconstructed deltas match both committed reports without pooling', () => 
   }
   assert.equal(ledgerReport.sessionVsNative54.wallMs, null);
   assert.equal(ledgerReport.sessionVsRelease60.wallMs, ledger.full.session.wallMs - ledger.full['effort-first'].wallMs);
+});
+
+test('the live cost gate refuses both observed turn-16 contexts even with long, output-heavy work', () => {
+  const config = loadConfig({ provider: 'stage7', userFile: profile('episode') });
+  const from = { model: 'opus', effort: 'xhigh' },
+    to = { model: 'sonnet', effort: 'low' };
+  const now = 100000;
+  for (const { arm, first } of ledger.returnInputs) {
+    const entry = first.find((r) => r.turn === 16);
+    const away = returnSensitivity(ledger, arm).requestsAwayOnSonnetReturn;
+    const facts = {
+      contextTokens: entry.input,
+      requests: away + 1,
+      models: {
+        [routeCacheKey(config, from)]: { lastAt: now, requests: away + 1, prefixTokens: entry.read },
+        [routeCacheKey(config, to)]: { lastAt: now, requests: 1, prefixTokens: entry.input },
+      },
+    };
+    for (const horizon of [1, 5, returnSensitivity(ledger, arm).requests, 64]) {
+      for (const outputTokens of [0, entry.output, 65536]) {
+        const cost = episodeCost(config, { from, to, now, facts, horizon, outputTokens });
+        assert.equal(cost.status, 'keep');
+        near(cost.shortMissUsd, (7.8 * entry.input + 3.8 * entry.read) / 1e6);
+      }
+    }
+  }
 });

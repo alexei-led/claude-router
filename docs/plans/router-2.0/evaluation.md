@@ -51,6 +51,10 @@ Keep [Biome restrictions](../../../biome.json), [store call tests](../../../test
 
 The [three-arm public pilot](../../reports/router-2-session-pilot.md) tested the session candidate separately from the frozen goal-first protocol. It covers startup and effort changes, not cross-model economics. In the next wave, never run a diagnostic in a scored conversation before its last user turn. Confirm with a canary that neither the classifier nor the main model can see a preceding diagnostic. If evidence is missing, stop rather than relabel a native response.
 
+### Stage 7: separate startup from return
+
+[Stage 7](../../reports/stage7-episode.md) compares historical receipts at matched horizons and tests a return with and without explicit caching. Keep the fixed Sonnet, Sonnet-only Table, Session Auto and Episode Auto arms separate from the earlier goal-first protocol. A 16-turn screen tests startup and the first graded task. Only the 60-turn workload covers all four tasks. Neither workload supplies the native foreground check required for a discretionary return. Do not shorten dwell or count the external grader as a routing signal.
+
 ### Public development cases
 
 The [offline comparison](../../../experiments/adaptive/development-comparison.mjs) tests 15 hand-written [work descriptions](../../../experiments/adaptive/work-signals-cases.mjs) against a demand-only rule. It is not the live goal-first policy. Reproduce the rows from the repository root:

@@ -295,7 +295,7 @@ To switch one project, run `/router engine auto`. To switch every project, set t
 }
 ```
 
-Table and Shadow do not serve the Auto policy. A Shadow capture with `session` selected retains the effective catalog for offline comparison. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
+Table and Shadow do not serve the Auto policy. A Shadow capture with `session` or `episode` selected retains the effective catalog for offline comparison. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
 
 For ordinary work, Auto tries a rated effort on the current model before it changes models. [The exceptions](auto-engine.md#effort-first) include startup, recovery, and payment and quality preferences. Without adequate capability ratings, this policy cannot choose an effort by capability. It does not guarantee lower cost.
 

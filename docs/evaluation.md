@@ -188,6 +188,8 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 **Goal-first startup.** A second loopback pair supplies the same medium code-reasoning answer to both policies. Effort-first starts on Opus at `medium`. Goal-first starts on Opus at `xhigh`. Both take `xhigh` on the second turn. In each run, `/router report` counts four priced replies without another classifier call or model request. These are synthetic responses, unlike the [1.43.0 Go workload](reports/router-1.43.0-go.md).
 
+**Episode routing.** The [Stage 7 checks](reports/stage7-episode.md) compare Session and Episode on identical split classifier votes and on a scripted promotion. The loopback server asks the real client to run a fixed local Node test. After nine Opus requests, Episode returns to Sonnet with caching disabled but stays on Opus with explicit caching. These checks verify dispatch, not provider quality or savings.
+
 **Long-context ledger.** [Stage 6](reports/stage6-ledger.md) ran 60 turns each on released effort-first and the session candidate. Both escalated to Opus once, passed 35/35 checks and never returned. The native arm has only 54 verified turns. The report separates the shared prefix, complete routed sessions and a modeled round trip.
 
 **Multi-turn session pilot.** [Native vs 1.43 vs Session Auto](reports/router-2-session-pilot.md) covered 18 four-turn conversations and 36 passing code checks. Requested effort differed, but all replies came from Sonnet. Diagnostic commands entered the routed histories, so the cost and time comparisons are exploratory.
