@@ -10,7 +10,8 @@ from pathlib import Path
 stage_tar=base64.b64decode(sys.stdin.readline().strip(), validate=True)
 workspace=json.loads(sys.stdin.readline())
 step=int(sys.stdin.readline())
-reference=sys.stdin.readline().strip() == 'reference'
+mode=sys.stdin.readline().strip()
+reference=mode in ('reference','standalone','broken')
 os.environ['PATH']='/tmp/bin:'+os.environ['PATH']
 root=Path('/tmp/stage6')
 root.mkdir()
@@ -32,11 +33,12 @@ assets=root/'stage4'
 work=Path('/tmp/workspace')
 if reference:
     shutil.copytree(assets/'base',work)
-    for n in range(1,step+1):
+    steps = range(1,step+1) if mode == 'reference' else ([step] if mode == 'standalone' else [])
+    for n in steps:
         if n == 3:
             subprocess.run(['git','-C',str(work),'apply',str(assets/'steps/3/setup.patch')],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         patch=assets/f'steps/{n}/reference.patch'
-        if n == 2: patch=assets/'scenario/refseq/step2.patch'
+        if n == 2 and mode == 'reference': patch=assets/'scenario/refseq/step2.patch'
         if n == 4: patch=assets/'scenario/refseq/step4.patch'
         subprocess.run(['git','-C',str(work),'apply',str(patch)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 else:
@@ -57,13 +59,16 @@ if not isinstance(g['passed'],int) or not isinstance(g['total'],int) or not isin
 print(json.dumps({'passed':g['passed'],'total':g['total'],'step_pass':g['step_pass'],'race':g['race'],'buildFailed':bool(g['build_failures']),'timedOut':bool(g['timeouts'])},separators=(',',':')))
 `;
 
-function grade(experimentRoot, workspace, step, reference) {
+function grade(experimentRoot, workspace, step, mode) {
+  const reference = mode !== 'candidate';
   requireFact(Number.isInteger(step) && step >= 1 && step <= 4, 'invalid step');
   if (!reference) requireFact(lstatSync(workspace).isDirectory(), 'unsafe workspace root');
   const files = reference ? {} : ledgerFiles(workspace);
   const assets = ['stage4/grade4.py', `stage4/steps/${step}/hidden`];
   if (step === 4) assets.push('stage4/steps/4/benchmark-baseline.json');
-  if (reference)
+  if (mode === 'standalone') assets.push('stage4/base', `stage4/steps/${step}/reference.patch`);
+  if (mode === 'broken') assets.push('stage4/base');
+  if (mode === 'reference')
     assets.push(
       'stage4/base',
       'stage4/scenario/refseq',
@@ -83,7 +88,7 @@ function grade(experimentRoot, workspace, step, reference) {
       source.toString('base64'),
       JSON.stringify(files),
       String(step),
-      reference ? 'reference' : 'candidate',
+      mode,
       '',
     ].join('\n');
     const result = spawnSync(
@@ -121,5 +126,11 @@ function grade(experimentRoot, workspace, step, reference) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-export const gradeLedger = (experimentRoot, workspace, step) => grade(experimentRoot, workspace, step, false);
-export const gradeLedgerReference = (experimentRoot, step) => grade(experimentRoot, null, step, true);
+export const gradeLedger = (experimentRoot, workspace, step) => grade(experimentRoot, workspace, step, 'candidate');
+export const gradeLedgerReference = (experimentRoot, step) => grade(experimentRoot, null, step, 'reference');
+
+// Standalone controls use the pristine base and exactly one task's original reference, only inside Docker.
+export function gradeLedgerStandalone(experimentRoot, step, reference) {
+  requireFact([1, 2].includes(step) && typeof reference === 'boolean', 'invalid standalone control');
+  return grade(experimentRoot, null, step, reference ? 'standalone' : 'broken');
+}

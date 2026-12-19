@@ -137,15 +137,15 @@ export function stage7Receipt(arm, turn, event, prior, ms, saveEvidence) {
   return { entry, next: { ids, total, modelUsage: result.modelUsage, rate: entry.rate, jev: event.jev } };
 }
 
-function planFor(repo, cli, turns) {
-  check([16, 60].includes(turns), 'turn limit');
+function planFor(repo, cli, turns, screen = null, out = null) {
+  check(screen ? turns === 2 : [16, 60].includes(turns), 'turn limit');
   const rev = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const codeDir = join(root, 'experiments/adaptive');
   const code = Object.fromEntries(
     readdirSync(codeDir)
       .filter(
         (f) =>
-          /^stage[67]-.*\.mjs$/.test(f) ||
+          (screen ? /^stage[678]-.*\.mjs$/ : /^stage[67]-.*\.mjs$/).test(f) ||
           ['checkpoint-grader.mjs', 'checkpoint-grade.sh', 'checkout-proof.mjs'].includes(f),
       )
       .sort()
@@ -155,7 +155,7 @@ function planFor(repo, cli, turns) {
   check(version === '2.1.352', 'client drift');
   const policies = Object.fromEntries(arms.map((a) => [a, hash(JSON.stringify(profile(a)))]));
   const limits =
-    turns === 60
+    screen ? screen.limits : turns === 60
       ? { usd: 100, requests: 2000, input: 280000000, output: 2600000, jev: 270, ms: 21600000, session: 24 }
       : { usd: 24, requests: 500, input: 40000000, output: 600000, jev: 75, ms: 5400000, session: 5 };
   return {
@@ -170,8 +170,9 @@ function planFor(repo, cli, turns) {
     policies,
     version,
     client: digest(cli),
-    schedule,
-    seed,
+    schedule: screen ? screen.schedule : schedule,
+    seed: screen ? screen.seed : seed,
+    ...(screen ? { screen: screen.identity, leadIn: screen.leadIn, controls: screen.verifyControls(repo, out) } : {}),
     probe,
     system,
     tasks: hash(JSON.stringify(scenario(repo))),
@@ -207,56 +208,61 @@ export function checkRoom(rows, now, start, limits, reserve, opening, initialRat
       key + ' stop',
     );
   }
-  const rate = rows.length ? rows.at(-1).rate : initialRate;
+  const rate = opening && initialRate ? initialRate : rows.length ? rows.at(-1).rate : initialRate;
   checkRate(rate, now);
   if (opening) check(rate.five <= 0.5 && rate.week <= 0.6, 'quota start stop');
 }
 
-async function main() {
+export async function main(screen = null) {
   process.umask(0o077);
   const [op, output, experiment, exe, count, expectedDigest] = process.argv.slice(2);
-  check(op === 'freeze' || /^live-[1-8]$/.test(op), 'expected freeze or explicitly authorized live-N');
+  check(op === 'freeze' || (screen ? /^live-[1-9]$/ : /^live-[1-8]$/).test(op), 'expected freeze or explicitly authorized live-N');
   const out = realpathSync(output),
     repo = realpathSync(experiment),
     cli = realpathSync(exe);
   const path = join(out, 'plan.json'),
-    plan = planFor(repo, cli, Number(count)),
+    plan = planFor(repo, cli, Number(count), screen, out),
     { limits, version } = plan;
   if (op === 'freeze') {
     save(path, plan);
-    console.log('frozen', digest(path), schedule);
+    console.log('frozen', digest(path), plan.schedule);
     return;
   }
   check(JSON.stringify(read(path)) === JSON.stringify(plan), 'plan drift');
   const manifest = digest(path),
     n = Number(op.slice(5)),
-    arm = schedule[n - 1],
-    preflight = n <= 4;
+    cell = screen ? screen.schedule[n - 1] : null,
+    arm = screen ? cell.arm : schedule[n - 1],
+    preflight = screen ? cell.probe : n <= 4;
   // An operator must separately approve this frozen plan and its turn-boundary stop semantics.
   check(expectedDigest === manifest, 'frozen digest required');
-  const initialRate = n === 1 ? read(join(out, 'opening-rate.json')) : null;
+  const initialRate = screen ? read(join(out, `opening-rate-${n}.json`)) : n === 1 ? read(join(out, 'opening-rate.json')) : null;
   const prior = Array.from({ length: n - 1 }, (_, i) => read(join(out, 'run-' + (i + 1) + '.json')));
   check(
     prior.every(
       (r, i) =>
         r.complete &&
         r.n === i + 1 &&
-        r.arm === schedule[i] &&
+        r.arm === (screen ? screen.schedule[i].arm : schedule[i]) &&
+        (!screen || (r.task === screen.schedule[i].task && r.preflight === screen.schedule[i].probe)) &&
         r.manifest === manifest &&
-        r.turns.length === (i < 4 ? 1 : plan.turns),
+        r.turns.length === (screen ? (screen.schedule[i].probe ? 1 : 2) : i < 4 ? 1 : plan.turns),
     ),
     'prior incomplete',
   );
   const previous = prior.flatMap((r) => r.turns),
     start = prior[0]?.start ?? Date.now(),
     cap = preflight ? 0.5 : limits.session;
+  if (screen) checkRoom([], Date.now(), start, limits, { usd: cap }, true, initialRate);
   checkRoom(previous, Date.now(), start, limits, { usd: cap }, true, initialRate);
   const dir = join(out, 'run-' + n);
   mkdirSync(dir, { mode: 0o700 });
   const workspace = seedWorkspace(repo, dir);
-  const run = { n, arm, manifest, preflight, complete: false, turns: [], grades: [], start };
+  const run = { n, arm, manifest, preflight, ...(screen ? { task: cell.task } : {}), complete: false, turns: [], grades: [], start };
   run.opened = Date.now();
-  const tasks = preflight ? [{ number: 1, kind: 'q', prompt: probe }] : scenario(repo).slice(0, plan.turns);
+  const tasks = preflight ? [{ number: 1, kind: 'q', prompt: probe }] : screen
+    ? screen.selectTasks(scenario(repo), cell.task)
+    : scenario(repo).slice(0, plan.turns);
   try {
     await runClient(
       {
@@ -319,6 +325,8 @@ async function main() {
           entry.snapshot = hash(JSON.stringify(ledgerFiles(workspace)));
           entry.changed = before !== entry.snapshot;
           if (task.kind === 'q') check(!entry.changed, 'read-only task edited source');
+          if (screen && !preflight && k === 1)
+            check(entry.tools.includes('Read') && entry.requests.every((r) => r.model === 'claude-sonnet-5-5'), 'lead-in model');
           if (preflight)
             check(
               entry.tools.includes('Read') &&
@@ -340,13 +348,14 @@ async function main() {
       },
     );
     if (!preflight) {
+      if (screen) run.contrast = screen.contrast(run.turns);
       check(run.grades.length === (plan.turns === 60 ? 4 : 1), 'missing checkpoint');
       if (plan.turns === 60) {
         run.analysis = analyzeLedger(run.turns);
         check(run.analysis.complete, 'analysis incomplete');
       }
     }
-    check(JSON.stringify(planFor(repo, cli, plan.turns)) === JSON.stringify(plan), 'source drift');
+    check(JSON.stringify(planFor(repo, cli, plan.turns, screen, out)) === JSON.stringify(plan), 'source drift');
     run.complete = true;
   } catch (e) {
     run.error = /^Stage6: [a-zA-Z0-9 -]+$/.test(e.message) ? e.message : 'driver or grading failure';
