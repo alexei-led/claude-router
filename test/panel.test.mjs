@@ -68,7 +68,7 @@ test('the pane header is one line: the on/off pair with its o and f hotkeys, the
     const [first] = screen(tree);
     assert.equal(
       first,
-      `ROUTER  [ ${expected[0][1]} ] [ ${expected[1][1]} ]  engine [ table ] [ shadow ] [ auto ]  Jev ready · 347 ms`,
+      `ROUTER  [ ${expected[0][1]} ] [ ${expected[1][1]} ]  engine [ table ] [ auto ]  Jev ready · 347 ms`,
       mode,
     );
   }

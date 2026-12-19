@@ -6,7 +6,7 @@ import { addTurnRow, decisionLines, decisionRow, readDecisions } from '../lib/de
 import { renderPanel } from '../lib/panel.mjs';
 import { bandSegments } from '../lib/ui/model/band.mjs';
 import { decisionsOf } from '../lib/ui/model/decisions.mjs';
-import { ELEMENTS, quiet } from './harness.mjs';
+import { controls, ELEMENTS, quiet } from './harness.mjs';
 
 const classic = { ...DEFAULTS, routingEngine: 'auto' };
 const effort = { ...classic, autoPolicy: 'effort-first' };
@@ -37,28 +37,48 @@ const row = (auto, reason = 'dwell-held') =>
     },
   });
 
-test('only effective effort-first Auto changes the engine chip', () => {
-  assert.ok(chip(effort).includes(' auto · effort-first '));
-  for (const config of [
-    classic,
-    { ...classic, autoPolicy: 'bad' },
-    { ...effort, routingEngine: 'shadow' },
-    { ...effort, routingEngine: 'table' },
-  ])
-    assert.ok(!chip(config).some((value) => value.includes('effort-first')));
+test('all automatic policies show one Auto chip; Table and Shadow retain their controls', () => {
+  for (const autoPolicy of ['classic', 'effort-first', 'goal-first', 'session', 'episode'])
+    assert.ok(chip({ ...classic, autoPolicy }).includes(' auto '), autoPolicy);
+  assert.ok(!chip({ ...effort, routingEngine: 'table' }).includes(' auto '));
+  assert.ok(chip({ ...effort, routingEngine: 'shadow' }).includes(' shadow '));
 });
 
-test('goal-first identifies the policy on both surfaces and keeps the recorded target reason', () => {
-  const config = { ...classic, autoPolicy: 'goal-first' };
-  const decision = row({ policy: 'goal-first', targetReason: 'goal-first', move: 'startup' }, 'startup');
-  const stored = readDecisions({ version: 1, since: 1, rows: [decision] }).rows;
-  assert.match(decisionLines(stored)[0], /goal-first.*target.*goal-first/);
-  assert.match(decisionsOf(config, stored).turns[0].why, /goal-first target/);
-  for (const surface of ['terminal', 'desktop']) {
-    const options = { surface, columns: 160, now: 100 };
-    const actions = new Proxy({}, { get: () => () => {} });
-    assert.match(JSON.stringify(renderPanel(ELEMENTS, config, view, null, actions, options)), /Goal-first Auto/);
-    assert.match(JSON.stringify(renderBand(ELEMENTS, config, view, null, options, actions)), /auto · goal-first/);
+test('normal surfaces hide internal policy labels while diagnostics retain them', () => {
+  for (const autoPolicy of ['effort-first', 'goal-first', 'session', 'episode']) {
+    const config = { ...classic, autoPolicy };
+    const decision = row({ policy: autoPolicy, targetReason: autoPolicy, move: 'startup' }, 'startup');
+    const stored = readDecisions({ version: 1, since: 1, rows: [decision] }).rows;
+    assert.ok(decisionLines(stored)[0].includes(autoPolicy));
+    assert.match(decisionsOf(config, stored).turns[0].why, /preferred target/);
+    const routeSnapshot = {
+      engine: 'auto',
+      route: 'sonnet@high',
+      targetReason: autoPolicy,
+      outcome: 'meets-demand',
+      demand: 1,
+      requirement: 1,
+      capability: 1,
+      dwellAllowed: true,
+      checkpoint: 'met',
+      candidates: [],
+    };
+    for (const surface of ['terminal', 'desktop']) {
+      const options = { surface, columns: 160, now: 100 };
+      const actions = new Proxy({}, { get: () => () => {} });
+      const panel = JSON.stringify(
+        renderPanel(ELEMENTS, config, { ...view, routeSnapshot, decisionRows: stored }, null, actions, options),
+      );
+      const band = JSON.stringify(renderBand(ELEMENTS, config, view, null, options, actions));
+      const forbidden =
+        autoPolicy === 'session'
+          ? /Session Auto|session target|auto · session|· session ·/
+          : new RegExp(autoPolicy, 'i');
+      assert.doesNotMatch(panel, forbidden, `${surface} ${autoPolicy}`);
+      assert.doesNotMatch(band, forbidden, `${surface} ${autoPolicy}`);
+      assert.match(panel, /preferred route/);
+      assert.match(band, /auto/);
+    }
   }
 });
 
@@ -94,8 +114,8 @@ test('decision lines distinguish a held target from a selected target without cl
   const auto = { policy: 'effort-first', targetReason: 'effort-first', move: 'dwell-held' };
   const held = decisionsOf(effort, [row(auto, 'dwell-held')]).turns[0].why;
   const selected = decisionsOf(effort, [row({ ...auto, move: 'downgrade' }, 'downgrade')]).turns[0].why;
-  assert.match(held, /effort-first target/);
-  assert.match(selected, /effort-first target/);
+  assert.match(held, /preferred target/);
+  assert.match(selected, /preferred target/);
   assert.notEqual(held, selected);
   assert.match(decisionLines([row(auto)])[0], /effort-first.*target.*dwell-held/);
   assert.doesNotMatch(decisionLines([row({})])[0], /effort-first/);
@@ -120,8 +140,9 @@ test('terminal and graphical surfaces render the shared explanation without muta
   for (const surface of ['terminal', 'desktop']) {
     const panel = renderPanel(ELEMENTS, effort, view, null, actions, { surface, columns: 160, now: 100 });
     const band = renderBand(ELEMENTS, effort, view, null, { surface, columns: 160, now: 100 }, actions);
-    assert.match(JSON.stringify(panel), /Effort-first Auto/);
-    assert.match(JSON.stringify(band), /auto · effort-first/);
+    assert.doesNotMatch(JSON.stringify(panel), /Effort-first Auto/);
+    assert.match(JSON.stringify(band), /auto/);
+    assert.doesNotMatch(JSON.stringify(band), /effort-first/);
   }
   assert.equal(writes, 0);
   assert.deepEqual(effort, originalConfig);
@@ -194,4 +215,29 @@ test('classic and shadow review coalescing retains its existing contract', () =>
     });
   assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@low', 2)).length, 2);
   assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@medium', 2)).length, 1);
+});
+
+test('normal picker offers Table and Auto; active Shadow stays visible and can be exited on both surfaces', () => {
+  for (const surface of ['terminal', 'desktop']) {
+    for (const engine of ['table', 'auto', 'shadow']) {
+      const picked = [];
+      const tree = renderPanel(
+        ELEMENTS,
+        { ...DEFAULTS, routingEngine: engine },
+        view,
+        null,
+        { ...quiet, engine: (value) => picked.push(value) },
+        { surface, columns: 160 },
+      );
+      const text = JSON.stringify(tree);
+      const buttons = controls(tree).filter((one) => one.key === 'engine-table' || one.key === 'engine-auto');
+      assert.equal(buttons.length, 2, `${surface} ${engine}`);
+      for (const button of buttons) button.onPress();
+      assert.deepEqual(picked, ['table', 'auto']);
+      assert.match(text, /engine-table/);
+      assert.match(text, /engine-auto/);
+      if (engine === 'shadow') assert.match(text, /engine-shadow/);
+      else assert.doesNotMatch(text, /engine-shadow/);
+    }
+  }
 });
