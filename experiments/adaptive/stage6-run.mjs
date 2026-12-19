@@ -145,7 +145,8 @@ function carryForward(dir, plan) {
   for (const arm of ['session', 'effort-first'])
     check(old.proofs[arm].pluginSha256 === plan.proofs[arm].pluginSha256, 'runtime changed');
   const resumed = !!old.recovery;
-  const numbers = resumed ? [1, 4] : [1, 2, 3, 4];
+  const routedOnly = !!old.recovery?.lastRate;
+  const numbers = routedOnly ? [4] : resumed ? [1, 4] : [1, 2, 3, 4];
   const receipts = numbers.map((n) => join(dir, label(n) + '.json'));
   const records = receipts.map(get);
   check(
@@ -162,11 +163,13 @@ function carryForward(dir, plan) {
       last.counters.length === 1 &&
       last.models.length === 1 &&
       last.models[0] === sonnet &&
-      (resumed
-        ? last.turn === 29 &&
-          failed.error === 'Stage6: tool boundary' &&
-          last.toolKinds.includes('mcp__ledger__verbose')
-        : last.turn === 15 && last.toolKinds.length === 0),
+      (routedOnly
+        ? last.turn === 55 && failed.error === 'Stage6: stream and usage disagree'
+        : resumed
+          ? last.turn === 29 &&
+            failed.error === 'Stage6: tool boundary' &&
+            last.toolKinds.includes('mcp__ledger__verbose')
+          : last.turn === 15 && last.toolKinds.length === 0),
     'unexpected interruption',
   );
   const probes = records.slice(0, -1).flatMap((r) => r.turns);
@@ -201,6 +204,7 @@ function carryForward(dir, plan) {
     spent,
     elapsedMs,
     ...(resumed ? { lastRate: failed.turns.at(-1).rate } : {}),
+    ...(routedOnly ? { routedOnly: true, matchedPrefix: 54, authorized: [5, 6] } : {}),
   };
 }
 async function main() {
@@ -230,12 +234,15 @@ async function main() {
   const lastRate = plan.recovery?.lastRate;
   const skipRefresh = lastRate && !existsSync(join(dir, label(1))) && n !== 1;
   if (lastRate && n === 1) check(lastRate.until <= Date.now(), 'previous quota window still active');
-  if (skipRefresh && n === 4)
+  const routedOnly = plan.recovery?.routedOnly === true;
+  if (skipRefresh && n === (routedOnly ? 5 : 4))
     check(
       lastRate.until > Date.now() && lastRate.five <= 0.5 && lastRate.week <= 0.6,
       'prior window expired or exhausted',
     );
-  const order = plan.recovery ? [...(skipRefresh ? [] : [1]), 4, 5, 6, 7, 8, 9] : schedule.map((_, i) => i + 1);
+  const order = plan.recovery
+    ? [...(skipRefresh ? [] : [1]), ...(routedOnly ? [5, 6] : [4, 5, 6, 7, 8, 9])]
+    : schedule.map((_, i) => i + 1);
   check(order.includes(n), 'no repeated classifier probes');
   const prior = order.filter((i) => i < n).map((i) => get(join(dir, label(i) + '.json')));
   check(
@@ -330,6 +337,33 @@ async function main() {
             ],
             freshQuota: event.events.some((e) => e.type === 'rate_limit_event'),
           };
+          // Preserve numeric stream observations even if reconciliation rejects the turn.
+          const usage = (e) =>
+            [e?.input_tokens, e?.cache_read_input_tokens, e?.cache_creation_input_tokens, e?.output_tokens].map((n) =>
+              Number.isSafeInteger(n) && n >= 0 ? n : null,
+            );
+          put(join(work, 'stream-' + number + '.json'), {
+            messages: event.events
+              .filter((e) => e.event?.type === 'message_start' || e.event?.type === 'message_delta')
+              .map((e) => ({
+                type: e.event.type,
+                model: ['claude-sonnet-5-5', 'claude-opus-5-5'].includes(e.event.message?.model)
+                  ? e.event.message.model
+                  : null,
+                usage: usage(e.event.message?.usage ?? e.event.usage),
+              })),
+            turnUsage: usage(event.result.usage),
+            counters: current.counters,
+            models: current.models,
+            prices: Object.values(event.result.modelUsage ?? {}).map((r) => [
+              r.costUSD,
+              r.cacheCreationEphemeral5mInputTokens,
+              r.cacheCreationEphemeral1hInputTokens,
+            ]),
+            lastDecision:
+              event.decisions.at(-1)?.route?.match(/^claude-(?:sonnet|opus)-5-5@(?:low|medium|high|xhigh)$/)?.[0] ??
+              null,
+          });
           const { entry, total } = receipt({
             arm,
             turn: number,
