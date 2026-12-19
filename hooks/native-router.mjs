@@ -3124,21 +3124,27 @@ function observeSessionSpeed(router, next, { cfg, loop, request, response, at, t
       outputTokens: usage.output_tokens,
       cacheReadTokens: usage.cache_read_input_tokens,
     };
-    router.speed = recordSpeed(router.speed, observation);
-    const view = router.view;
-    if (
-      view?.activeTurnId === turnId &&
-      view.routeSnapshot?.engine === 'auto' &&
-      Array.isArray(view.routeSnapshot.candidates)
-    )
-      router.view = {
-        ...view,
-        routeSnapshot: {
-          ...view.routeSnapshot,
-          candidates: speedRows(router.speed, observation, view.routeSnapshot.candidates, cfg),
-        },
-      };
+    router.speed = { samples: recordSpeed(router.speed?.samples, observation), observation, turnId };
   }
+}
+
+// Only decorate the render copy: the view shared with the engine survives a reload.
+function paneSnapshot(router, view) {
+  const { speed, config } = router;
+  const snapshot = view.routeSnapshot;
+  if (
+    !speed ||
+    !view.routeDetails ||
+    !sessionPolicy(config) ||
+    speed.turnId !== view.activeTurnId ||
+    snapshot?.engine !== 'auto' ||
+    !Array.isArray(snapshot.candidates)
+  )
+    return snapshot;
+  return {
+    ...snapshot,
+    candidates: speedRows(speed.samples, { ...speed.observation, at: Date.now() }, snapshot.candidates, config),
+  };
 }
 
 // Publish usage only after the reply wins its versioned write. On a conflict,
@@ -4443,6 +4449,7 @@ function paneActions($, router, view) {
 // The session's turns, open run and running agents end with it; the view starts the next session from the counts kept
 // across sessions.
 async function endSession($, router) {
+  router.speed = null;
   router.intentWrites++;
   router.lastServedEffort = null;
   router.firstEffort = null;
@@ -6252,6 +6259,7 @@ export function register(on, options) {
       });
     }
     view.decisionRows = await paneDecisionRows($, router);
+    view.routeSnapshot = paneSnapshot(router, view);
     // A Set up's key help hides by itself once the credentials it asks for are there; an Edit's waits for Done.
     const open = view.keyHelp;
     const keyHelp =

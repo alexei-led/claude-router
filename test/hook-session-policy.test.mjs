@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replayEffortFirst, replayTable } from '../lib/replay.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, press, start, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, T0, user } from './helpers.mjs';
 
 const native = 'claude-opus-5-5';
@@ -126,9 +126,16 @@ test('three successful comparable replies display an observed median without cha
     h.requests.map((r) => r.effort),
     ['low', 'low', 'low'],
   );
-  const candidates = h.view().routeSnapshot.candidates;
-  assert.equal(candidates.find((c) => c.target)?.medianMs, 180);
-  assert.ok(candidates.filter((c) => !c.target).every((c) => c.medianMs === null));
+  await press(h, 'route-details');
+  const pane = async () => texts(await h.render()).join(' ');
+  assert.match(await pane(), /180 ms median/);
+  assert.match(await pane(), /speed unknown/);
+  assert.doesNotMatch(JSON.stringify([...h.state.values()]), /medianMs|elapsedMs/);
+  await press(h, 'tab-usage');
+  await press(h, 'delete-history');
+  await press(h, 'delete-confirm');
+  await press(h, 'tab-now');
+  assert.doesNotMatch(await pane(), /180 ms median/);
 });
 
 test('a mixed-provider catalog does not acquire an implicit Claude preference', async () => {
