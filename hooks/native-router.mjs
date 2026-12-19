@@ -6004,6 +6004,24 @@ async function startSession($, router, e) {
   await noticeUnavailable($, router, e);
 }
 
+function excludesMainRequest(router, send, request) {
+  const cfg = send.autoConfig;
+  if (!cfg || router.view?.mode === 'manual') return false;
+  const mode = cfg.routingMode?.mode ?? cfg.mode;
+  const hold =
+    sessionPolicy(cfg) && mode === 'cost' && !send.unverifiedFirst && router.firstEffort?.sessionId === send.sessionId
+      ? wireHoldFor(router, cfg, request)
+      : null;
+  // Direct per-message requests use their held effort. An aliased request
+  // can have either wire behavior: neither interpretation can evade Cost.
+  const effective = holdWirePair(request, hold);
+  const routed = request.model === send.routedModel;
+  if (!autoModelAllowed(cfg, request.model, mode, routed, effective.effort)) return true;
+  if (!hold || !Object.hasOwn(cfg.models, request.model)) return false;
+  const aliasEffort = takesEffortPerMessage(cfg.models[request.model]?.id) ? hold.effort : request.effort;
+  return aliasEffort !== effective.effort && !autoModelAllowed(cfg, request.model, mode, routed, aliasEffort);
+}
+
 export function register(on, options) {
   const router = createRouter(options);
 
@@ -6081,16 +6099,7 @@ export function register(on, options) {
   on('turn.step', async function* ($, e, next) {
     let sent = false;
     const blocked = new Error('No eligible model: this routing mode excludes the requested model.');
-    const excluded = (request) =>
-      send.autoConfig &&
-      router.view?.mode !== 'manual' &&
-      !autoModelAllowed(
-        send.autoConfig,
-        request.model,
-        send.autoConfig.routingMode?.mode ?? send.autoConfig.mode,
-        request.model === send.routedModel,
-        request.effort,
-      );
+    const excluded = (request) => excludesMainRequest(router, send, request);
     const send = async function* (request) {
       if (excluded(request)) throw blocked;
       sent = true;
