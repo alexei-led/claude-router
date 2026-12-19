@@ -40,6 +40,7 @@ import {
   editActivity,
   effectiveRoutes,
   effortFirst,
+  episodePolicy,
   loadConfig,
   MIGRATION_HINT,
   MIN_CLAUDE_CODE,
@@ -1658,6 +1659,7 @@ async function changeMode($, router, mode) {
           {
             ...loaded.value,
             hasRoutedDecision: hasRoutedDecision(loaded.value),
+            ...(loaded.value.episode ? { episode: null } : {}),
             auto: null,
             turnId: null,
             decision: null,
@@ -2593,6 +2595,9 @@ function prepareActivity($, router, wire, start, decision) {
       modeSource: routingMode.source,
       origin,
       classified: advice?.choice ?? null,
+      ...(episodePolicy(cfg)
+        ? { episode: decision.auto?.targetReason === 'episode', discovery: decision.auto?.targetReason === 'session' }
+        : {}),
       tier: decision.tier,
       reason: decision.reason,
       route: `${decision.model}@${decision.effort ?? 'session'}`,
@@ -3142,6 +3147,15 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
   let observed = observeAndLearn(router, cfg, loop, {
+    episodeStep:
+      episodePolicy(cfg) && !loop.decision.pinned && !loop.decision.keyword && !loop.decision.effortOverride
+        ? {
+            reason: loop.decision.reason,
+            demand: loop.decision.auto?.demand,
+            first: request.index === 0,
+            choice: loop.auto?.advice?.choice,
+          }
+        : null,
     usage: response.usage,
     requestedModel: request.model,
     effort: request.effort ?? null,
@@ -4982,6 +4996,7 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
     loop = {
       ...loop,
       ...(loop.discovery ? { discovery: false } : {}),
+      ...(loop.episode ? { episode: null } : {}),
       lastRoute: fresh.lastRoute,
       lastActivity: fresh.lastActivity,
       route: fresh.route,

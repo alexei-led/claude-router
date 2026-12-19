@@ -183,6 +183,18 @@ A tier pin is a demand, not a model name. In Cost a requested override that cann
 
 The [early return simulation](../experiments/adaptive/return-window.mjs) tests one, six, seven, eight, nine and twenty requests away. Live routing keeps its usual votes, dwell and checkpoint requirements. Router does not initiate compaction.
 
+### Episode routing
+
+The experimental `episode` policy extends [session routing](#session-routing). It does not change existing profiles. The first easy request can also qualify on the **combined** probability of micro and low if the chosen pair meets the mode-adjusted low requirement. A confident single-label launch is unchanged. The policy adds no classifier question.
+
+A confirmed main reply establishes a working model. A cross-model upgrade or escalation starts an excursion. The router remembers the prior model ID and output count, the responding model, the peak demand and the request cursor. No prompt or tool text enters that record. A second user request with both tier and demand at least as high makes the stronger model the new worker. A tool continuation is not a new user request. A manual switch, compaction, fallback, pin, missing reply or version change cannot grant a return.
+
+After a demand drop, Auto still tries an adequate effort on the current model. It can nominate the worker instead only after dwell, a fresh successful verification command, sufficient votes and downgrade probability. An activity shortcut such as a read-only turn is not enough. A new edit invalidates a check. No optional return during a hold, review, tool step, progress update, payment preference or recovery. Both models must remain eligible, rated and in the same billing class. At 75% of either context window, or with unknown context, the return waits. This is a pressure guard, not a prediction of when the host will compact. Router does not initiate compaction.
+
+The [cost model](../lib/episode-cost.mjs) compares the worker with both the current and the proposed same-model efforts. The assumed horizon is `downgradeHorizonTurns` main requests, bounded to 1–64. Context and rates stay fixed. The output scenario uses the smaller of the last observed output lengths on the two models. It also checks short work, an unproved prefix, no useful output, later cache expiry and a cold switch back to the stronger model. A write is charged once per miss. Each scenario must beat staying by more than $0.000001. Unknown prices, automatic caches, ambiguous evidence or a tie cannot authorize a return. These conservative assumptions often keep a strong model on long Claude histories. Timing is displayed, not used to authorize a switch.
+
+An actual return has move reason `episode-return`. A target with reason `episode` is not evidence that a return ran. The same selection logic runs in candidate replay with an effective Session or Episode catalog and verified model identities. A recorded tool path cannot establish how a different model answers.
+
 ### Move reasons
 
 `decideMove` compares the target with the current route. The table is in evaluation order.
@@ -260,7 +272,7 @@ The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.
 
-A `start` or `review` decision row then carries `alt`. An `auto` row records `policy` for `effort-first`, `goal-first` and `session`. Classic rows omit it. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
+A `start` or `review` decision row then carries `alt`. An `auto` row records `policy` for `effort-first`, `goal-first`, `session` and `episode`. Classic rows omit it. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
 
 | Field | Meaning |
 | --- | --- |

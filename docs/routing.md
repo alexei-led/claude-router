@@ -143,6 +143,7 @@ Three engines choose the route. Select one with `/router engine table|shadow|aut
 
 - `auto` does not use the route table, activity cells or mode policy patches. The mode becomes a preset. Pins still obey its hard limits.
 - With [effort-first](configuration.md#auto-policy), Auto tries to keep the current model for ordinary work. The default Auto policy is `classic`.
+- With [episode routing](auto-engine.md#episode-routing), Auto can return to its working model after a verified check if the estimate covers both the return and a possible switch back. It keeps Session's limits.
 - With [session routing](auto-engine.md#session-routing), a fresh, confidently easy Claude request can start on Haiku high in Cost, Sonnet low in Balanced or Sonnet high in Quality. Only an eligible, rated pair qualifies.
 - A target is not a move. The gates still protect the running route.
 - `shadow` needs a fresh conversation for a complete trace ([export and replay](evaluation.md#export-and-replay)).

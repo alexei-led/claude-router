@@ -30,8 +30,8 @@ test('Stage 6 public aggregate direction: apparent saving reverses with cold re-
   near(result.coldReentryUsd, 0.3088);
 });
 
-test('a positive synthetic case beats stay even with cold re-entry and short-work adversary', () => {
-  const result = calc({ outputTokens: 100_000 });
+test('a positive synthetic case beats stay even with no output and disabled caching', () => {
+  const result = calc({ outputTokens: 100_000 }, { ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'disabled' } });
   assert.equal(result.status, 'favorable');
   assert.ok(result.shortColdReentryUsd < 0);
   assert.ok(result.coldReentryUsd < 0);
@@ -141,4 +141,10 @@ test('the function is deterministic and never mutates caller facts', () => {
     };
     assert.equal(calc({}, bad).status, 'unknown', field);
   }
+});
+
+test('a large past answer cannot hide a cold start and a short next reply', () => {
+  const cost = calc({ outputTokens: 100000 });
+  assert.equal(cost.status, 'keep');
+  assert.ok(cost.expiryUsd > 0);
 });

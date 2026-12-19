@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With `"autoPolicy": "episode"`, Auto can recognize an easy start when the classifier splits its vote between micro and low. After a harder step it checks whether returning to the previous model makes sense, including the cost of switching back.
 - With `"autoPolicy": "session"`, Auto can start easy work on a lighter route and raise effort sooner on the next prompt. In Cost, it refuses Opus and Fable and limits Sonnet and Haiku to xhigh. Existing profiles do not change.
 - Session Auto uses more model ratings, including exact Synthetic IDs. Candidates marks provisional ratings and shows recent response times when comparable replies exist. Timing does not change live routing.
 - With `"autoPolicy": "goal-first"`, Auto can raise the first effort on the same model for code reasoning in balanced mode. This experiment needs capability ratings. Existing profiles keep their current policy.
