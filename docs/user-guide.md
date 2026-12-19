@@ -196,7 +196,7 @@ SESSION  since 14:18 · 86 replies · 6 agents · 9 switches  ● 1 running  [ b
 - Replies on a model with no list price show `no priced replies: cost unknown`.
 - **Route switches** count turns whose model or effort differed from the turn before. A pin is not a switch.
 
-**Shadow engine.** In `shadow`, Table serves the request and Auto only proposes. **Why this route** compares the two. Press `d` or select **Candidates** to list up to eight routes from the latest Auto assessment, with capability, billing and reasons. **RECENT DECISIONS** shows the last five turns with the shadow agreement count. Use `/router decisions` for the full rows.
+**Shadow engine.** In `shadow`, Table serves the request. The proposals come from classic Auto, not the new Auto selection. **Why this route** compares the two. Press `d` or select **Candidates** to list up to eight routes from the latest Auto assessment, with capability, billing and reasons. **RECENT DECISIONS** shows the last five turns with the shadow agreement count. Use `/router decisions` for the full rows.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-now-decisions-dark.png">

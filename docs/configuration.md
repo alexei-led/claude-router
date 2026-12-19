@@ -279,7 +279,7 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 | Value | Uses |
 | --- | --- |
 | `table` | `routes`, `activities`, `policy` and `modes` |
-| `shadow` | The same as `table`, and records what `auto` would do |
+| `shadow` | The same as `table`, with proposals from classic Auto, not the new Auto selection |
 | `auto` | `models`, `policy`, `mode`, `autoPolicy` and `autoTuning`. It ignores `routes`, `activities` and `modes` |
 
 For one project, run `/router engine auto`. You do not need to edit any file. Use `/router engine table` to go back. Keep valid `routes` in either case.

@@ -73,7 +73,7 @@ The router compares routes, not labels. If a new activity resolves to the route 
 
 ## Modes
 
-One setting trades cost against answer quality. It moves each tier's route by one fixed step. The default is `balanced`.
+The default is `balanced`. In Auto, the mode changes [capability requirements and preferences](configuration.md#auto-presets). The rules and tables below describe **Table** and its diagnostic mode, **Shadow**.
 
 | Mode | The route becomes |
 | --- | --- |
@@ -142,7 +142,7 @@ Choose **Table** for fixed tier routes or **Auto** to let Router choose the mode
 
 In Auto, start with **Balanced**. Cost limits the choice of Claude models. Quality favors stronger routes. Auto does not use the tier table or its mode patches. A target is not a move: the running route still has protections against unnecessary switches.
 
-If you already used Auto in 1.43, see [upgrading](user-guide.md#upgrading-from-143). To diagnose a choice without serving Auto, run `/router engine shadow`. This keeps Table in charge and records proposals. Start a fresh conversation for a complete [replay trace](evaluation.md#export-and-replay).
+If you already used Auto in 1.43, see [upgrading](user-guide.md#upgrading-from-143). To diagnose a choice without serving Auto, run `/router engine shadow`. This keeps Table in charge and records proposals from classic Auto. It does not preview the new Auto selection. Start a fresh conversation for a complete [replay trace](evaluation.md#export-and-replay).
 
 Tuning is in [Routing engine](configuration.md#routing-engine) and [Tune by symptom](configuration.md#tune-by-symptom). Internals are in [Auto engine](auto-engine.md). Capability declarations are inputs, not quality guarantees.
 
