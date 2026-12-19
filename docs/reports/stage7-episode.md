@@ -2,7 +2,35 @@
 
 **Episode can change the first effort. It will not switch from Opus back to Sonnet at the explicit-cache prices used in Stage 6.** The short-work test alone rules that out. Do not spend another full ledger run to demonstrate a return with this setup. Keep Table as the default.
 
-No paid Stage 7 session has run. The evidence below separates recorded experiments, modeled prices and local Claude Code requests.
+## Live four-arm results
+
+**Sonnet-only Table with adaptive effort was fastest and cheapest in this run.** All four configurations completed the same 16 prompts and passed 7/7 checks on the concurrency task at turn 15, including the race check. This was one run each and one graded task, not evidence of equal quality on other tasks.
+
+| Configuration | First requested effort | Turn 15 model at xhigh | Requests | Output tokens | Claude equivalent | Active seconds | Wall seconds |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A · Native Sonnet | xhigh | Sonnet | 51 | 37,197 | $0.7570 | 286.0 | 297.1 |
+| B · Sonnet-only Table | high | Sonnet | 45 | 19,706 | $0.4600 | 166.8 | 177.9 |
+| C · Session Auto | xhigh | Opus | 47 | 27,321 | $1.1051 | 269.4 | 280.8 |
+| D · Episode Auto | low | Opus | 45 | 17,924 | $0.7691 | 185.0 | 196.2 |
+
+Active time includes classifier, model and tool work. Wall time also includes session setup and grading. B used 39.2% less Claude list-price equivalent and 41.7% less active time than A. D used 30.4% less equivalent and 31.3% less active time than C. Against B, D cost 67.2% more and took 10.9% longer.
+
+### Where the difference arose
+
+- **Startup:** All three routed runs received the same tier on all 16 prompts. The first tier was micro. Episode selected its easy start. Session stayed at xhigh. Their requested pairs differed only on turns 1–5. The logs do not include probabilities, so the run cannot prove how the classifier split its vote.
+- **Before the hard task:** Episode cost $0.1665 on turns 1–14, against $0.2256 for Sonnet-only Table. Both took about 70 seconds.
+- **Hard task:** Turn 15 cost $0.5686 and took 110.1 seconds with Episode, versus $0.2170 and 93.8 seconds with Sonnet-only Table. Both made eight requests. The first Opus request in Episode wrote 18,963 tokens and read none. The first Sonnet request in B read 26,775 and wrote 352. The histories and output lengths differed. Do not attribute the entire gap to the switch.
+- **Afterward:** Both Auto runs stayed on Opus for turn 16. Episode did not propose a return. The ledger supplied no native Bash verification. The last turn alone does not test a sustained period of easier work.
+
+Test whether Sonnet xhigh can handle a hard step before paying for a model switch. Compare that choice with immediate escalation on multiple independently graded tasks. Retain recovery on hard failures. Neither this screen nor [Stage 6](stage6-ledger.md) establishes that one model always suffices.
+
+### Accounting and evidence
+
+Claude Code 2.1.352 ran checkout `fab0a62` on the first 16 turns of the public Stage 4 ledger. All four probes passed. All eight sessions exited successfully, with no retries or observed overage. The four scored runs used 188 requests and $3.0912812 equivalent. The probes added eight requests and $0.0362377. Total: **196 Claude requests, 51 Jev log observations, 4,553,186 input tokens including cache, 102,792 output tokens and $3.1275189 equivalent**. This is not a cash charge. Jev cash cost is unknown.
+
+The driver reconciled request, reply, usage and price evidence. A second local calculation matched the per-turn counters, cumulative totals and grades. The [sanitized record](../../experiments/mod-router/results/stage7-screen.json) uses `S` for each Sonnet reply and `O` for each Opus reply, in order. No turn mixed models. The [receipt test](../../test/stage7-screen.test.mjs) checks order, model counts, prices and totals. Requested effort is not provider-confirmed effort. Fresh workspaces do not guarantee cold caches.
+
+The sections below separate earlier experiments, modeled prices and local Claude Code requests.
 
 ## Recorded results
 
@@ -49,7 +77,7 @@ node --test test/stage7-*.test.mjs test/episode-*.test.mjs test/hook-episode.tes
 npm run test:providers
 ```
 
-## Proposed four-arm screen
+## Four-arm protocol
 
 The [driver](../../experiments/adaptive/stage7-run.mjs) uses a separate fresh conversation and workspace for each probe and scored arm. The public Stage 4 ledger, pinned images, isolated check tool and external grades are the same as in [Stage 6](stage6-ledger.md#method-and-limitations). No scored turn gets a diagnostic command. The ledger tool is not a foreground Bash check. It cannot establish a verified return, even on a 60-turn run.
 
@@ -60,11 +88,11 @@ The [driver](../../experiments/adaptive/stage7-run.mjs) uses a separate fresh co
 | C | Balanced Session Auto, Sonnet and Opus |
 | D | Balanced Episode Auto, same catalog, ratings, cache and votes as C |
 
-B is a policy comparison, not Auto with switching removed. Probe A/B/C/D, then score A/D/B/C once each. Compare task grades first, then active and wall time, list price, responding model, requested effort and classifier calls. Effort is not proof of provider execution. An identical path is inconclusive. No retries, splicing or automatic second block.
+B is a policy comparison, not Auto with switching removed. The driver probed A/B/C/D, then scored A/D/B/C once each. Compare task grades first, then active and wall time, list price, responding model, requested effort and classifier calls. Effort is not proof of provider execution. An identical path is inconclusive. No retries, splicing or automatic second block.
 
-A 16-turn screen includes one graded checkpoint and can test launch, accounting and escalation. A separate 60-turn plan includes four checkpoints. Neither plan authorizes execution. The driver freezes the client, checkout, code, profiles, order, task tree and prompts. A numbered launch requires the frozen digest and a fresh initial quota observation. Do not run it without separate approval of providers, outbound public workload, quota and stop conditions.
+A 16-turn screen includes one graded checkpoint and can test launch, accounting and escalation. A separate 60-turn plan includes four checkpoints. The authorization covered only the completed 16-turn run and its probes. No further runs are authorized. The driver freezes the client, checkout, code, profiles, order, task tree and prompts. A numbered launch requires the frozen digest and a fresh initial quota observation. Do not run it without separate approval of providers, outbound public workload, quota and stop conditions.
 
-| Proposed stop | 16 turns | 60 turns |
+| Stop | 16 turns (completed) | 60 turns (not run) |
 | --- | ---: | ---: |
 | Claude equivalent, total / scored session | $24 / $5 | $100 / $24 |
 | Requests / classifier log observations | 500 / 75 | 2,000 / 270 |
