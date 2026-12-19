@@ -235,3 +235,144 @@ export function repeatGate(block) {
   );
   return different || roundTrip;
 }
+
+// Strict reconciliation for Stage 7. Inputs are normalized numeric evidence; no request text is accepted or returned.
+const MODELS = new Set(['claude-sonnet-5-5', 'claude-opus-5-5']);
+const TOKEN_FIELDS = ['input', 'cacheRead', 'output'];
+const count = (n) => Number.isSafeInteger(n) && n >= 0;
+const safeObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const blank = () => ({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
+function add(target, row) {
+  target.input += row.input;
+  target.cacheRead += row.cacheRead;
+  target.cacheWrite += row.cacheWrite;
+  target.output += row.output;
+}
+const same = (a, b) => TOKEN_FIELDS.every((key) => a[key] === b[key]) && a.cacheWrite === b.cacheWrite;
+const nonnegativeDiff = (after, before) => {
+  const delta = {};
+  for (const key of ['inputTokens', 'cacheReadInputTokens', 'cacheCreationEphemeral5mInputTokens', 'cacheCreationEphemeral1hInputTokens', 'outputTokens']) {
+    const a = after?.[key], b = before?.[key] ?? 0;
+    if (!count(a) || !count(b) || a < b) return null;
+    delta[key] = a - b;
+  }
+  const cost = after?.costUSD, priorCost = before?.costUSD ?? 0;
+  if (!Number.isFinite(cost) || cost < 0 || !Number.isFinite(priorCost) || priorCost < 0 || cost < priorCost) return null;
+  delta.costUSD = cost - priorCost;
+  return delta;
+};
+
+/**
+ * Reconcile final request stream counters with one turn's aggregate usage and cumulative modelUsage deltas.
+ * Request rows: {id, model, final:true, usage:{input,cacheRead,cacheWrite,output}}.
+ * turnUsage uses the same four keys; modelUsageBefore/After are cumulative CLI maps by exact model id.
+ * Returns only sanitized numeric diagnostics. Any issue means the Stage 7 caller must stop and mark incomplete.
+ */
+export function reconcileUsage({ requests, turnUsage, modelUsageBefore, modelUsageAfter }) {
+  const issues = [];
+  const requestTotals = blank();
+  const byRequestModel = {};
+  const ids = new Set();
+  if (!Array.isArray(requests) || requests.length === 0) issues.push('requests-missing');
+  else for (const row of requests) {
+    const usage = row?.usage;
+    if (!row || typeof row.id !== 'string' || !row.id || row.replyId !== row.id || row.replyModel !== row.model || ids.has(row.id) || !MODELS.has(row.model) || row.final !== true || !safeObject(usage) || !['input', 'cacheRead', 'cacheWrite', 'output'].every((key) => count(usage[key]))) {
+      issues.push('request-invalid-or-unpaired');
+      continue;
+    }
+    ids.add(row.id);
+    const normalized = { input: usage.input, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, output: usage.output };
+    add(requestTotals, normalized);
+    byRequestModel[row.model] ??= blank();
+    add(byRequestModel[row.model], normalized);
+  }
+
+  const turn = blank();
+  if (!safeObject(turnUsage) || !['input', 'cacheRead', 'cacheWrite', 'output'].every((key) => count(turnUsage[key]))) {
+    issues.push('turn-usage-invalid');
+  } else Object.assign(turn, turnUsage);
+  const streamTurnMatches = issues.length === 0 && same(requestTotals, turn);
+  if (issues.length === 0 && !streamTurnMatches) issues.push('stream-turn-disagreement');
+
+  const before = safeObject(modelUsageBefore) ? modelUsageBefore : null;
+  const after = safeObject(modelUsageAfter) ? modelUsageAfter : null;
+  if (!before) issues.push('model-usage-before-missing');
+  if (!after) issues.push('model-usage-invalid');
+  const deltaByModel = {};
+  if (after && before) for (const model of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!MODELS.has(model)) { issues.push('model-usage-model-unknown'); continue; }
+    const delta = nonnegativeDiff(after[model], before[model]);
+    if (!delta) { issues.push('model-usage-delta-invalid'); continue; }
+    deltaByModel[model] = {
+      input: delta.inputTokens,
+      cacheRead: delta.cacheReadInputTokens,
+      cacheWrite5m: delta.cacheCreationEphemeral5mInputTokens,
+      cacheWrite1h: delta.cacheCreationEphemeral1hInputTokens,
+      cacheWrite: delta.cacheCreationEphemeral5mInputTokens + delta.cacheCreationEphemeral1hInputTokens,
+      output: delta.outputTokens,
+      costUSD: delta.costUSD,
+    };
+  }
+
+  let overhead = null;
+  let main = null;
+  let knownSpendUSD = null;
+  if (streamTurnMatches && before && after && !issues.some((issue) => issue.startsWith('model-usage'))) {
+    const aggregate = blank();
+    let cost = 0;
+    for (const value of Object.values(deltaByModel)) {
+      aggregate.input += value.input;
+      aggregate.cacheRead += value.cacheRead;
+      aggregate.cacheWrite += value.cacheWrite;
+      aggregate.output += value.output;
+      cost += value.costUSD;
+    }
+    const residual = {
+      input: aggregate.input - requestTotals.input,
+      cacheRead: aggregate.cacheRead - requestTotals.cacheRead,
+      cacheWrite: aggregate.cacheWrite - requestTotals.cacheWrite,
+      output: aggregate.output - requestTotals.output,
+    };
+    if (Object.values(residual).some((n) => n < 0)) issues.push('model-usage-below-stream');
+    else {
+      main = {
+        ...requestTotals,
+        byModel: byRequestModel,
+        cacheWriteClass: residual.cacheWrite === 0
+          ? Object.fromEntries(Object.entries(deltaByModel).map(([model, value]) => [model, { fiveMinute: value.cacheWrite5m, oneHour: value.cacheWrite1h }]))
+          : null,
+      };
+      overhead = { ...residual, costUSD: null, cacheWriteClass: null, byModel: {} };
+      knownSpendUSD = cost;
+      for (const [model, value] of Object.entries(deltaByModel)) {
+        const requested = byRequestModel[model] ?? blank();
+        const extra = {
+          input: value.input - requested.input,
+          cacheRead: value.cacheRead - requested.cacheRead,
+          cacheWrite: value.cacheWrite - requested.cacheWrite,
+          output: value.output - requested.output,
+        };
+        if (Object.values(extra).some((n) => n < 0)) { issues.push('model-usage-model-disagreement'); break; }
+        overhead.byModel[model] = extra;
+      }
+      if (Object.values(residual).some((n) => n > 0)) issues.push('unassigned-overhead');
+    }
+  }
+
+  const complete = issues.length === 0 && main !== null;
+  return {
+    complete,
+    main,
+    overhead,
+    knownSpendUSD,
+    diagnostics: {
+      requests: Array.isArray(requests) ? requests.length : null,
+      stream: issues.includes('request-invalid-or-unpaired') ? null : requestTotals,
+      turn: issues.includes('turn-usage-invalid') ? null : turn,
+      streamTurnMatches,
+      modelUsage: deltaByModel,
+      issues: [...new Set(issues)],
+    },
+  };
+}
