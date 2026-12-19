@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { profile, sonnet } from '../experiments/adaptive/stage6-client.mjs';
-import { checkRoom } from '../experiments/adaptive/stage7-run.mjs';
-import { contrast, screen, selectTasks, validateControls } from '../experiments/adaptive/stage8-run.mjs';
+import { checkRoom, privateOutput } from '../experiments/adaptive/stage7-run.mjs';
+import { contrast, screen, selectTasks, validateControls, validLeadIn } from '../experiments/adaptive/stage8-run.mjs';
 
 test('screen has one probe per arm and one fresh cell per task and arm', () => {
   const arms = ['effort-only', 'episode', 'session'];
@@ -98,4 +101,59 @@ test('standalone controls require matching identity and both reference and broke
   invalid[0].timedOut = false;
   invalid[1].step_pass = true;
   assert.equal(validateControls({ identity, rows: invalid }, identity), false);
+});
+
+test('an independent opening observation cannot overrule a newer or higher same-window reading', () => {
+  const now = 3000000;
+  const recent = { at: now - 2000, until: now + 1800000, five: 0.12, week: 0.34 };
+  const admit = (last, rate) =>
+    checkRoom(
+      [{ requests: [], input: 0, output: 0, usd: 0, jev: 0, rate: last }],
+      now,
+      now,
+      screen.limits,
+      {},
+      true,
+      rate,
+    );
+  assert.throws(() => admit(recent, { ...recent, at: now - 4000 }), /quota/);
+  assert.throws(() => admit({ ...recent, five: 0.8 }, { ...recent, at: now }), /quota/);
+  assert.throws(() => admit({ ...recent, week: 0.7 }, { ...recent, at: now }), /quota/);
+  admit({ ...recent, five: 0.8, until: now - 1000 }, { ...recent, at: now });
+});
+test('a high Sonnet reply alone does not prove the candidate tried an effort step', () => {
+  const turns = [{}, { advice: 'high', reason: 'same-route', pair: `${sonnet}@xhigh`, requests: [{ model: sonnet }] }];
+  assert.equal(contrast(turns, 'episode'), 'inconclusive');
+  turns[1].reason = 'effort-step';
+  assert.equal(contrast(turns, 'episode'), 'sonnet-first');
+});
+
+test('lead-in needs both the module answer and its matching successful read', () => {
+  const read = {
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', name: 'Read', id: 'req', input: { file_path: 'go.mod' } }] },
+  };
+  const reply = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'req' }] } };
+  const lead = (answer = 'example.com/ledger') =>
+    validLeadIn({ events: [read, reply], result: { result: answer } }, '/fixture');
+  assert.ok(lead());
+  assert.ok(!lead('unknown'));
+  reply.message.content[0].is_error = true;
+  assert.ok(!lead());
+  reply.message.content[0].is_error = false;
+  read.message.content[0].input.file_path = '/another/go.mod';
+  assert.ok(!lead());
+  read.message.content[0].input.file_path = '/fixture/go.mod';
+  reply.message.content[0].tool_use_id = 'other';
+  assert.ok(!lead());
+});
+test('screen output must stay private and outside project checkouts', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'stage8-private-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.ok(privateOutput(dir));
+  chmodSync(dir, 0o755);
+  assert.throws(() => privateOutput(dir), /private/);
+  chmodSync(dir, 0o700);
+  mkdirSync(join(dir, '.git'));
+  assert.throws(() => privateOutput(dir), /checkout/);
 });

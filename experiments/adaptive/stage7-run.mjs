@@ -1,7 +1,7 @@
 // Four independent fresh ledger conversations. Freeze is local; only explicit live-N spends quota.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { orderFor } from '../../scripts/preflight-effort-trial.mjs';
 import { profile, prove, requireFact as check, hash, runClient, revision, system } from './stage6-client.mjs';
@@ -154,8 +154,9 @@ function planFor(repo, cli, turns, screen = null, out = null) {
   const version = execFileSync(cli, ['--version'], { encoding: 'utf8' }).split(' ')[0];
   check(version === '2.1.352', 'client drift');
   const policies = Object.fromEntries(arms.map((a) => [a, hash(JSON.stringify(profile(a)))]));
-  const limits =
-    screen ? screen.limits : turns === 60
+  const limits = screen
+    ? screen.limits
+    : turns === 60
       ? { usd: 100, requests: 2000, input: 280000000, output: 2600000, jev: 270, ms: 21600000, session: 24 }
       : { usd: 24, requests: 500, input: 40000000, output: 600000, jev: 75, ms: 5400000, session: 5 };
   return {
@@ -210,14 +211,37 @@ export function checkRoom(rows, now, start, limits, reserve, opening, initialRat
   }
   const rate = opening && initialRate ? initialRate : rows.length ? rows.at(-1).rate : initialRate;
   checkRate(rate, now);
-  if (opening) check(rate.five <= 0.5 && rate.week <= 0.6, 'quota start stop');
+  if (opening) {
+    check(rate.five <= 0.5 && rate.week <= 0.6, 'quota start stop');
+    if (initialRate && rows.length) {
+      const previous = rows.at(-1).rate;
+      check(rate.at > previous.at, 'stale opening quota');
+      // Rounded UI readings cannot override a higher observed utilization inside the same window.
+      if (previous.until > now) check(previous.five <= 0.5 && previous.week <= 0.6, 'prior quota start stop');
+    }
+  }
+}
+
+export function privateOutput(output) {
+  const out = realpathSync(output);
+  const stat = statSync(out);
+  check(
+    stat.isDirectory() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0,
+    'private output directory required',
+  );
+  for (let path = out; path !== dirname(path); path = dirname(path))
+    check(!existsSync(join(path, '.git')), 'output in checkout');
+  return out;
 }
 
 export async function main(screen = null) {
   process.umask(0o077);
   const [op, output, experiment, exe, count, expectedDigest] = process.argv.slice(2);
-  check(op === 'freeze' || (screen ? /^live-[1-9]$/ : /^live-[1-8]$/).test(op), 'expected freeze or explicitly authorized live-N');
-  const out = realpathSync(output),
+  check(
+    op === 'freeze' || (screen ? /^live-[1-9]$/ : /^live-[1-8]$/).test(op),
+    'expected freeze or explicitly authorized live-N',
+  );
+  const out = privateOutput(output),
     repo = realpathSync(experiment),
     cli = realpathSync(exe);
   const path = join(out, 'plan.json'),
@@ -236,7 +260,11 @@ export async function main(screen = null) {
     preflight = screen ? cell.probe : n <= 4;
   // An operator must separately approve this frozen plan and its turn-boundary stop semantics.
   check(expectedDigest === manifest, 'frozen digest required');
-  const initialRate = screen ? read(join(out, `opening-rate-${n}.json`)) : n === 1 ? read(join(out, 'opening-rate.json')) : null;
+  const initialRate = screen
+    ? read(join(out, `opening-rate-${n}.json`))
+    : n === 1
+      ? read(join(out, 'opening-rate.json'))
+      : null;
   const prior = Array.from({ length: n - 1 }, (_, i) => read(join(out, 'run-' + (i + 1) + '.json')));
   check(
     prior.every(
@@ -253,16 +281,31 @@ export async function main(screen = null) {
   const previous = prior.flatMap((r) => r.turns),
     start = prior[0]?.start ?? Date.now(),
     cap = preflight ? 0.5 : limits.session;
-  if (screen) checkRoom([], Date.now(), start, limits, { usd: cap }, true, initialRate);
+  if (screen) {
+    checkRoom([], Date.now(), start, limits, { usd: cap }, true, initialRate);
+    if (prior.length) check(initialRate.at > prior.at(-1).finished, 'stale session quota');
+  }
   checkRoom(previous, Date.now(), start, limits, { usd: cap }, true, initialRate);
   const dir = join(out, 'run-' + n);
   mkdirSync(dir, { mode: 0o700 });
   const workspace = seedWorkspace(repo, dir);
-  const run = { n, arm, manifest, preflight, ...(screen ? { task: cell.task } : {}), complete: false, turns: [], grades: [], start };
+  const run = {
+    n,
+    arm,
+    manifest,
+    preflight,
+    ...(screen ? { task: cell.task } : {}),
+    complete: false,
+    turns: [],
+    grades: [],
+    start,
+  };
   run.opened = Date.now();
-  const tasks = preflight ? [{ number: 1, kind: 'q', prompt: probe }] : screen
-    ? screen.selectTasks(scenario(repo), cell.task)
-    : scenario(repo).slice(0, plan.turns);
+  const tasks = preflight
+    ? [{ number: 1, kind: 'q', prompt: probe }]
+    : screen
+      ? screen.selectTasks(scenario(repo), cell.task)
+      : scenario(repo).slice(0, plan.turns);
   try {
     await runClient(
       {
@@ -326,7 +369,10 @@ export async function main(screen = null) {
           entry.changed = before !== entry.snapshot;
           if (task.kind === 'q') check(!entry.changed, 'read-only task edited source');
           if (screen && !preflight && k === 1)
-            check(entry.tools.includes('Read') && entry.requests.every((r) => r.model === 'claude-sonnet-5-5'), 'lead-in model');
+            check(
+              screen.validLeadIn(event, workspace) && entry.requests.every((r) => r.model === 'claude-sonnet-5-5'),
+              'lead-in model or read',
+            );
           if (preflight)
             check(
               entry.tools.includes('Read') &&
@@ -348,7 +394,7 @@ export async function main(screen = null) {
       },
     );
     if (!preflight) {
-      if (screen) run.contrast = screen.contrast(run.turns);
+      if (screen) run.contrast = screen.contrast(run.turns, arm);
       check(run.grades.length === (plan.turns === 60 ? 4 : 1), 'missing checkpoint');
       if (plan.turns === 60) {
         run.analysis = analyzeLedger(run.turns);
