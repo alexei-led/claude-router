@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { checkInit, decisions, opus, profile, sonnet } from '../experiments/adaptive/stage6-client.mjs';
 import {
+  auditTools,
   budget,
   limits,
   observedRequests,
@@ -14,7 +15,7 @@ import {
 } from '../experiments/adaptive/stage6-evidence.mjs';
 import { ledgerCommand, ledgerFiles } from '../experiments/adaptive/stage6-tools.mjs';
 
-const route = { mode: 'balanced', classified: 'high', reason: 'upgrade', route: opus + '@xhigh', pinned: false };
+const route = { mode: 'balanced', classified: 'high', reason: 'upgrade', route: `${opus}@xhigh`, pinned: false };
 const msg = (model = opus) => [
   {
     type: 'stream_event',
@@ -138,4 +139,35 @@ test('a fresh clock cannot erase spending on probes or an interrupted control', 
     assert.doesNotThrow(() => budget([], 0, 1, { [key]: 1 }, true, carry));
     assert.throws(() => budget([], 0, 1, { [key]: 2 }, true, carry));
   }
+});
+
+test('only a matching client-side refusal of a nonexistent ledger tool is nonfatal', () => {
+  const missing = 'mcp__ledger__verbose';
+  const use = { type: 'assistant', message: { content: [{ type: 'tool_use', name: missing, id: 'r1' }] } };
+  const rejected = {
+    type: 'tool_result',
+    tool_use_id: 'r1',
+    is_error: true,
+    content: '<tool_use_error>Error: No such tool available: mcp__ledger__verbose</tool_use_error>',
+  };
+  const answer = (...content) => ({ type: 'user', message: { content } });
+  assert.deepEqual(auditTools([use, answer(rejected)], []), { executed: [], unavailable: 1 });
+  for (const bad of [
+    [],
+    [answer({ ...rejected, tool_use_id: 'other' })],
+    [answer({ ...rejected, is_error: false })],
+    [answer({ ...rejected, content: 'error' })],
+    [answer(rejected, rejected)],
+  ]) {
+    assert.throws(() => auditTools([use, ...bad], []), /tool boundary/);
+  }
+  assert.throws(() => auditTools([use, answer(rejected)], [{ tool_name: missing }]), /tool boundary/);
+  assert.throws(
+    () =>
+      auditTools(
+        [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', id: 'r1' }] } }, answer(rejected)],
+        [],
+      ),
+    /tool boundary/,
+  );
 });

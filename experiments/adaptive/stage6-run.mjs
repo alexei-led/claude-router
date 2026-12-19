@@ -144,23 +144,32 @@ function carryForward(dir, plan) {
     check(JSON.stringify(old[k]) === JSON.stringify(plan[k]), 'recovery input mismatch');
   for (const arm of ['session', 'effort-first'])
     check(old.proofs[arm].pluginSha256 === plan.proofs[arm].pluginSha256, 'runtime changed');
-  const receipts = [1, 2, 3, 4].map((n) => join(dir, label(n) + '.json'));
+  const resumed = !!old.recovery;
+  const numbers = resumed ? [1, 4] : [1, 2, 3, 4];
+  const receipts = numbers.map((n) => join(dir, label(n) + '.json'));
   const records = receipts.map(get);
   check(
-    records.every((r, i) => r.manifest === manifest && r.n === i + 1 && r.arm === schedule[i] && r.complete === i < 3),
+    records.every(
+      (r, i) =>
+        r.manifest === manifest && r.n === numbers[i] && r.arm === schedule[r.n - 1] && r.complete === (r.n !== 4),
+    ),
     'unexpected incomplete runs',
   );
-  const failed = records[3],
+  const failed = records.at(-1),
     last = failed.unverified;
   check(
-    failed.turns.length === 14 &&
-      last.turn === 15 &&
+    failed.turns.length === last.turn - 1 &&
       last.counters.length === 1 &&
+      last.models.length === 1 &&
       last.models[0] === sonnet &&
-      last.toolKinds.length === 0,
+      (resumed
+        ? last.turn === 29 &&
+          failed.error === 'Stage6: tool boundary' &&
+          last.toolKinds.includes('mcp__ledger__verbose')
+        : last.turn === 15 && last.toolKinds.length === 0),
     'unexpected interruption',
   );
-  const probes = records.slice(0, 3).flatMap((r) => r.turns);
+  const probes = records.slice(0, -1).flatMap((r) => r.turns);
   const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
   const [fresh, read, write, output] = last.counters[0];
   const spent = {
@@ -179,13 +188,20 @@ function carryForward(dir, plan) {
         'jev',
       ) + last.jev,
   };
+  if (resumed) for (const key of Object.keys(spent)) spent[key] = +(spent[key] + old.recovery.spent[key]).toFixed(7);
   check(
     Object.values(spent).every((n) => Number.isFinite(n) && n >= 0),
     'invalid spent totals',
   );
-  const elapsedMs = failed.finished - records[0].start;
+  const elapsedMs = failed.finished - records[0].start + (old.recovery?.elapsedMs ?? 0);
   check(elapsedMs > 0 && elapsedMs < limits.ms, 'invalid previous clock');
-  return { manifest, receipts: receipts.map(digest), spent, elapsedMs };
+  return {
+    manifest,
+    receipts: receipts.map(digest),
+    spent,
+    elapsedMs,
+    ...(resumed ? { lastRate: failed.turns.at(-1).rate } : {}),
+  };
 }
 async function main() {
   process.umask(0o077);
@@ -211,7 +227,15 @@ async function main() {
     arm = schedule[n - 1],
     probe = n <= 3;
   const carry = plan.recovery?.spent ?? {};
-  const order = plan.recovery ? [1, 4, 5, 6, 7, 8, 9] : schedule.map((_, i) => i + 1);
+  const lastRate = plan.recovery?.lastRate;
+  const skipRefresh = lastRate && !existsSync(join(dir, label(1))) && n !== 1;
+  if (lastRate && n === 1) check(lastRate.until <= Date.now(), 'previous quota window still active');
+  if (skipRefresh && n === 4)
+    check(
+      lastRate.until > Date.now() && lastRate.five <= 0.5 && lastRate.week <= 0.6,
+      'prior window expired or exhausted',
+    );
+  const order = plan.recovery ? [...(skipRefresh ? [] : [1]), 4, 5, 6, 7, 8, 9] : schedule.map((_, i) => i + 1);
   check(order.includes(n), 'no repeated classifier probes');
   const prior = order.filter((i) => i < n).map((i) => get(join(dir, label(i) + '.json')));
   check(

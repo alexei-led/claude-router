@@ -133,6 +133,44 @@ export function budget(turns, start, now, reserve = {}, newSession = false, carr
   }
 }
 
+export function auditTools(events, denials) {
+  check(!denials?.length, 'tool boundary');
+  const executed = [],
+    seen = new Set();
+  let unavailable = 0;
+  for (const [i, event] of events.entries()) {
+    if (event.type !== 'assistant') continue;
+    for (const tool of event.message.content.filter((c) => c.type === 'tool_use')) {
+      if (['Read', 'Edit', 'Write', 'Glob', 'Grep', 'mcp__ledger__check'].includes(tool.name)) {
+        executed.push(tool.name);
+        continue;
+      }
+      // The client rejected a hallucinated operation name before dispatch. Never grant it,
+      // and never accept an error from an executed command as proof of non-execution.
+      check(
+        /^mcp__ledger__[a-z]{1,32}$/.test(tool.name) &&
+          typeof tool.id === 'string' &&
+          tool.id.length > 0 &&
+          !seen.has(tool.id),
+        'tool boundary',
+      );
+      seen.add(tool.id);
+      const replies = events
+        .slice(i + 1)
+        .filter((e) => e.type === 'user' && Array.isArray(e.message?.content))
+        .flatMap((e) => e.message.content.filter((c) => c.type === 'tool_result' && c.tool_use_id === tool.id));
+      check(
+        replies.length === 1 &&
+          replies[0].is_error === true &&
+          replies[0].content === `<tool_use_error>Error: No such tool available: ${tool.name}</tool_use_error>`,
+        'tool boundary',
+      );
+      unavailable++;
+    }
+  }
+  return { executed, unavailable };
+}
+
 export function receipt({ arm, turn, ms, events, result, decisions, jev, previous, rate }) {
   const requests = observedRequests(events, arm);
   const total = usageOf(result, arm);
@@ -142,14 +180,7 @@ export function receipt({ arm, turn, ms, events, result, decisions, jev, previou
     'stream and usage disagree',
   );
   check(!result.is_error && result.subtype === 'success' && delta.usd > 0 && delta.output > 0, 'inference failure');
-  const uses = events
-    .filter((e) => e.type === 'assistant')
-    .flatMap((e) => e.message.content.filter((c) => c.type === 'tool_use'));
-  check(
-    !result.permission_denials?.length &&
-      uses.every((t) => ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'mcp__ledger__check'].includes(t.name)),
-    'tool boundary',
-  );
+  const { executed, unavailable } = auditTools(events, result.permission_denials);
   const d = decisions.at(-1);
   if (arm === 'native') check(!decisions.length && jev === 0, 'unexpected routing');
   else {
@@ -176,7 +207,8 @@ export function receipt({ arm, turn, ms, events, result, decisions, jev, previou
     requests,
     rate: quota(events, rate, Date.now()),
     jev,
-    tools: uses.map((t) => t.name),
+    tools: executed,
+    unavailable,
     pair: d?.route ?? sonnet + '@xhigh',
     advice: d?.classified ?? null,
     reason: d?.reason ?? null,
