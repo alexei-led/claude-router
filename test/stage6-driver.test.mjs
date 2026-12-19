@@ -131,3 +131,11 @@ test('a fixed reference rejects an extra plugin before accepting results', () =>
   const init = { session_id: 's', claude_code_version: 'v', plugins: [{ name: 'router' }] };
   assert.throws(() => checkInit(init, { sid: 's', version: 'v', live: true }), /provenance/);
 });
+
+test('a fresh clock cannot erase spending on probes or an interrupted control', () => {
+  for (const key of ['requests', 'usd', 'input', 'output', 'jev']) {
+    const carry = { [key]: limits[key] - 1 };
+    assert.doesNotThrow(() => budget([], 0, 1, { [key]: 1 }, true, carry));
+    assert.throws(() => budget([], 0, 1, { [key]: 2 }, true, carry));
+  }
+});

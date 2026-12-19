@@ -166,7 +166,7 @@ export async function runClient(
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
     CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1',
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '8192',
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '65536',
   };
   if (loopback)
     Object.assign(env, {

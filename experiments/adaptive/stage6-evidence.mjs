@@ -116,11 +116,15 @@ export function quota(events, last, now) {
   return reading;
 }
 
-export function budget(turns, start, now, reserve = {}, newSession = false) {
+// Prior consented spend survives a restart. Its last utilization reading cannot prove another window.
+export function budget(turns, start, now, reserve = {}, newSession = false, carried = {}) {
   check(now >= start && now - start < limits.ms, 'time stop');
   for (const key of ['requests', 'input', 'output', 'usd', 'jev']) {
     const observed = key === 'requests' ? turns.reduce((n, t) => n + t.requests.length, 0) : sum(turns, key);
-    check(Number.isFinite(observed) && observed >= 0 && observed + (reserve[key] ?? 0) <= limits[key], key + ' limit');
+    check(
+      Number.isFinite(observed) && observed >= 0 && observed + (carried[key] ?? 0) + (reserve[key] ?? 0) <= limits[key],
+      key + ' limit',
+    );
   }
   const rate = turns.at(-1)?.rate;
   if (turns.length) {

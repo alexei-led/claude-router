@@ -6,7 +6,17 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { orderFor } from '../../scripts/preflight-effort-trial.mjs';
 import { analyzeLedger } from './stage6-analysis.mjs';
-import { gitAsset, runClient, profile, prove, requireFact as check, hash, revision, system } from './stage6-client.mjs';
+import {
+  gitAsset,
+  runClient,
+  profile,
+  prove,
+  requireFact as check,
+  hash,
+  revision,
+  sonnet,
+  system,
+} from './stage6-client.mjs';
 import { receipt, budget, limits, repeatGate } from './stage6-evidence.mjs';
 import { gradeLedger } from './stage6-grader.mjs';
 import { graderImage } from './checkpoint-grader.mjs';
@@ -110,21 +120,87 @@ function freeze(repo, baseline, cli) {
     // Archiving a tree rather than a commit stamps current time into the tar headers.
     base: hash(git(repo, 'ls-tree', '-rz', revision + ':stage4/base')),
     setup: hash(gitAsset(repo, 'stage4/steps/3/setup.patch')),
-    budget: { probe: 0.5, session: 24 },
+    budget: { probe: 0.5, session: 24, maxOutput: 65536 },
     rule: 'second block only if there is a grade difference or Sonnet to Opus to Sonnet',
   };
 }
 const label = (n) => 's6-' + n;
+function carryForward(dir, plan) {
+  const manifest = digest(join(dir, 'plan.json'));
+  const old = get(join(dir, 'plan.json'));
+  for (const k of [
+    'scenario',
+    'base',
+    'setup',
+    'schedule',
+    'policies',
+    'client',
+    'system',
+    'limits',
+    'revision',
+    'graderImage',
+    'patchImage',
+  ])
+    check(JSON.stringify(old[k]) === JSON.stringify(plan[k]), 'recovery input mismatch');
+  for (const arm of ['session', 'effort-first'])
+    check(old.proofs[arm].pluginSha256 === plan.proofs[arm].pluginSha256, 'runtime changed');
+  const receipts = [1, 2, 3, 4].map((n) => join(dir, label(n) + '.json'));
+  const records = receipts.map(get);
+  check(
+    records.every((r, i) => r.manifest === manifest && r.n === i + 1 && r.arm === schedule[i] && r.complete === i < 3),
+    'unexpected incomplete runs',
+  );
+  const failed = records[3],
+    last = failed.unverified;
+  check(
+    failed.turns.length === 14 &&
+      last.turn === 15 &&
+      last.counters.length === 1 &&
+      last.models[0] === sonnet &&
+      last.toolKinds.length === 0,
+    'unexpected interruption',
+  );
+  const probes = records.slice(0, 3).flatMap((r) => r.turns);
+  const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
+  const [fresh, read, write, output] = last.counters[0];
+  const spent = {
+    requests: records.flatMap((r) => r.turns).reduce((n, t) => n + t.requests.length, 0) + last.requests,
+    input: sum(probes, 'input') + fresh + read + write,
+    output: sum(probes, 'output') + output,
+    usd: +(
+      sum(
+        records.flatMap((r) => r.turns),
+        'usd',
+      ) + last.usd
+    ).toFixed(7),
+    jev:
+      sum(
+        records.flatMap((r) => r.turns),
+        'jev',
+      ) + last.jev,
+  };
+  check(
+    Object.values(spent).every((n) => Number.isFinite(n) && n >= 0),
+    'invalid spent totals',
+  );
+  const elapsedMs = failed.finished - records[0].start;
+  check(elapsedMs > 0 && elapsedMs < limits.ms, 'invalid previous clock');
+  return { manifest, receipts: receipts.map(digest), spent, elapsedMs };
+}
 async function main() {
   process.umask(0o077);
-  const [op, out, experiment, release, binary] = process.argv.slice(2);
+  const [op, out, experiment, release, binary, interrupted] = process.argv.slice(2);
   check(op === 'freeze' || /^live-[1-9]$/.test(op), 'expected freeze or explicitly authorized live-N');
   const dir = realpathSync(out),
     repo = realpathSync(experiment),
     baseline = realpathSync(release),
     cli = realpathSync(binary);
   const path = join(dir, 'plan.json');
-  const plan = freeze(repo, baseline, cli);
+  const inputs = () => {
+    const plan = freeze(repo, baseline, cli);
+    return interrupted ? { ...plan, recovery: carryForward(interrupted, plan) } : plan;
+  };
+  const plan = inputs();
   if (op === 'freeze') {
     put(path, plan);
     console.log('frozen', digest(path), schedule);
@@ -134,16 +210,19 @@ async function main() {
   const n = Number(op.slice(5)),
     arm = schedule[n - 1],
     probe = n <= 3;
-  const prior = Array.from({ length: n - 1 }, (_, i) => get(join(dir, label(i + 1) + '.json')));
+  const carry = plan.recovery?.spent ?? {};
+  const order = plan.recovery ? [1, 4, 5, 6, 7, 8, 9] : schedule.map((_, i) => i + 1);
+  check(order.includes(n), 'no repeated classifier probes');
+  const prior = order.filter((i) => i < n).map((i) => get(join(dir, label(i) + '.json')));
   check(
-    prior.every((r, i) => r.complete && r.n === i + 1 && r.arm === schedule[i] && r.manifest === digest(path)),
+    prior.every((r, i) => r.complete && r.n === order[i] && r.arm === schedule[r.n - 1] && r.manifest === digest(path)),
     'prior run incomplete',
   );
-  if (n > 6) check(repeatGate(prior.slice(3, 6)), 'second block not warranted');
+  if (n > 6) check(repeatGate(prior.filter((r) => r.n >= 4 && r.n <= 6)), 'second block not warranted');
   const previous = prior.flatMap((r) => r.turns),
-    start = prior[0]?.start ?? Date.now();
+    start = (prior[0]?.start ?? Date.now()) - (plan.recovery?.elapsedMs ?? 0);
   const cap = probe ? plan.budget.probe : plan.budget.session;
-  budget(previous, start, Date.now(), { usd: cap, requests: 3, jev: arm === 'native' ? 0 : 1 }, true);
+  budget(previous, start, Date.now(), { usd: cap, requests: 3, jev: arm === 'native' ? 0 : 1 }, true, carry);
   const work = join(dir, label(n));
   mkdirSync(work, { mode: 0o700 });
   const workspace = seedWorkspace(repo, work);
@@ -174,13 +253,20 @@ async function main() {
         for (const task of tasks) {
           const { number } = task;
           const all = [...previous, ...run.turns];
-          budget(all, start, Date.now(), {
-            requests: 5,
-            input: 1000000,
-            output: 8192,
-            jev: arm === 'native' ? 0 : 2,
-            usd: Math.max(0, cap - (last?.usd ?? 0)),
-          });
+          budget(
+            all,
+            start,
+            Date.now(),
+            {
+              requests: 5,
+              input: 1000000,
+              output: 65536,
+              jev: arm === 'native' ? 0 : 2,
+              usd: Math.max(0, cap - (last?.usd ?? 0)),
+            },
+            false,
+            carry,
+          );
           check((last?.usd ?? 0) < cap, 'session budget exhausted');
           if (number === 45) {
             setupStep3(repo, workspace);
@@ -197,6 +283,10 @@ async function main() {
             jev: event.jev - calls,
             usd: event.result.total_cost_usd - (last?.usd ?? 0),
             result: event.result.subtype,
+            isError: !!event.result.is_error,
+            terminalReasons: event.events
+              .filter((e) => e.event?.type === 'message_delta')
+              .map((e) => e.event.delta?.stop_reason ?? null),
             denials: event.result.permission_denials?.map((d) => d.tool_name),
             decisionCount: event.decisions.length,
             requests: event.events.filter((x) => x.event?.type === 'message_start').length,
@@ -278,7 +368,7 @@ async function main() {
           }
           put(join(work, 'turn-' + number + '.json'), entry);
           current = null;
-          budget([...all, entry], start, Date.now());
+          budget([...all, entry], start, Date.now(), {}, false, carry);
           console.log(n, number, entry.pair, entry.requests.length, entry.usd.toFixed(4), entry.grade?.step_pass ?? '');
         }
         if (!probe) {
@@ -287,7 +377,7 @@ async function main() {
         }
       },
     );
-    check(JSON.stringify(get(path)) === JSON.stringify(freeze(repo, baseline, cli)), 'source drift');
+    check(JSON.stringify(get(path)) === JSON.stringify(inputs()), 'source drift');
     run.complete = true;
   } catch (e) {
     run.error = /^Stage6: [a-zA-Z0-9 -]+$/.test(e.message) ? e.message : 'driver or grading infrastructure failure';
