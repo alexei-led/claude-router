@@ -55,7 +55,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | Key | Values | Default | Section |
 | --- | --- | --- | --- |
 | `routingEngine` | `table`, `shadow`, `auto` | `table` | [Routing engine](#routing-engine) |
-| `autoPolicy` | `classic`, `effort-first` | `classic` | [Auto policy](#auto-policy) |
+| `autoPolicy` | `classic`, `effort-first`, `goal-first`, `session`, `episode` | `classic` | [Auto policy](#auto-policy) |
 | `autoTuning` | 3 keys | See section | [Auto presets](#auto-presets) |
 | `mode` | `cost`, `balanced`, `quality` | `balanced` | [Policy and modes](#policy-and-modes) |
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
@@ -279,27 +279,27 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 | Value | Uses |
 | --- | --- |
 | `table` | `routes`, `activities`, `policy` and `modes` |
-| `shadow` | The same as `table`, and records what `auto` would do |
+| `shadow` | The same as `table`, with proposals from classic Auto, not the new Auto selection |
 | `auto` | `models`, `policy`, `mode`, `autoPolicy` and `autoTuning`. It ignores `routes`, `activities` and `modes` |
 
-To switch one project, run `/router engine auto`. To switch every project, set the key in the profile. `auto` still needs valid `routes`, so you can switch back.
+For one project, run `/router engine auto`. You do not need to edit any file. Use `/router engine table` to go back. Keep valid `routes` in either case.
 
 ### Auto policy
 
-`autoPolicy` is a profile setting. To try effort changes before a model switch, set these two keys in the [profile file](#files-and-precedence):
+**Advanced profiles only.** To use the same adaptive behavior across projects without a saved engine override, put these keys in your [profile](#files-and-precedence):
 
 ```json
 {
   "routingEngine": "auto",
-  "autoPolicy": "effort-first"
+  "autoPolicy": "episode"
 }
 ```
 
-Table and Shadow ignore this setting. A project can select the engine, but it cannot set `autoPolicy`. If a project selects Auto, it uses the policy from your profile.
+The [adaptive policy](auto-engine.md#episode-routing) includes [session startup and limits](auto-engine.md#session-routing). In Cost it excludes Claude Opus and Fable and caps Claude Sonnet and Haiku at xhigh. An incompatible override can stop a request. Use `/router off` for manual control.
 
-For ordinary work, Auto tries a rated effort on the current model before it changes models. [The exceptions](auto-engine.md#effort-first) include startup, recovery, and payment and quality preferences. Without adequate capability ratings, this policy cannot choose an effort by capability. It does not guarantee lower cost.
+An explicit profile `autoPolicy` always wins. To follow the pane's Auto choice, remove that key, reload the plugin and select Auto. Project files cannot set this key. Table and Shadow never serve an Auto policy.
 
-Remove `autoPolicy` to return to classic Auto. Remove the key before installing an older version of Router. Older versions reject unknown keys.
+**Compatibility.** A bare `"routingEngine": "auto"` in a file or an existing 1.43 selection means `classic`. The pane and command distinguish a new selection from an old one. The profile also accepts the released [effort-first](auto-engine.md#effort-first) override and the [goal-first](auto-engine.md#goal-first) and [session](auto-engine.md#session-routing) experiment controls. You do not need to choose between them. See [rollback](user-guide.md#upgrading-from-143).
 
 ### Auto presets
 

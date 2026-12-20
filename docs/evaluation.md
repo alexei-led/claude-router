@@ -186,6 +186,22 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 **Auto policies.** The same loopback test supplies two fixed classifier answers and synthetic capability ratings. Both policies start on Opus at `medium`. On the second turn, classic Auto switches to Haiku at `high`. Effort-first stays on Opus at `xhigh`. The test checks the model and effort on each request, including the tool continuations. It disables experimental betas. It does not measure provider behavior, answer quality, or savings.
 
+**Goal-first startup.** A second loopback pair supplies the same medium code-reasoning answer to both policies. Effort-first starts on Opus at `medium`. Goal-first starts on Opus at `xhigh`. Both take `xhigh` on the second turn. In each run, `/router report` counts four priced replies without another classifier call or model request. These are synthetic responses, unlike the [1.43.0 Go workload](reports/router-1.43.0-go.md).
+
+**Auto selection.** Two local clients run `/router engine auto`, an easy prompt, two hard coding prompts and `/router engine table`. With the development rating, the first hard turn uses Sonnet xhigh and the next uses Opus. With bundled ratings both use Opus. Both cases check the actual model and effort requests on tool steps. The separate [graded screen](reports/stage8-screen.md) stopped after a client update. No candidate result qualified.
+
+**Live four-arm comparison.** [Stage 7](reports/stage7-episode.md#live-four-arm-results) ran the same first 16 ledger turns on native Sonnet, Sonnet-only Table, Session Auto and Episode Auto. All four passed the concurrency checkpoint. Sonnet-only Table used the least time and Claude list-price equivalent. One task and one run per arm cannot establish a general advantage.
+
+**Episode routing.** The [Stage 7 checks](reports/stage7-episode.md) compare Session and Episode on identical split classifier votes and on a scripted promotion. The loopback server asks the real client to run a fixed local Node test. After nine Opus requests, Episode returns to Sonnet with caching disabled but stays on Opus with explicit caching. These checks verify dispatch, not provider quality or savings.
+
+**Long-context ledger.** [Stage 6](reports/stage6-ledger.md) ran 60 turns each on released effort-first and the session candidate. Both escalated to Opus once, passed 35/35 checks and never returned. The native arm has only 54 verified turns. The report separates the shared prefix, complete routed sessions and a modeled round trip.
+
+**Multi-turn session pilot.** [Native vs 1.43 vs Session Auto](reports/router-2-session-pilot.md) covered 18 four-turn conversations and 36 passing code checks. Requested effort differed, but all replies came from Sonnet. Diagnostic commands entered the routed histories, so the cost and time comparisons are exploratory.
+
+**Live Go pilot.** [All 24 public development sessions passed](reports/router-2-go-pilot.md), but every Jev answer selected the same tier, goal and phase. No session exercised the extra startup effort. This was not an independent quality comparison.
+
+**Six configurations.** The [candidate rehearsal](reports/router-2-rehearsal.md) checks 48 fresh sessions per client. It verifies the loaded checkout, the initial model request, tool continuation and session report. A separate container run checks the public Go tests with good and broken solutions. These checks do not grade an agent.
+
 **Native fallback into a spend cap.** With the real engine and a loopback API, a synthetic Sol request refused with HTTP 404 reaches Sonnet through `--fallback-model`. Sonnet's HTTP 429 spend-limit error then ends the turn. A separate Claude Code 2.1.332 probe used HTTP 529 for Sol. Print and terminal modes both showed the Sonnet step with no usage and a null `stopReason`. The turn then ended with `reason: "error"`.
 
 In both modes, `cc-plugin-sec-default` bypassed the router's user-tier `classic.StopFailure` hook. Router recorded no hold, and the next prompt hit Sol and Sonnet again.

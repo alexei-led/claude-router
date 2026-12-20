@@ -26,7 +26,7 @@ test('typeahead after /router offers the words that start with what is typed', a
     ['/router d', ['decisions [n]']],
     ['/router t', ['trace export']],
     ['/router h', ['holds']],
-    ['/router r', ['release <model|account>']],
+    ['/router r', ['report', 'release <model|account>']],
     ['/router release p', []],
     ['/router m', ['mode cost', 'mode balanced', 'mode quality', 'mode default']],
     ['/router mode', ['mode cost', 'mode balanced', 'mode quality', 'mode default']],
@@ -105,7 +105,7 @@ test('/router engine writes the project engine and answers with the save', async
   const h = await started();
   const answer = await h.event('command.run', { command: 'router', args: 'engine auto' });
   assert.match(answer.text, /Saved: routing engine table → auto\. Applies from the next turn in this project\./);
-  assert.deepEqual(projectPatch(h), { routingEngine: 'auto' });
+  assert.deepEqual(projectPatch(h), { routingEngine: 'auto-v2' });
   assert.equal(h.files.get(CONFIG), '{}');
 });
 

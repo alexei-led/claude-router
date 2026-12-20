@@ -1,0 +1,231 @@
+{
+  "version": "1.43.0",
+  "client": "2.1.352",
+  "planSha256": "5e70587547c99243f05d67a0276cf1b2296e3c4cb7537c0708b9da2b1c51b040",
+  "amendmentSha256": "0c34e17b92ccd630edacf40e66a02d00ff1d7476c73cd937aecd47619f4fad85",
+  "profiles": {
+    "classic": "53957e241575ab0f726cac5af81f0b4248a70af81bce7f01547bd0943b55034e",
+    "effort-first": "699743f9b4e4e3c7827bca62beb498fc4fe8f2f12b1f59d4a36583092064cf2f",
+    "effort-only": "c6d0f8a954610a507ceba7fd77865b2014bb830a277664f0c0c736f5eec540e2"
+  },
+  "workloadSha256": "c20db2bad6c3f4939c067f07e0ac3d7713fbacf048d7d556a4010681ec61edfe",
+  "summary": {
+    "classic": {
+      "requests": 33,
+      "input": 188910,
+      "output": 15414,
+      "read": 156445,
+      "write": 32399,
+      "ms": 129140,
+      "usd": 0.2995125,
+      "jev": 12,
+      "perSuccess": 0.0748781,
+      "high": 2,
+      "xhigh": 10
+    },
+    "effort-first": {
+      "requests": 35,
+      "input": 207915,
+      "output": 15732,
+      "read": 174701,
+      "write": 33144,
+      "ms": 133893,
+      "usd": 0.3075061,
+      "jev": 12,
+      "perSuccess": 0.0768765,
+      "high": 2,
+      "xhigh": 10
+    },
+    "effort-only": {
+      "requests": 32,
+      "input": 165411,
+      "output": 13391,
+      "read": 138888,
+      "write": 26459,
+      "ms": 113015,
+      "usd": 0.2537628,
+      "jev": 12,
+      "perSuccess": 0.0634407,
+      "high": 12,
+      "xhigh": 0
+    }
+  },
+  "scored": {
+    "requests": 100,
+    "input": 562236,
+    "output": 44537,
+    "read": 470034,
+    "write": 92002,
+    "ms": 376048,
+    "usd": 0.8607814,
+    "jev": 36
+  },
+  "aborted": {
+    "requests": 6,
+    "input": 26785,
+    "output": 2166,
+    "read": 22055,
+    "write": 4718,
+    "ms": 19556,
+    "usd": 0.0427615,
+    "jev": 2
+  },
+  "probe": {
+    "requests": 9,
+    "input": 25672,
+    "output": 778,
+    "read": 19503,
+    "write": 6151,
+    "ms": 22608,
+    "usd": 0.0343703,
+    "jev": 3
+  },
+  "model": "claude-sonnet-5-5",
+  "turnFields": ["grade", "effort", "advice", "reason", "requests", "usd", "input", "read", "write", "output", "ms"],
+  "sessions": [
+    {
+      "n": 1,
+      "task": "stock",
+      "arm": "effort-only",
+      "repeat": 1,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "upgrade-pending", 3, 0.023345, 10177, 7490, 2681, 1186, 9923],
+        [true, "high", "medium", "upgrade", 3, 0.0168645, 16384, 14505, 1873, 791, 7839],
+        [true, "high", "high", "upgrade-pending", 2, 0.0293062, 15427, 12942, 2481, 1808, 13210]
+      ]
+    },
+    {
+      "n": 2,
+      "task": "stock",
+      "arm": "classic",
+      "repeat": 1,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "same-route", 3, 0.0232755, 10167, 7495, 2666, 1185, 10309],
+        [true, "xhigh", "medium", "upgrade", 3, 0.0188842, 17128, 14922, 2200, 858, 8965],
+        [true, "xhigh", "high", "same-route", 2, 0.0408979, 17678, 13999, 3675, 2479, 17174]
+      ]
+    },
+    {
+      "n": 3,
+      "task": "stock",
+      "arm": "effort-first",
+      "repeat": 1,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "same-route", 3, 0.0233807, 10158, 7487, 2665, 1196, 10147],
+        [true, "xhigh", "medium", "upgrade", 3, 0.0187303, 17230, 14943, 2281, 810, 7718],
+        [true, "xhigh", "high", "same-route", 3, 0.033324, 26113, 22640, 3467, 1718, 14286]
+      ]
+    },
+    {
+      "n": 4,
+      "task": "timeline",
+      "arm": "effort-first",
+      "repeat": 1,
+      "success": true,
+      "turns": [
+        [true, "xhigh", "medium", "startup", 3, 0.0233878, 10020, 7418, 2596, 1225, 10227],
+        [true, "xhigh", "medium", "same-route", 3, 0.0262342, 17779, 14982, 2791, 1356, 11245],
+        [true, "xhigh", "medium", "same-route", 3, 0.0249594, 26605, 23974, 2625, 1205, 10352]
+      ]
+    },
+    {
+      "n": 5,
+      "task": "timeline",
+      "arm": "classic",
+      "repeat": 1,
+      "success": true,
+      "turns": [
+        [true, "xhigh", "medium", "startup", 3, 0.0246504, 10082, 7404, 2672, 1321, 11243],
+        [true, "xhigh", "medium", "same-route", 3, 0.0218576, 17561, 15096, 2459, 1050, 9430],
+        [true, "xhigh", "medium", "same-route", 2, 0.0204498, 16800, 14598, 2198, 1019, 8248]
+      ]
+    },
+    {
+      "n": 6,
+      "task": "timeline",
+      "arm": "effort-only",
+      "repeat": 1,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "upgrade", 3, 0.0221866, 10018, 7406, 2606, 1101, 9767],
+        [true, "high", "medium", "same-tier", 3, 0.0182578, 16369, 14358, 2005, 879, 7961],
+        [true, "high", "medium", "same-tier", 2, 0.0163664, 14683, 13084, 1595, 867, 7151]
+      ]
+    },
+    {
+      "n": 7,
+      "task": "timeline",
+      "arm": "effort-only",
+      "repeat": 2,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "upgrade", 3, 0.0211213, 9846, 7413, 2427, 1066, 9602],
+        [true, "high", "medium", "same-tier", 3, 0.0243177, 16239, 13817, 2416, 1326, 10287],
+        [true, "high", "medium", "same-tier", 2, 0.0159276, 15116, 13556, 1556, 834, 6954]
+      ]
+    },
+    {
+      "n": 8,
+      "task": "timeline",
+      "arm": "classic",
+      "repeat": 2,
+      "success": true,
+      "turns": [
+        [true, "xhigh", "medium", "startup", 3, 0.0236946, 10050, 7406, 2638, 1239, 10403],
+        [true, "xhigh", "medium", "same-route", 3, 0.0253289, 17652, 14989, 2657, 1319, 11144],
+        [true, "xhigh", "high", "same-route", 3, 0.0259793, 27742, 24353, 3383, 1000, 9009]
+      ]
+    },
+    {
+      "n": 9,
+      "task": "timeline",
+      "arm": "effort-first",
+      "repeat": 2,
+      "success": true,
+      "turns": [
+        [true, "xhigh", "medium", "startup", 3, 0.0246162, 10096, 7422, 2668, 1319, 10821],
+        [true, "xhigh", "medium", "same-route", 3, 0.0241278, 17796, 15178, 2612, 1215, 11500],
+        [true, "xhigh", "medium", "same-route", 3, 0.0295973, 27206, 24073, 3127, 1467, 12519]
+      ]
+    },
+    {
+      "n": 10,
+      "task": "stock",
+      "arm": "effort-first",
+      "repeat": 2,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "same-route", 3, 0.0234955, 10182, 7495, 2681, 1201, 10258],
+        [true, "xhigh", "medium", "upgrade", 3, 0.0187735, 17216, 15015, 2195, 848, 8598],
+        [true, "xhigh", "high", "same-route", 2, 0.0368794, 17514, 14074, 3436, 2172, 16222]
+      ]
+    },
+    {
+      "n": 11,
+      "task": "stock",
+      "arm": "classic",
+      "repeat": 2,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "same-route", 3, 0.0227784, 10117, 7484, 2627, 1151, 9928],
+        [true, "xhigh", "medium", "upgrade", 3, 0.018321, 17005, 14830, 2169, 815, 8041],
+        [true, "xhigh", "high", "same-route", 2, 0.0333949, 16928, 13869, 3055, 1978, 15246]
+      ]
+    },
+    {
+      "n": 12,
+      "task": "stock",
+      "arm": "effort-only",
+      "repeat": 2,
+      "success": true,
+      "turns": [
+        [true, "high", "medium", "upgrade-pending", 3, 0.0220799, 10050, 7479, 2565, 1106, 9759],
+        [true, "high", "medium", "upgrade", 3, 0.0163688, 16041, 14188, 1847, 755, 7663],
+        [true, "high", "high", "upgrade-pending", 2, 0.027621, 15061, 12650, 2407, 1672, 12899]
+      ]
+    }
+  ]
+}

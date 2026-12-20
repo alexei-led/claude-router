@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Choose **Auto** in the pane or run `/router engine auto`. Router can start light, adjust effort and check the cost of switching back after a hard step. Table remains the default. [Existing choices and rollback](docs/user-guide.md#upgrading-from-143).
+- In the new Auto, Cost excludes Opus and Fable and limits Claude Sonnet and Haiku to xhigh. If a manual override conflicts with these limits, Router tells you.
+- **Candidates** marks provisional ratings and shows recent response times when comparable replies exist. Timing does not change routing.
+- Run `/router report` for a summary of this session’s priced replies, estimated cost and moves to cheaper routes. It leaves out prompts and error text.
+
 ## 1.43.0 (2026-12-18)
 
 - With `"autoPolicy": "effort-first"` in your profile, Auto tries a different effort on the current model before switching models for ordinary work. Pins, recovery, and payment and quality preferences still take priority. Table remains the default. Existing Auto profiles keep their current selection policy.

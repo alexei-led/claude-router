@@ -68,7 +68,7 @@ test('the pane header is one line: the on/off pair with its o and f hotkeys, the
     const [first] = screen(tree);
     assert.equal(
       first,
-      `ROUTER  [ ${expected[0][1]} ] [ ${expected[1][1]} ]  engine [ table ] [ shadow ] [ auto ]  Jev ready · 347 ms`,
+      `ROUTER  [ ${expected[0][1]} ] [ ${expected[1][1]} ]  engine [ table ] [ auto ]  Jev ready · 347 ms`,
       mode,
     );
   }
@@ -189,7 +189,8 @@ test('the Now tab names the activity with its share and marks an override with t
       }),
     ),
   );
-  assert.deepEqual(narrow.slice(4, 9), [
+  const routeStart = narrow.indexOf('CURRENT ROUTE') + 1;
+  assert.deepEqual(narrow.slice(routeStart, routeStart + 5), [
     '  ▂▄  Sonnet 5.5 · high · plan',
     '        code 81%  ops 9%',
     '        code at low runs on Sonnet 5.5 ·',

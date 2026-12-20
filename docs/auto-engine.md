@@ -152,6 +152,60 @@ A held tool step can hide the target of an explicit mode or catalog change. That
 
 A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
+### Goal first
+
+The experimental `goal-first` policy uses [effort first](#effort-first) with one exception. At the first routed decision in balanced mode, it tests a requirement of 2.5 instead of 2 when all of these conditions hold:
+
+- The classifier chooses `medium` with at least `policy.upgradeBase` probability. Auto accepts demand 2.
+- Activity routing is on. The accepted goal is `code` and the phase is `reason`. Each answer must meet `policy.activityMass`.
+- Auto would keep the current model and effort, rated 2. No control, payment preference, recovery, hold or explicit configuration change takes priority.
+- A higher eligible effort under the same model key has a rating of at least 2.5. Auto takes the lowest such effort.
+
+The target reason is `goal-first`. The normal startup move rule still applies. The extra half-step does not change votes or accepted demand. A progress notification, tool step, or missing rating cannot trigger the exception. This is a hypothesis about code reasoning, not a measurement of task difficulty. In the [live Go pilot](reports/router-2-go-pilot.md), no classifier answer met these conditions. The policy does not add a classifier question or predict how much work remains.
+
+### Session routing
+
+The experimental `session` policy builds on effort-first, not goal-first. Table and classic Auto keep their behavior. Use a dedicated [profile](configuration.md#auto-policy). The policy applies to routed main requests, not the agent-spawn model or a session with routing off.
+
+| Mode | Easy Claude start | Requirement before clamping | Hard Claude limit |
+| --- | --- | --- | --- |
+| Cost | Haiku 5.5 high | Demand minus `costDiscount` (0.5 by default) | No Opus or Fable. Haiku and Sonnet through xhigh only |
+| Balanced | Sonnet 5.5 low | Demand | No extra limit |
+| Quality | Sonnet 5.5 high | Demand plus 0.5, then the quality headroom preference | No extra limit |
+
+The start is a preference inside the already qualified pool. It applies only to the first routed request in a fresh, Claude-only catalog with an accepted `micro` or `low` answer at or above `upgradeBase`. Hard tasks skip it. A manual prefix, progress report, wire hold, explicit change, pin, recovery, payment preference or missing rating cannot force a discovery choice. Other catalogs use their own eligible routes and prices.
+
+After a confirmed discovery reply the next ordinary prompt can raise demand with one vote if at most three main requests have run. It still needs sufficient probability and must pass the move gates. The opportunity does not renew. No extra classifier calls are made. A tool step does not vote. The new rule never accelerates a downgrade.
+
+A tier pin is a demand, not a model name. In Cost a requested override that cannot be met is refused rather than silently weakened. Cost checks model aliases and the final outgoing request, including fallback. For ordinary work the existing shortfall outcomes still apply. Unknown is not a passing rating.
+
+**Candidates** shows recent median response times when available. Timings are session-local, not a forecast. Each group matches the provider, actual model, effort, activity, power-of-two input and output token bands and cache band (no read, partial, or at least 80% read). It needs three comparable successful replies in the last hour. At most nine samples per group and 24 groups remain in memory. The hook excludes overlapping main requests, substitutions and manual overrides. The measurements neither send exploratory calls nor change a live decision.
+
+The [early return simulation](../experiments/adaptive/return-window.mjs) tests one, six, seven, eight, nine and twenty requests away. Live routing keeps its usual votes, dwell and checkpoint requirements. Router does not initiate compaction.
+
+### Episode routing
+
+The experimental `episode` policy extends [session routing](#session-routing). It does not change existing profiles. The first easy request can also qualify on the **combined** probability of micro and low if the chosen pair meets the mode-adjusted low requirement. A confident single-label launch is unchanged. The policy adds no classifier question.
+
+A confirmed main reply establishes a working model. A cross-model upgrade or escalation starts an excursion. The router remembers the prior model ID and output count, the responding model, the peak demand and the request cursor. No prompt or tool text enters that record. A second user request with both tier and demand at least as high makes the stronger model the new worker. A tool continuation is not a new user request. A manual switch, compaction, fallback, pin, missing reply or version change cannot grant a return.
+
+After a demand drop, Auto still tries an adequate effort on the current model. If demand rises above the last accepted level, Auto evaluates the upgrade instead of proposing a return. It can nominate the worker instead only after dwell, a fresh successful verification command, sufficient votes and downgrade probability. An activity shortcut such as a read-only turn is not enough. A new edit invalidates a check. No optional return during a hold, review, tool step, progress update, payment preference or recovery. Both models must remain eligible, rated and in the same billing class. At 75% of either context window, or with unknown context, the return waits. This is a pressure guard, not a prediction of when the host will compact. Router does not initiate compaction.
+
+The [cost model](../lib/episode-cost.mjs) compares the worker with both the current and the proposed same-model efforts. The assumed horizon is `downgradeHorizonTurns` main requests, bounded to 1–64. Context and rates stay fixed. The output scenario uses the smaller of the last observed output lengths on the two models. It also checks short work, an unproved prefix, no useful output, later cache expiry and a cold switch back to the stronger model. A write is charged once per miss. Each scenario must beat staying by more than $0.000001. Unknown prices, automatic caches, ambiguous evidence or a tie cannot authorize a return. At the [Stage 6 prices](reports/stage7-episode.md), the short miss plus cold re-entry test rules out an Opus-to-Sonnet return with explicit caching at any positive context size. A return is possible under different economics, such as a provider without caching. Do not disable cache accounting to force a move. Timing is displayed, not used to authorize a switch.
+
+An actual return has move reason `episode-return`. A target with reason `episode` is not evidence that a return ran. The same selection logic runs in candidate replay with an effective Session or Episode catalog and verified model identities. A recorded tool path cannot establish how a different model answers.
+
+### One effort step before switching
+
+When you select **Auto**, Balanced can try a higher effort on the current model for one hard coding turn. The diagnostic reason is `effort-step`. This is a step toward the chosen target, not a new policy. Router never resends a prompt.
+
+- The classifier must confidently raise demand to high for producing code. The current model must be confirmed Sonnet 5.5 at low, medium or high. The normal upgrade must already qualify for Opus 5.5 xhigh.
+- Both routes must be on the plan. Sonnet xhigh must be eligible, cost less at the upper estimate and rate 2.5 for code. The [bundled rating](plans/router-2.0/rating-sources.md#anthropic-preset) of 1.5 does **not** qualify. The [development screen](plans/router-2.0/stage8-screen.md) uses a separate explicit rating, not a new default.
+- The step does not apply on startup, direct reasoning or debugging requests, near the context limit, under plan pressure, or during recovery. Quality does not take this step. Cost keeps its hard exclusions.
+- Demand and the Opus target stay at 3. The accepted level is only 2.5. An ordinary tool continuation keeps the eligible trial route. A fresh review, repeated failure or another hard prompt can take the stronger model. A later drop and new rise in demand can qualify again.
+
+The [retry calculation](reports/stage8-contrast.md) shows why the time to a correct result matters. It supplies no measured probability of success.
+
 ### Move reasons
 
 `decideMove` compares the target with the current route. The table is in evaluation order.
@@ -165,7 +219,7 @@ A different target gets the reason `effort-first`. The move rules below still de
 | 5 | The target is the same request | | `same-route` |
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
 | 7 | First routed decision of the history | `startup` | `upgrade-pending` |
-| 8 | Demand is above the routed demand | `upgrade` | `upgrade-pending` |
+| 8 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
 | 9 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
 | 10 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
 | 11 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
@@ -229,7 +283,7 @@ The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.
 
-A `start` or `review` decision row then carries `alt`. An `auto` row adds `policy: "effort-first"` only for that policy. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
+A `start` or `review` decision row then carries `alt`. An `auto` row records `policy` for `effort-first`, `goal-first`, `session` and `episode`. Classic rows omit it. It carries the same first group in the field `auto`, plus `move`: `demand`, `reason`, `headroom`, `targetReason`, `requirement`, `outcome`, `route`, `capability`, `minUsd` and `maxUsd`. The next fields exist only in shadow rows. They come from one `decideMove` call with the table's route as the current route:
 
 | Field | Meaning |
 | --- | --- |

@@ -2,7 +2,7 @@
 
 [Design proposal](README.md) · [Policy](policy.md) · [Dependencies](plan.md)
 
-The candidate must justify its extra complexity against one model with variable effort. A cheaper request is not sufficient. No engineering comparison of this candidate exists.
+The candidate must justify its extra complexity against one model with variable effort. A cheaper request is not sufficient. The [1.43.0 Go comparison](../../reports/router-1.43.0-go.md) exercised the released policies. Both Auto variants chose identical starting routes on every matched turn. It did not test goal-first. In the [live candidate pilot](../../reports/router-2-go-pilot.md), all 24 public sessions passed but the two Auto policies never diverged. Treat identical choices as inconclusive, not evidence for adding the policy.
 
 ## What the experiments show
 
@@ -47,6 +47,32 @@ Use public examples for development. For each requirement, add the following tes
 
 Keep [Biome restrictions](../../../biome.json), [store call tests](../../../test/hook-store-calls.test.mjs), and [CI on the minimum host](../../../.github/workflows/ci.yml). Add tests for immutable inputs, deterministic outcomes, and agreement between hook and replay with identical facts. Do not add a runtime dependency or a host API above `MIN_CLAUDE_CODE`.
 
+### Multi-turn screen
+
+The [three-arm public pilot](../../reports/router-2-session-pilot.md) tested the session candidate separately from the frozen goal-first protocol. It covers startup and effort changes, not cross-model economics. In the next wave, never run a diagnostic in a scored conversation before its last user turn. Confirm with a canary that neither the classifier nor the main model can see a preceding diagnostic. If evidence is missing, stop rather than relabel a native response.
+
+### Stage 7: separate startup from return
+
+[Stage 7](../../reports/stage7-episode.md) compares historical receipts at matched horizons and tests a return with and without explicit caching. Keep the fixed Sonnet, Sonnet-only Table, Session Auto and Episode Auto arms separate from the earlier goal-first protocol. A 16-turn screen tests startup and the first graded task. Only the 60-turn workload covers all four tasks. Neither workload supplies the native foreground check required for a discretionary return. Do not shorten dwell or count the external grader as a routing signal.
+
+### Public development cases
+
+The [offline comparison](../../../experiments/adaptive/development-comparison.mjs) tests 15 hand-written [work descriptions](../../../experiments/adaptive/work-signals-cases.mjs) against a demand-only rule. It is not the live goal-first policy. Reproduce the rows from the repository root:
+
+```sh
+node --input-type=module -e "import {compareDevelopmentWork} from './experiments/adaptive/development-comparison.mjs'; console.log(JSON.stringify(compareDevelopmentWork(), null, 2))"
+```
+
+The synthetic floor changes 12 of 15 requirements. It removes 11 of 12 misses and introduces one unnecessary escalation. A wrong design label blocks a cheaper choice for an easy task. A missing label leaves a hard task below its requirement. The examples deliberately include these errors. The counts do not estimate classifier accuracy.
+
+Each price comparison starts on Opus at `xhigh` with a warm 100,000-token prefix. Haiku at `high` starts cold. Hold the context fixed, assume full writes, 100 output tokens per request and no extra charges. All other gates allow a switch. Compare the same number of requests with and without a possible return, including expiry and re-escalation.
+
+- An isolated read permits the cheaper route if no return is possible. The conservative comparison keeps Opus when a return is possible.
+- A first read inside a design task blocks Haiku on the projected requirement alone.
+- An unknown horizon or a two-request window too short for the re-escalation path gives no price decision for that comparison.
+
+These are [tests of assumptions](../../../test/v2-development-comparison.test.mjs), not measured provider behavior. No new operation, risk or duration label reaches the live classifier. The Auto policies do not use the experimental price recommendation.
+
 ### Limits of replay
 
 Require [Table fidelity](../../evaluation.md#read-the-report) before any comparison. Count incomplete sessions, capped prefixes, omitted turns, and unsupported cases separately. Block totals for unexplained mismatches or missing required facts.
@@ -61,6 +87,10 @@ Replay fixes observed output lengths, failures, times, and tools. It cannot meas
 
 [Trial accounting](../../../experiments/adaptive/effort-trial.mjs) takes a frozen list of task, mode, and repeat combinations. For each combination, supply one row per arm: `table`, `classic`, `effort-first`, `fixed`, and `effort-only`. Do not pool different modes or task weights in one comparison.
 
+For a **separate goal-first comparison**, set `candidate: "goal-first"` and append `goal-first` to the five arms. Keep `effort-first` as a control. With four task families and two repeats, this is 48 attempts per mode before retries. Freeze a new plan. Do not reuse outcomes or change the five-arm trial. Pass the candidate marker from the plan into every result row. A missing baseline, mixed plan or missing candidate blocks the comparison.
+
+The [offline preflight](../../../scripts/preflight-effort-trial.mjs) reads development metadata as JSON on standard input. See the [input fixture](../../../test/v2-paired-preflight.test.mjs). It checks the stated release, checkout and plugin hashes against supplied expectations, reverses each pair of repeats and reserves the declared token costs for all attempts plus 20%. It cannot verify an installation, enforce limits, price unspecified work or prove isolation. It always returns `ready: false`. Never use a generated plan or a zero exit code as permission to execute.
+
 Give each row an independent boolean grade in `passed`. Use null for an interruption. Include retries in `charges`. Each charge separates `cash` from list-price `equivalent` in US dollars. Each measure has four distinct amounts: `main`, `classifier`, `tools`, and `subagents`. Set a known absence to zero and an unknown amount to null.
 
 The [test cases](../../../test/effort-trial.test.mjs) show the input format. Missing or duplicate rows block all ratios. Missing prices block the affected ratio but preserve known spend. This function does not run an agent or authorize a comparison.
@@ -74,7 +104,7 @@ The [existing harness](../../evaluation.md#benchmark-harness) tests mechanics. I
 3. Use development cases for classifier contrasts, startup, effort, and cache experiments. Grade documentation separately for accuracy and compliance.
 4. Freeze the candidate, classifier, catalog, ratings, and client. Match provider, permissions, seed files, and initial cache conditions.
 5. Use fresh isolated copies for each arm. Randomize and counterbalance order within each task. Run serially with at least two repeats.
-6. Compare Table, classic Auto, the candidate, fixed capable effort, and variable effort on one model. Use identical modes where applicable.
+6. Compare Table, classic Auto, the candidate, fixed capable effort, and variable effort on one model. For goal-first, include released effort-first as a sixth arm. Use identical modes where applicable.
 7. Record engine identity, requested model, reply model, effort evidence, and usage for each attempt. Do not record request text. Report substitutions and missing observations.
 8. Grade without policy labels. Give tuners only aggregate results. Retire the holdout after disclosure or a change to the candidate.
 

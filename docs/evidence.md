@@ -37,6 +37,14 @@ Details:
 - The seeds are policy judgments from the built-in routes. They are not benchmark ratings.
 - The bundled data comes from public snapshots (models.dev, LiteLLM, LiveBench, Terminal-Bench, LMArena) under MIT, Apache-2.0 and CC-BY-4.0 licenses. Every bundled rating has low confidence.
 
+### Session coverage
+
+The opt-in [session policy](auto-engine.md#session-routing) also reads matching public priors outside Codex. Run `node scripts/session-coverage.mjs` in the checkout for a read-only inventory. It lists default ratings by model and supported effort, the count available without a private overlay, unresolved efforts and the provisional slots. The OpenAI and gateway matrices are candidate slots, not assertions of endpoint availability. An activity-only prior can inform its activity while the default still reads unknown.
+
+User declarations, including `{}`, win for the entire model. Next come the local overlay, existing preset seeds, matching bundled evidence and then explicitly provisional policy judgments. **Candidates** marks those judgments as `policy prior`. They are not published measurements. The [source inventory](plans/router-2.0/rating-sources.md) lists sources and gaps.
+
+For Synthetic, an attested `hf:` model ID can use its exact underlying evidence identity. The wire ID does not change. A moving `syn:` role does not inherit a weight's ratings. DeepSeek V4.1 Flash 1214 has its own import identity. Session Auto never applies an October 1017 benchmark to the unversioned `deepseek-flash` or to 1214. Explicit capability declarations still work.
+
 ### Unrated routes
 
 A route is unrated when its model has no rating at that effort. With the `auto` or `shadow` engine, the pane names these routes:
@@ -72,7 +80,7 @@ The numbers show the shape only. In an activity map, include `default`. A route 
 
 Terminal-Bench measures `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra` at `max` only. That gives a low-confidence prior for `default`, `code`, `debug` and `ops`. Other activities use the default prior.
 
-No bundled rating exists for `gpt-6.3-astra`, `gpt-6-luna`, or the three measured models at another effort. Refresh the [overlay](#refresh-the-overlay) to rate them. The importer takes OpenAI rows that carry an effort label for these models. Evidence applies only to efforts your profile lists. A benchmark's effort label does not prove that your gateway accepts it. The overlay and bundled data match bare and `openai/`-prefixed IDs, with or without `[1m]`.
+Outside session routing, no bundled rating exists for `gpt-6.3-astra`, `gpt-6-luna`, or the three measured models at another effort. Refresh the [overlay](#refresh-the-overlay) to rate them. The importer takes OpenAI rows that carry an effort label for these models. Evidence applies only to efforts your profile lists. A benchmark's effort label does not prove that your gateway accepts it. The overlay and bundled data match bare and `openai/`-prefixed IDs, with or without `[1m]`.
 
 ## Artificial Analysis overlay
 

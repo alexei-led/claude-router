@@ -154,7 +154,7 @@ Run `/router` or select **Router** on the band. Without a UI, as in `claude -p`,
 
 Every tab shares the same frame:
 
-- A header: `Router`, the classifier status, the engine control (**table**, **shadow**, **auto**) and **On** and **Off**.
+- A header: `Router`, the classifier status, the engine control (**table** or **auto**, plus **shadow** while diagnostics are active) and **On** and **Off**.
 - A warnings line under the tabs: an ignored project config, a native fallback, missing classifier credentials, or [routes Auto cannot rank](evidence.md#unrated-routes).
 - A save bar at the bottom of **Routes** and **Policy**.
 
@@ -196,7 +196,7 @@ SESSION  since 14:18 · 86 replies · 6 agents · 9 switches  ● 1 running  [ b
 - Replies on a model with no list price show `no priced replies: cost unknown`.
 - **Route switches** count turns whose model or effort differed from the turn before. A pin is not a switch.
 
-**Shadow engine.** In `shadow`, Table serves the request and Auto only proposes. **Why this route** compares the two. Press `d` or select **Candidates** to list up to eight routes from the latest Auto assessment, with capability, billing and reasons. **RECENT DECISIONS** shows the last five turns with the shadow agreement count. Use `/router decisions` for the full rows.
+**Shadow engine.** In `shadow`, Table serves the request. The proposals come from classic Auto, not the new Auto selection. **Why this route** compares the two. Press `d` or select **Candidates** to list up to eight routes from the latest Auto assessment, with capability, billing and reasons. **RECENT DECISIONS** shows the last five turns with the shadow agreement count. Use `/router decisions` for the full rows.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-now-decisions-dark.png">
@@ -307,7 +307,7 @@ Hotkeys work while the pane has focus:
 | `g` | Next grouping on Usage |
 | `c` | **What if** or **Trend** on Usage |
 
-The hover controls need a pointer. From the keyboard use `/router off` or the pane. A narrow terminal pane drops the engine control. `/router engine` still works.
+The hover controls need a pointer. From the keyboard use `/router off` or the pane. In a narrow terminal pane the engine control moves to its own line. If even that line does not fit, use `/router engine auto` or `/router engine table`.
 
 <img src="images/mobile-band-and-now-dark.png" alt="The band and the Now tab at a phone width of 390 pixels: the band shortens its route to fit, and the cards stack with shorter text." width="300">
 
@@ -330,6 +330,16 @@ The hover controls need a pointer. From the keyboard use `/router off` or the pa
 
 </details>
 
+## Upgrading from 1.43
+
+No migration is required. Table remains the default. Existing Auto selections keep their behavior until you choose Auto again.
+
+- For automatic model and effort selection, run `/router engine auto` in the project. Start with Balanced. The change applies on the next turn. Use **Undo** to restore the previous choice.
+- If you set `autoPolicy` yourself, that setting still wins. See [advanced profile settings](configuration.md#auto-policy) to remove an override.
+- To go back to Table, run `/router engine table`. To use your own model without routing, run `/router off`.
+
+**Before reinstalling 1.43**, switch each project where you selected the new Auto back to Table. Otherwise 1.43 ignores that project's saved overrides because it cannot read the new selection. Remove any 2.0-only profile settings before restarting the older plugin.
+
 ## Change routing
 
 Routing changes through the band, the pane, `/router` words and prompt keywords. A pin, a mode or a keyword changes routing without leaving the default `table` engine.
@@ -349,6 +359,7 @@ Type `/router ` and a letter to see the matching words in the prompt.
 | `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it |
 | `/router activities <off\|on>` | Set activity routing. Saved as a project override with **Undo** |
 | `/router line <off\|moves\|all>` | Choose when a turn leaves a [route line](#the-route-line). Default `moves` |
+| `/router report` | Print this session’s recorded costs and routing outcomes |
 | `/router decisions [n]` | Print the last `n` routing decisions. Default 20, from 1 to 60 |
 | `/router holds` | List held models and accounts. See [When a model fails](#when-a-model-fails) |
 | `/router release <model\|account>` | End a hold early |
@@ -406,6 +417,10 @@ After a routed turn the router can add one dim row to the transcript in the band
 No row appears for an interrupted turn, a subagent turn or a turn with routing off. The model never reads the row. `claude --resume` does not bring it back. The setting has no pane control and persists across sessions.
 
 ### Routing decisions
+
+`/router report` prints a local summary you can paste into an issue. It contains counts and cost estimates, not prompts, file names, model names or error messages. **Delete history** resets the counts.
+
+The estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. No priced replies means the cost is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
 
 `/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. It holds no prompt, tool or file text.
 

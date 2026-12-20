@@ -57,6 +57,8 @@ claude --model claude-haiku-5-5
 2. To use another classifier, run `/router` and select it on the **Classifier** tab.
 3. Send a prompt. The band shows the model, the effort and the reason.
 
+Keep **Table** for predictable routes. To let Router choose the model and effort for this project, run **`/router engine auto`**. Start with **Balanced**. Use `/router mode cost` to favor lower-cost routes or `/router mode quality` to favor stronger models. No other setting is needed. [Upgrading from 1.43?](docs/user-guide.md#upgrading-from-143)
+
 To stop routing, run `/router off`. For the desktop app and VS Code, see [Start a session](docs/user-guide.md#start-a-session).
 
 ## See where your turns went
@@ -98,6 +100,7 @@ Costs are list-price estimates. The [coding agent routing report](docs/reports/r
 | Pin the next turn to a tier            | `/router pin micro\|low\|medium\|high`                                                   |
 | Change the effort of the next turn     | `/router effort up\|down`                                                                |
 | Move one turn from the prompt          | Start it with `morethink`, `highthink`, `maxthink`, `lessthink`, `lowthink` or `nothink` |
+| Summarize this session’s costs and moves | `/router report` |
 | See why each turn ran where it did     | `/router decisions`                                                                      |
 
 The [user guide](docs/user-guide.md#change-routing) lists every control.

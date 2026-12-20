@@ -1,0 +1,94 @@
+{
+  "scope": "scripted loopback dispatch only",
+  "pluginSha256": "547498bd892a0fd6346ab206cb2345aa03c1d3d920319f4f623891a7c9c7047c",
+  "fixtureSha256": "977ead602b914b682ae90cc95bb52f64a062212359ba37a90d3ee7b3f8379b3c",
+  "seed": "router-public-checkpoints-v1",
+  "clients": [
+    {
+      "checkoutCommit": "528b6865682fe9eb0688d5407a2b9013d726715c",
+      "version": "2.1.332",
+      "releaseVersion": "1.43.0"
+    },
+    {
+      "checkoutCommit": "0954e571a0e1b1a966fa0ec6cecc853da475b3f9",
+      "version": "2.1.352",
+      "releaseVersion": "1.43.0"
+    }
+  ],
+  "controls": {
+    "image": "golang@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea",
+    "rows": [
+      {
+        "id": "counter",
+        "reference": true,
+        "starter": false
+      },
+      {
+        "id": "parse-limit",
+        "reference": true,
+        "starter": false
+      },
+      {
+        "id": "retry",
+        "reference": true,
+        "starter": false
+      },
+      {
+        "id": "report",
+        "reference": true,
+        "starter": false
+      }
+    ]
+  },
+  "rowFields": ["id", "repeat", "arm", "model", "effort", "requests", "classifierCalls"],
+  "commonRows": [
+    ["counter", 1, "goal-first", "claude-opus-5-5", "xhigh", 2, 1],
+    ["counter", 1, "effort-first", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 1, "effort-only", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 1, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["counter", 1, "table", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 1, "classic", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 2, "classic", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 2, "table", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 2, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["counter", 2, "effort-only", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 2, "effort-first", "claude-opus-5-5", "medium", 2, 1],
+    ["counter", 2, "goal-first", "claude-opus-5-5", "xhigh", 2, 1],
+    ["parse-limit", 1, "goal-first", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 1, "effort-first", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 1, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["parse-limit", 1, "classic", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 1, "table", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 1, "effort-only", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 2, "effort-only", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 2, "table", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 2, "classic", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 2, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["parse-limit", 2, "effort-first", "claude-opus-5-5", "medium", 2, 1],
+    ["parse-limit", 2, "goal-first", "claude-opus-5-5", "medium", 2, 1],
+    ["retry", 1, "effort-only", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 1, "goal-first", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 1, "classic", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 1, "effort-first", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 1, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["retry", 1, "table", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 2, "table", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 2, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["retry", 2, "effort-first", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 2, "classic", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 2, "goal-first", "claude-opus-5-5", "xhigh", 2, 1],
+    ["retry", 2, "effort-only", "claude-opus-5-5", "xhigh", 2, 1],
+    ["report", 1, "fixed", "claude-opus-5-5", "xhigh", 2, 0],
+    ["report", 1, "classic", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 1, "effort-first", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 1, "goal-first", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 1, "effort-only", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 1, "table", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 2, "table", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 2, "effort-only", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 2, "goal-first", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 2, "effort-first", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 2, "classic", "claude-opus-5-5", "medium", 2, 1],
+    ["report", 2, "fixed", "claude-opus-5-5", "xhigh", 2, 0]
+  ]
+}

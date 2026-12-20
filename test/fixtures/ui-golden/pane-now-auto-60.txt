@@ -13,6 +13,13 @@ Box flexDirection="column"
     Text color="success"
       "Jev ready · 347 ms"
   Box
+    Text dimColor=true
+      "engine "
+    Button key="engine-table" label="table" variant="secondary"
+    Text
+      " "
+    Button key="engine-auto" label="auto" variant="primary"
+  Box
     Button hotkey="1" key="tab-now" label="Now" variant="primary"
     Text
       " "

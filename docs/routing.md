@@ -73,7 +73,7 @@ The router compares routes, not labels. If a new activity resolves to the route 
 
 ## Modes
 
-One setting trades cost against answer quality. It moves each tier's route by one fixed step. The default is `balanced`.
+The default is `balanced`. In Auto, the mode changes [capability requirements and preferences](configuration.md#auto-presets). The rules and tables below describe **Table** and its diagnostic mode, **Shadow**.
 
 | Mode | The route becomes |
 | --- | --- |
@@ -133,19 +133,16 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 
 ## Engines
 
-Three engines choose the route. Select one with `/router engine table|shadow|auto`. The change is a project override with Undo, and it applies from the next turn.
+Choose **Table** for fixed tier routes or **Auto** to let Router choose the model and effort. The choice applies to this project from the next turn. Use **Undo** to revert it.
 
-| Engine | What it sends | What it records | Use it when |
-| --- | --- | --- | --- |
-| `table` (default) | The route of the tier and activity cell, after the mode step | Decision rows | You want the routes in this page |
-| `shadow` | The same route as `table` | Decision rows, plus what `auto` would do and replay traces | You want to compare `auto` before you use it |
-| `auto` | A model and effort chosen from every configured model by demand, capability and the mode preset | Decision rows with demand, target and outcome | Your models differ in cost or billing and you rate their capability |
+| Choice | Command | What it does |
+| --- | --- | --- |
+| Table (default) | `/router engine table` | Uses the route for the tier and activity, adjusted by mode. |
+| Auto | `/router engine auto` | Chooses from eligible models using capability, price and your mode. Starts light on easy work and tries effort changes before changing models. |
 
-- `auto` does not use the route table, activity cells or mode policy patches. The mode becomes a preset. Pins still obey its hard limits.
-- With [effort-first](configuration.md#auto-policy), Auto tries to keep the current model for ordinary work. The default Auto policy is `classic`.
-- A target is not a move. The gates still protect the running route.
-- `shadow` needs a fresh conversation for a complete trace ([export and replay](evaluation.md#export-and-replay)).
-- To go back, run `/router engine table`, or press Undo.
+In Auto, start with **Balanced**. Cost limits the choice of Claude models. Quality favors stronger routes. Auto does not use the tier table or its mode patches. A target is not a move: the running route still has protections against unnecessary switches.
+
+If you already used Auto in 1.43, see [upgrading](user-guide.md#upgrading-from-143). To diagnose a choice without serving Auto, run `/router engine shadow`. This keeps Table in charge and records proposals from classic Auto. It does not preview the new Auto selection. Start a fresh conversation for a complete [replay trace](evaluation.md#export-and-replay).
 
 Tuning is in [Routing engine](configuration.md#routing-engine) and [Tune by symptom](configuration.md#tune-by-symptom). Internals are in [Auto engine](auto-engine.md). Capability declarations are inputs, not quality guarantees.
 

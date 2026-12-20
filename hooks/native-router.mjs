@@ -40,12 +40,14 @@ import {
   editActivity,
   effectiveRoutes,
   effortFirst,
+  episodePolicy,
   loadConfig,
   MIGRATION_HINT,
   MIN_CLAUDE_CODE,
   PLAN_ACCOUNT,
   ROUTING_ENGINES,
   ROUTING_MODES,
+  sessionPolicy,
   supportedVersion,
   TIERS,
   tuningOf,
@@ -143,11 +145,13 @@ import { adviceOutage, CLASSIFIER_OUTAGE, sameTaskOf } from '../lib/policy.mjs';
 import {
   applyRoutingEdits,
   applyRoutingPatch,
+  applyStoredRouting,
   ProjectSettingError,
   projectFileNotice,
   readRoutingPreference,
   routingConflict,
   routingEdits,
+  SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
 import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
 import { startedSince } from '../lib/records.mjs';
@@ -213,6 +217,9 @@ import {
   subagentCacheTtl,
   unpricedCause,
 } from '../lib/savings.mjs';
+import { sessionRefuses } from '../lib/session-policy.mjs';
+import { sessionReport } from '../lib/session-report.mjs';
+import { recordSpeed, speedRows } from '../lib/session-speed.mjs';
 import {
   addAgentReply,
   agentFrontmatter,
@@ -450,6 +457,8 @@ function createRouter(options) {
     agentRequests: new Map(),
     // Main steps in flight, and the agent's hold clears they must merge into their own loop write (clearAgentHeld).
     mainInFlight: 0,
+    mainSerial: 0,
+    speed: null,
     // State reads are frozen. A hold added while a main step awaits its
     // reservation must block both the candidate and a held native fallback.
     newHolds: new Set(),
@@ -1186,11 +1195,11 @@ async function readProjectFile($, scope, name, parse) {
   }
 }
 
-async function projectPreference($, scope, base) {
+async function projectPreference($, scope, base, adaptive) {
   if (!scope) return readRoutingPreference(undefined, '', base);
   try {
     const raw = await $.store.get(scope.key);
-    return { ...readRoutingPreference(raw, scope.identity, base), raw };
+    return { ...readRoutingPreference(raw, scope.identity, base, adaptive), raw };
   } catch {
     return {
       record: null,
@@ -1204,7 +1213,8 @@ async function projectPreference($, scope, base) {
 async function loadProjectRouting($, { config, profile, userFile }, overlay) {
   const resolved = await projectScope($, profile, config.provider);
   const scope = resolved?.key ? resolved : null;
-  const trusted = applyEvidenceOverlay(applyBundledEvidence(config, userFile), overlay, userFile);
+  const rated = (cfg) => applyEvidenceOverlay(applyBundledEvidence(cfg, userFile), overlay, userFile);
+  const trusted = rated(config);
   const shared = await readProjectFile($, scope, 'router.json', readProjectMode);
   const sharedMode = shared.value?.mode ?? null;
   const inherited = sharedMode === null ? trusted : { ...trusted, mode: sharedMode };
@@ -1214,9 +1224,15 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
     return { config: applied, mode: patch.mode ?? null, settings: Object.keys(patch) };
   });
   const base = local.value?.config ?? inherited;
+  // Build both catalogs from the trusted profile, never from a project's routes or an already rated model.
+  const adaptive =
+    scope && !userFile?.autoPolicy
+      ? { ...base, autoPolicy: 'episode', models: rated({ ...config, autoPolicy: 'episode' }).models }
+      : null;
   return {
     scope,
     base,
+    adaptive,
     sharedMode,
     profileMode: userFile?.mode ?? null,
     localMode: local.value?.mode ?? null,
@@ -1226,7 +1242,7 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
       shared.error ?? (shared.value?.error && `${shared.value.error}; edit or remove it and reload plugins`),
       local.error,
     ].filter(Boolean),
-    preference: await projectPreference($, scope, base),
+    preference: await projectPreference($, scope, base, adaptive),
   };
 }
 
@@ -1652,6 +1668,7 @@ async function changeMode($, router, mode) {
           {
             ...loaded.value,
             hasRoutedDecision: hasRoutedDecision(loaded.value),
+            ...(loaded.value.episode ? { episode: null } : {}),
             auto: null,
             turnId: null,
             decision: null,
@@ -1782,6 +1799,11 @@ async function setEffort($, router, value, rendered = null) {
     return 'Cannot change effort: the served effort is missing or unsupported.';
   const bound = bindEffort(router.config, served, value);
   if (!bound) return 'Cannot change effort: already at the end of the supported effort range.';
+  if (
+    sessionPolicy(router.config) &&
+    !autoModelAllowed(router.config, bound.id, view.routingMode?.mode ?? router.config.mode, false, bound.effort)
+  )
+    return 'Cannot change effort: the routing mode excludes this pair.';
   if (!(await queueIntent($, router, { pendingPin: null, pendingEffort: bound })))
     return 'Effort change not queued: session state unavailable.';
   return bound;
@@ -1807,6 +1829,8 @@ async function runSubcommand($, router, action, value) {
       return {
         text: LINE_MODES.includes(value) ? await setRouteLine($, value) : `Choose line ${LINE_MODES.join(', ')}.`,
       };
+    case 'report':
+      return { text: await reportText($, router) };
     case 'decisions':
       return { text: await decisionsText($, router, value) };
     case 'holds':
@@ -1876,10 +1900,14 @@ async function routerCommand($, router, args) {
 }
 
 // `/router engine <name>` and `/router activities <mode>` share the pane's project write and Undo.
+function engineChange(router, engine) {
+  if (engine === 'auto' && router.project?.adaptive && !episodePolicy(router.config)) return SELECTED_AUTO;
+  return engine === router.config.routingEngine ? null : engine;
+}
 async function setEngine($, router, engine) {
   const view = router.view ?? (await readView($, router));
   if (view.phase === 'unavailable') return unavailableText(view);
-  if (engine === router.config.routingEngine) return `Engine is already ${engine}.`;
+  if (!engineChange(router, engine)) return `Engine is already ${engine}.`;
   await paneActions($, router, view).engine(engine);
   return router.view.notice;
 }
@@ -2299,6 +2327,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
       now: at,
       ttl: await cacheTtlOf($),
     });
+    delete observed.discovery;
     const suspends = next.nativeFallback;
     // An outage turn ran a model routing did not select, so it becomes auto's incumbent too. Its later steps stay the
     // outage's, so nothing is suspended.
@@ -2579,6 +2608,9 @@ function prepareActivity($, router, wire, start, decision) {
       modeSource: routingMode.source,
       origin,
       classified: advice?.choice ?? null,
+      ...(episodePolicy(cfg)
+        ? { episode: decision.auto?.targetReason === 'episode', discovery: decision.auto?.targetReason === 'session' }
+        : {}),
       tier: decision.tier,
       reason: decision.reason,
       route: `${decision.model}@${decision.effort ?? 'session'}`,
@@ -3082,12 +3114,67 @@ function replyEffort(request, response) {
   return isSameModel(request.model, response.usage?.model) ? (request.effort ?? null) : null;
 }
 
+// Keep timings in session memory only, and out of selection and replay traces.
+function observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId }) {
+  if (
+    sessionPolicy(cfg) &&
+    next.current() &&
+    next.timing?.elapsedMs > 0 &&
+    !loop.decision.pinned &&
+    !loop.decision.keyword &&
+    ['end_turn', 'tool_use'].includes(response.stopReason) &&
+    isSameModel(request.model, response.usage?.model)
+  ) {
+    const usage = response.usage;
+    const observation = {
+      provider: cfg.provider,
+      activity: loop.decision.activity,
+      model: usage.model,
+      effort: request.effort ?? null,
+      at,
+      elapsedMs: next.timing.elapsedMs,
+      inputTokens: usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens,
+      outputTokens: usage.output_tokens,
+      cacheReadTokens: usage.cache_read_input_tokens,
+    };
+    router.speed = { samples: recordSpeed(router.speed?.samples, observation), observation, turnId };
+  }
+}
+
+// Only decorate the render copy: the view shared with the engine survives a reload.
+function paneSnapshot(router, view) {
+  const { speed, config } = router;
+  const snapshot = view.routeSnapshot;
+  if (
+    !speed ||
+    !view.routeDetails ||
+    !sessionPolicy(config) ||
+    speed.turnId !== view.activeTurnId ||
+    snapshot?.engine !== 'auto' ||
+    !Array.isArray(snapshot.candidates)
+  )
+    return snapshot;
+  return {
+    ...snapshot,
+    candidates: speedRows(speed.samples, { ...speed.observation, at: Date.now() }, snapshot.candidates, config),
+  };
+}
+
 // Publish usage only after the reply wins its versioned write. On a conflict,
 // saveReply can still show a current Auto reply without touching the winning loop.
 async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
   let observed = observeAndLearn(router, cfg, loop, {
+    episodeStep:
+      episodePolicy(cfg) && !loop.decision.pinned && !loop.decision.keyword && !loop.decision.effortOverride
+        ? {
+            reason: loop.decision.reason,
+            demand: loop.decision.auto?.demand,
+            first: request.index === 0,
+            choice: loop.auto?.advice?.choice,
+          }
+        : null,
     usage: response.usage,
     requestedModel: request.model,
     effort: request.effort ?? null,
@@ -3095,6 +3182,20 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     now: at,
     ttl: await cacheTtlOf($),
   });
+  if (sessionPolicy(cfg)) {
+    if (
+      loop.requests === 0 &&
+      loop.decision.auto?.targetReason === 'session' &&
+      ['end_turn', 'tool_use'].includes(response.stopReason) &&
+      isSameModel(request.model, response.usage?.model)
+    )
+      observed.discovery = true;
+    else if (
+      observed.discovery &&
+      (loop.decision.effortOverride || !response.stopReason || !isSameModel(request.model, response.usage?.model))
+    )
+      observed.discovery = false;
+  }
   if (response.stopReason === null) observed.suspended = true;
   if (cfg.routingEngine === 'auto' && response.usage?.model && !isSameModel(request.model, response.usage.model))
     observed = observeAutoFallback(cfg, observed, {
@@ -3126,6 +3227,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
   }
   // A substituted reply is not the tier's: the strip and trend must not count it as one.
   const tier = isSameModel(request.model, response.usage?.model) ? loop.decision.tier : null;
+  observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId });
   const route = `${request.model}@${request.effort ?? 'session'}`;
   // Why the usage record leaves this reply out, when it does (UNPRICED_CAUSES).
   const observedUsd = compared?.reply?.routedUsd ?? observedReplyUsd(cfg, response.usage, compared?.ttl, at);
@@ -3549,6 +3651,40 @@ async function paneDecisionRows($, router) {
   const sessionId = await $.session.id();
   const record = router.decisionRecord?.sessionId === sessionId ? router.decisionRecord.record : readDecisions(null);
   return [...decisionsAfterReset(record, router.resetAt).rows, ...[...router.turnDecisions.values()].flat()];
+}
+
+async function reportText($, router) {
+  const unavailable = 'Session report could not be read.';
+  try {
+    const sessionId = await $.session.id();
+    const [{ own: usage }, { own: metrics }] = await Promise.all([
+      ownRecord($, router, 'usage'),
+      ownRecord($, router, 'metrics'),
+      loadDecisionRecord($, router),
+    ]);
+    const resetAt = await $.store.get(SAVINGS_RESET_KEY);
+    if (
+      (await $.session.id()) !== sessionId ||
+      usage.sessionId !== sessionId ||
+      metrics.sessionId !== sessionId ||
+      router.decisionRecord?.sessionId !== sessionId
+    )
+      return unavailable;
+    let pending = 0;
+    for (const [id, entries] of router.turnUsage) {
+      if (router.turnActivities.get(id)?.sessionId === sessionId)
+        pending += entries.filter((entry) => !Number.isFinite(resetAt) || entry.at >= resetAt).length;
+    }
+    return sessionReport({
+      usage: usage.record,
+      metrics: metrics.record,
+      decisions: router.decisionRecord.record,
+      resetAt,
+      pending,
+    });
+  } catch {
+    return unavailable;
+  }
 }
 
 async function decisionsText($, router, value) {
@@ -4039,7 +4175,7 @@ async function changeProjectPreference($, router, intent) {
     );
   if (router.projectWrite) return notice('A project routing change is already in progress.');
   const run = Promise.resolve().then(async () => {
-    const current = await projectPreference($, scope, project.base);
+    const current = await projectPreference($, scope, project.base, project.adaptive);
     if (intent.refresh)
       return adoptProjectPreference($, router, project, current, {
         notice: current.error ? `Ignored: ${current.error}.` : 'Project routing preferences refreshed.',
@@ -4055,7 +4191,7 @@ async function changeProjectPreference($, router, intent) {
     if (patch === null) return conflict();
     let config;
     try {
-      config = applyRoutingPatch(project.base, patch, true);
+      config = applyStoredRouting(project.base, patch, project.adaptive);
     } catch {
       return notice('Not saved: the overrides do not make a valid routing configuration. Review the pending changes.');
     }
@@ -4219,8 +4355,11 @@ function paneActions($, router, view) {
     },
     engine: (engine) => {
       const from = router.config.routingEngine;
-      if (engine === from || !ROUTING_ENGINES.includes(engine)) return undefined;
-      return write(`routing engine ${from} → ${engine}`, { routingEngine: engine });
+      const routingEngine = engineChange(router, engine);
+      if (!routingEngine || !ROUTING_ENGINES.includes(engine)) return undefined;
+      return write(from === engine ? 'updated Auto for this project' : `routing engine ${from} → ${engine}`, {
+        routingEngine,
+      });
     },
     refreshProject: () => save({ refresh: true }),
     confirmProjectClear: (asked) => {
@@ -4243,6 +4382,7 @@ function paneActions($, router, view) {
       router.afterDown = null;
       router.turnUsage.clear();
       router.turnDecisions.clear();
+      router.speed = null;
       router.decisionRecord = null;
       for (const [id, agent] of router.agents) router.agents.set(id, flushedAgent(agent));
       // Every session's records. The marker is written first, so a session still holding its record from before the
@@ -4325,6 +4465,7 @@ function paneActions($, router, view) {
 // The session's turns, open run and running agents end with it; the view starts the next session from the counts kept
 // across sessions.
 async function endSession($, router) {
+  router.speed = null;
   router.intentWrites++;
   router.lastServedEffort = null;
   router.firstEffort = null;
@@ -4660,9 +4801,14 @@ async function* forwardMain($, router, request, send, next) {
   const saved = rememberFirstEffort($, router, request, send).catch(() => {});
   const observedRequest = authorized?.loop.decision.route ? request : nativeObservation(router, send, request);
   const shown = send.wire ? publishDispatch($, router, observedRequest, send).catch(() => {}) : null;
+  const measure = sessionPolicy(send.autoConfig) && router.mainInFlight === 1 && authorized?.loop.decision.route;
+  const serial = router.mainSerial;
+  const timing = measure ? { start: Date.now(), elapsedMs: 0 } : null;
+  send.timing = timing;
   let response;
   try {
     response = yield* next(request);
+    if (timing && router.mainSerial === serial) timing.elapsedMs = Date.now() - timing.start;
   } finally {
     await send.wire?.publication;
     await saved;
@@ -4757,6 +4903,12 @@ async function* dispatchStep($, router, e, next, step) {
     wire.nativePass = true;
     return yield* passMain($, e, next, fallback, reserved, nativeModel, 'no-route-native', router);
   }
+  if (sessionRefuses(cfg, cfg.routingMode?.mode ?? cfg.mode, loop.decision)) {
+    const answer = 'No eligible model: Cost cannot satisfy this override. Choose a lower tier or change mode.';
+    if (releaseClaim(router, e.turnId, next))
+      await clearIntent($, router, wire.command ?? router.view, { notice: answer }, true);
+    return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null };
+  }
   wire.authorized = { loop, version: reserved };
   return yield* sendRouted($, router, e, next, { ...step, loop, loopVersion: reserved });
 }
@@ -4848,7 +5000,8 @@ async function* sendRouted($, router, e, next, step) {
 function resetEngine(router, cfg, configured, { model, turnId }, previous) {
   let loop = previous;
   // Engine state is incompatible, but physical cache/usage observations remain valid across engine changes.
-  const changed = loop.activeEngine !== cfg.routingEngine || effortFirst(cfg) !== (loop.autoPolicy === 'effort-first');
+  const changed =
+    loop.activeEngine !== cfg.routingEngine || (effortFirst(cfg) ? cfg.autoPolicy : undefined) !== loop.autoPolicy;
   if ((cfg.routingEngine === 'auto' || loop.activeEngine === 'auto') && changed) {
     const fresh = emptyLoop(configured, model);
     // A policy swap does not start a new turn. Keep the engine's fallback and one-turn
@@ -4865,6 +5018,8 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
       (sameTurn || owner.fallback || owner.incumbentOrigin === 'external-fallback');
     loop = {
       ...loop,
+      ...(loop.discovery ? { discovery: false } : {}),
+      ...(loop.episode ? { episode: null } : {}),
       lastRoute: fresh.lastRoute,
       lastActivity: fresh.lastActivity,
       route: fresh.route,
@@ -5014,6 +5169,7 @@ async function* stepMain($, router, e, next) {
   if (!(await ensureInitialized($, router))) return yield* next(e);
   if (e.agentId) return yield* stepAgent($, router, e, next);
   if (!next.current()) return yield* next(e);
+  router.mainSerial++;
   router.mainInFlight += 1;
   try {
     return yield* mainStep($, router, e, next);
@@ -5254,6 +5410,7 @@ async function* mainStep($, router, e, next) {
 }
 
 async function initializeSession($, router) {
+  router.speed = null;
   router.definitions.clear();
   try {
     // A command that fails to register leaves routing as it is: the band still opens the pane.
@@ -5261,7 +5418,7 @@ async function initializeSession($, router) {
       await $.command.register({
         name: 'router',
         description:
-          'Open the Router pane, or switch routing: on, off, engine <table|shadow|auto>, pin <tier>, effort <up|down|cancel>, activities <mode>, mode <mode>, line <mode>; decisions [n] lists the last routing decisions; holds lists what is held out of routing, release <model|account> ends a hold.',
+          'Open the Router pane, or switch routing: on, off, engine <table|shadow|auto>, pin <tier>, effort <up|down|cancel>, activities <mode>, mode <mode>, line <mode>; report summarizes this session; decisions [n] lists the last routing decisions; holds lists what is held out of routing, release <model|account> ends a hold.',
         argumentHint: argumentHint(),
         immediate: true,
       });
@@ -5863,6 +6020,24 @@ async function startSession($, router, e) {
   await noticeUnavailable($, router, e);
 }
 
+function excludesMainRequest(router, send, request) {
+  const cfg = send.autoConfig;
+  if (!cfg || router.view?.mode === 'manual') return false;
+  const mode = cfg.routingMode?.mode ?? cfg.mode;
+  const hold =
+    sessionPolicy(cfg) && mode === 'cost' && !send.unverifiedFirst && router.firstEffort?.sessionId === send.sessionId
+      ? wireHoldFor(router, cfg, request)
+      : null;
+  // Direct per-message requests use their held effort. An aliased request
+  // can have either wire behavior: neither interpretation can evade Cost.
+  const effective = holdWirePair(request, hold);
+  const routed = request.model === send.routedModel;
+  if (!autoModelAllowed(cfg, request.model, mode, routed, effective.effort)) return true;
+  if (!hold || !Object.hasOwn(cfg.models, request.model)) return false;
+  const aliasEffort = takesEffortPerMessage(cfg.models[request.model]?.id) ? hold.effort : request.effort;
+  return aliasEffort !== effective.effort && !autoModelAllowed(cfg, request.model, mode, routed, aliasEffort);
+}
+
 export function register(on, options) {
   const router = createRouter(options);
 
@@ -5940,15 +6115,7 @@ export function register(on, options) {
   on('turn.step', async function* ($, e, next) {
     let sent = false;
     const blocked = new Error('No eligible model: this routing mode excludes the requested model.');
-    const excluded = (request) =>
-      send.autoConfig &&
-      router.view?.mode !== 'manual' &&
-      !autoModelAllowed(
-        send.autoConfig,
-        request.model,
-        send.autoConfig.routingMode?.mode ?? send.autoConfig.mode,
-        request.model === send.routedModel,
-      );
+    const excluded = (request) => excludesMainRequest(router, send, request);
     const send = async function* (request) {
       if (excluded(request)) throw blocked;
       sent = true;
@@ -6117,6 +6284,7 @@ export function register(on, options) {
       });
     }
     view.decisionRows = await paneDecisionRows($, router);
+    view.routeSnapshot = paneSnapshot(router, view);
     // A Set up's key help hides by itself once the credentials it asks for are there; an Edit's waits for Done.
     const open = view.keyHelp;
     const keyHelp =

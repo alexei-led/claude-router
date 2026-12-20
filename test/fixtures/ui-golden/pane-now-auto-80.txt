@@ -10,6 +10,14 @@ Box flexDirection="column"
     Button hotkey="f" key="manual" label="○ off" variant="secondary"
     Text
       "  "
+    Text dimColor=true
+      "engine "
+    Button key="engine-table" label="table" variant="secondary"
+    Text
+      " "
+    Button key="engine-auto" label="auto" variant="primary"
+    Text
+      "  "
     Text color="success"
       "Jev ready · 347 ms"
   Box
