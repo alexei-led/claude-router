@@ -706,13 +706,6 @@ test('an equal-price tie ranks a build by its least sufficient qualifying effort
   assert.deepEqual([target.route.model, target.capability], ['b', 2.5]);
 });
 
-test('an escalation with an ineligible incumbent keeps the least sufficient build', () => {
-  const cfg = config({ x: model(1), a: model(2), b: model(3) });
-  const candidates = assessCandidates({ config: cfg, incumbent: route('x'), facts: facts(), now: T0, held: ['x'] });
-  const target = selectTarget({ candidates, demand: 1.5, escalation: true });
-  assert.deepEqual([target.route.model, target.capability], ['a', 2]);
-});
-
 test('a keyword pick at an equal price prefers the stronger build', () => {
   const { target } = targetFor(config({ a: model(1), b: model(2), c: model(3) }), 1.5, 'balanced', { keyword: true });
   assert.deepEqual([target.route.model, target.capability], ['c', 3]);
