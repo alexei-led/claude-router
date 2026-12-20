@@ -307,7 +307,7 @@ Hotkeys work while the pane has focus:
 | `g` | Next grouping on Usage |
 | `c` | **What if** or **Trend** on Usage |
 
-The hover controls need a pointer. From the keyboard use `/router off` or the pane. A narrow terminal pane drops the engine control. `/router engine` still works.
+The hover controls need a pointer. From the keyboard use `/router off` or the pane. In a narrow terminal pane the engine control moves to its own line. If even that line does not fit, use `/router engine auto` or `/router engine table`.
 
 <img src="images/mobile-band-and-now-dark.png" alt="The band and the Now tab at a phone width of 390 pixels: the band shortens its route to fit, and the cards stack with shorter text." width="300">
 

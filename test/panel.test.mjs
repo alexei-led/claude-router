@@ -189,7 +189,8 @@ test('the Now tab names the activity with its share and marks an override with t
       }),
     ),
   );
-  assert.deepEqual(narrow.slice(4, 9), [
+  const routeStart = narrow.indexOf('CURRENT ROUTE') + 1;
+  assert.deepEqual(narrow.slice(routeStart, routeStart + 5), [
     '  ▂▄  Sonnet 5.5 · high · plan',
     '        code 81%  ops 9%',
     '        code at low runs on Sonnet 5.5 ·',

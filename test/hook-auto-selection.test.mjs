@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { answering, CONFIG, drain, harness, JEV_KEY, press, projectPatch, projectRecord, step } from './harness.mjs';
+import {
+  answering,
+  byKey,
+  CONFIG,
+  drain,
+  harness,
+  JEV_KEY,
+  press,
+  projectPatch,
+  projectRecord,
+  step,
+} from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
 const command = async (h, args) => (await h.event('command.run', { command: 'router', args })).text;
@@ -74,4 +85,15 @@ test('switching to Table before rollback keeps the unrelated stored overrides re
   const restored = await open({}, h);
   assert.match(await command(restored, 'engine table'), /already table/);
   assert.equal(restored.view().projectPreferenceError, null);
+});
+
+test('the narrow docked pane keeps both engine choices even without a classifier key', async () => {
+  const h = harness();
+  await h.event('session.start', { cwd: '/fixture' });
+  const tree = await h.render({ bodyColumns: 62 });
+  assert.ok(byKey(tree, 'engine-table'));
+  const auto = byKey(tree, 'engine-auto');
+  assert.ok(auto);
+  await auto.props.onPress();
+  assert.match(h.view().notice, /Saved: routing engine table → auto/);
 });
