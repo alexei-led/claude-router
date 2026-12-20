@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkoutProof } from '../experiments/adaptive/checkout-proof.mjs';
+
+// A pre-push hook exports repository-local variables that override git -C. Discard
+// them in this test process before either fixture creation or checkout inspection.
+for (const name of execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' }).split('\n'))
+  if (name) delete process.env[name];
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'router-checkout-proof-'));
@@ -15,6 +20,7 @@ function fixture() {
   writeFileSync(join(root, 'lib/policy.mjs'), 'export const policy = true;\n');
   writeFileSync(join(root, 'types/index.d.ts'), 'export {};\n');
   git('init', '-q');
+  assert.ok(existsSync(join(root, '.git', 'HEAD')), 'fixture must own its Git directory before staging');
   git('add', '.claude-plugin/plugin.json', 'hooks', 'lib', 'types');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
   const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
