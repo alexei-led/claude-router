@@ -663,16 +663,12 @@ test('target outcome precedence and unknowns, including level zero and empty map
     ['empty map unknown', { a: model(1, 3, { capability: {} }), b: model(null, 1) }, 0, 'b', 'unknown-only', null],
     ['zero is known', { a: model(null, 0.01), b: model(0) }, 0, 'b', 'meets-demand', 0],
     ['adequate cheapest not strongest', { a: model(3, 4), b: model(2, 1) }, 2, 'b', 'meets-demand', 2],
+    ['stronger build breaks equal estimate', { a: model(1), c: model(3), b: model(2) }, 2, 'c', 'meets-demand', 3],
     ['config order last tie', { a: model(1), b: model(2), c: model(2) }, 2, 'b', 'meets-demand', 2],
   ]) {
     const { target } = targetFor(config(models), demand);
     assert.deepEqual([target.route.model, target.outcome, target.capability], [expected, outcome, cap], name);
   }
-});
-
-test('a stronger build breaks an equal estimate', () => {
-  const { target } = targetFor(config({ a: model(1), c: model(3), b: model(2) }), 2);
-  assert.deepEqual([target.route.model, target.outcome, target.capability], ['c', 'meets-demand', 3]);
 });
 
 test('quality at high selects eligible level 3, not unknown; margins clamp at boundaries', () => {
