@@ -455,7 +455,7 @@ The classifier reads the prompt and rates the work. `classifier` selects one ent
 
 | `classifier` | Name | Text goes to | Request `model` | Plugin options | `timeoutMs` |
 | --- | --- | --- | --- | --- | ---: |
-| `jev` (default) | Jev | `api.typesafe.ai` | `jev-1.14.0` | `typesafe_api_key` | 1500 |
+| `jev` (default) | Jev | `api.typesafe.ai` | `jev-1.16.0` | `typesafe_api_key` | 1500 |
 | `clef` | Clef 2 | `api.cloudflare.com` | `clef-2` | `cloudflare_api_token`, `cloudflare_account_id` | 3000 |
 | `clef-flash` | Clef Flash | `api.cloudflare.com` | `clef-flash` | Same as `clef` | 3000 |
 | `clef-omni` | Clef Omni | `api.cloudflare.com` | `clef-omni` | Same as `clef` | 3000 |
@@ -500,7 +500,7 @@ For a built-in id, write only what changes. A new id needs every key except `api
     "jev-proxy": {
       "label": "Jev",
       "endpoint": "https://jev-proxy.example.internal/v1/systemone",
-      "model": "jev-1.14.0",
+      "model": "jev-1.16.0",
       "keyOption": "typesafe_api_key",
       "timeoutMs": 1500
     }
