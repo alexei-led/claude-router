@@ -119,7 +119,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 | `incumbent` | The current route, because nothing else passes |
 | `no-route` | None |
 
-"Cheapest" compares `maxUsd`. On a tie the current route wins. Then an ordinary pick ranks builds by the capability of their least sufficient qualifying effort, the stronger first, then takes that build's least sufficient effort, then config order. An ordinary pick is a `meets-demand` outcome that is not an escalation or headroom step while the current route is eligible; pins, keywords and recovery are ordinary picks too. Every other outcome, and escalation, keeps the lower-capability order, then config order. The current route keeps the tie because a switch that costs the same buys no saving. With an explicit cache, a route whose cache is not warm has its cold write in `maxUsd`.
+"Cheapest" compares `maxUsd`. On a tie the current route wins, then the build whose strongest qualifying effort is stronger, then the least sufficient effort of that build, then config order. Escalation and the fallbacks keep the lower-capability order. The current route keeps the tie because a switch that costs the same buys no saving: a non-current route's `maxUsd` already includes its cold cache write.
 
 A target reason says what narrowed the choice:
 
