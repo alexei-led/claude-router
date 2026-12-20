@@ -2,6 +2,8 @@
 
 This adapter is **not authorization to run a session**. It reuses the Stage 7 runner and its receipt, provenance, isolation, quota and stop checks. It does not alter the Stage 7 record. Freeze a new plan in a new output directory; never reuse a Stage 7 plan or outputs. A live run needs a separate owner decision on provider, outbound data, budget, quota, time, and the between-turn stop limits.
 
+The [first screen](../../reports/stage8-screen.md) stopped after the installed Claude Code binary changed during grading. Do not resume that plan. For a new screen, freeze the standalone Claude Code 2.1.353 executable into the private output directory. The runner creates an owner-only, read-only executable copy and checks it against the approved manifest before launch and after grading. It does not install it or change the global client.
+
 ## Cells
 
 Use the public, pinned Stage 4 ledger base. Each scored cell has a fresh workspace and conversation: one short read-only Sonnet lead-in, then exactly one original hard-step prompt. Reject a lead-in without a successful `Read` of the workspace's `go.mod` or the correct module name in the answer. Also reject edits or any non-Sonnet reply. The grader runs outside the agent workspace. Grading assets and reference solutions must never enter it. The container is the only place Go executes.

@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { profile, sonnet } from '../experiments/adaptive/stage6-client.mjs';
-import { checkRoom, privateOutput } from '../experiments/adaptive/stage7-run.mjs';
+import { hash, profile, sonnet } from '../experiments/adaptive/stage6-client.mjs';
+import { checkRoom, frozenClient, pinClient, privateOutput } from '../experiments/adaptive/stage7-run.mjs';
 import { contrast, screen, selectTasks, validateControls, validLeadIn } from '../experiments/adaptive/stage8-run.mjs';
 
 test('screen has one probe per arm and one fresh cell per task and arm', () => {
@@ -156,4 +166,22 @@ test('screen output must stay private and outside project checkouts', (t) => {
   chmodSync(dir, 0o700);
   mkdirSync(join(dir, '.git'));
   assert.throws(() => privateOutput(dir), /checkout/);
+});
+
+test('a package manager update during grading cannot replace the client used by a frozen screen', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'stage8-pin-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, 'installed');
+  writeFileSync(source, 'original', { mode: 0o755 });
+  const pinned = pinClient(dir, source);
+  writeFileSync(source, 'updated');
+  assert.equal(readFileSync(pinned, 'utf8'), 'original');
+  assert.equal(statSync(pinned).mode & 0o777, 0o500);
+  const digest = hash('original');
+  assert.equal(frozenClient(dir, digest), pinned);
+  assert.throws(() => pinClient(dir, source), /EEXIST/);
+  assert.throws(() => frozenClient(dir, hash('updated')), /drift/);
+  unlinkSync(pinned);
+  symlinkSync(source, pinned);
+  assert.throws(() => frozenClient(dir, hash('updated')), /drift/);
 });

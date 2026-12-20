@@ -1,6 +1,18 @@
 // Four independent fresh ledger conversations. Freeze is local; only explicit live-N spends quota.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { orderFor } from '../../scripts/preflight-effort-trial.mjs';
@@ -152,7 +164,7 @@ function planFor(repo, cli, turns, screen = null, out = null) {
       .map((f) => [f, digest(join(codeDir, f))]),
   );
   const version = execFileSync(cli, ['--version'], { encoding: 'utf8' }).split(' ')[0];
-  check(version === '2.1.352', 'client drift');
+  check(version === (screen ? '2.1.353' : '2.1.352'), 'client drift');
   const policies = Object.fromEntries(arms.map((a) => [a, hash(JSON.stringify(profile(a)))]));
   const limits = screen
     ? screen.limits
@@ -234,6 +246,29 @@ export function privateOutput(output) {
   return out;
 }
 
+// The package manager can replace a realpath in place between a turn and its grade.
+// Verify the private copy before invoking even --version, not just after the session.
+export function frozenClient(out, expected) {
+  const cli = join(out, 'claude');
+  const stat = lstatSync(cli);
+  check(
+    stat.isFile() &&
+      stat.uid === process.getuid() &&
+      stat.nlink === 1 &&
+      (stat.mode & 0o7777) === 0o500 &&
+      digest(cli) === expected,
+    'client drift',
+  );
+  return cli;
+}
+export function pinClient(out, source) {
+  const expected = digest(source);
+  const cli = join(out, 'claude');
+  copyFileSync(source, cli, constants.COPYFILE_EXCL);
+  chmodSync(cli, 0o500);
+  return frozenClient(out, expected);
+}
+
 export async function main(screen = null) {
   process.umask(0o077);
   const [op, output, experiment, exe, count, expectedDigest] = process.argv.slice(2);
@@ -242,24 +277,28 @@ export async function main(screen = null) {
     'expected freeze or explicitly authorized live-N',
   );
   const out = privateOutput(output),
-    repo = realpathSync(experiment),
-    cli = realpathSync(exe);
-  const path = join(out, 'plan.json'),
-    plan = planFor(repo, cli, Number(count), screen, out),
-    { limits, version } = plan;
+    repo = realpathSync(experiment);
+  const path = join(out, 'plan.json');
   if (op === 'freeze') {
+    check(!existsSync(path), 'plan already exists');
+    const cli = pinClient(out, realpathSync(exe));
+    const plan = planFor(repo, cli, Number(count), screen, out);
     save(path, plan);
     console.log('frozen', digest(path), plan.schedule);
     return;
   }
-  check(JSON.stringify(read(path)) === JSON.stringify(plan), 'plan drift');
-  const manifest = digest(path),
-    n = Number(op.slice(5)),
+  // An operator must separately approve this frozen plan and its turn-boundary stop semantics.
+  const raw = readFileSync(path);
+  const manifest = hash(raw);
+  check(expectedDigest === manifest, 'frozen digest required');
+  const plan = JSON.parse(raw);
+  const cli = frozenClient(out, plan.client);
+  const { limits, version } = plan;
+  check(JSON.stringify(plan) === JSON.stringify(planFor(repo, cli, Number(count), screen, out)), 'plan drift');
+  const n = Number(op.slice(5)),
     cell = screen ? screen.schedule[n - 1] : null,
     arm = screen ? cell.arm : schedule[n - 1],
     preflight = screen ? cell.probe : n <= 4;
-  // An operator must separately approve this frozen plan and its turn-boundary stop semantics.
-  check(expectedDigest === manifest, 'frozen digest required');
   const initialRate = screen
     ? read(join(out, `opening-rate-${n}.json`))
     : n === 1
@@ -401,6 +440,7 @@ export async function main(screen = null) {
         check(run.analysis.complete, 'analysis incomplete');
       }
     }
+    frozenClient(out, plan.client);
     check(JSON.stringify(planFor(repo, cli, plan.turns, screen, out)) === JSON.stringify(plan), 'source drift');
     run.complete = true;
   } catch (e) {
