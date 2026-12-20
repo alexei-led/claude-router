@@ -142,6 +142,8 @@ Choose **Table** for fixed tier routes or **Auto** to let Router choose the mode
 
 In Auto, start with **Balanced**. Cost limits the choice of Claude models. Quality favors stronger routes. Auto does not use the tier table or its mode patches. A target is not a move: the running route still has protections against unnecessary switches. After a repeated error Auto looks for a stronger route. If there is none, it can try a route without a rating, but not one with a lower effort or a weaker model. If the current route is still eligible and no such alternative exists, Auto keeps it.
 
+Only a command that ran and failed counts as an error here. A tool call that Claude Code refused, a hook that blocked it, or an edit of a file that was not read yet does not.
+
 If you already used Auto in 1.43, see [upgrading](user-guide.md#upgrading-from-143). To diagnose a choice without serving Auto, run `/router engine shadow`. This keeps Table in charge and records proposals from classic Auto. It does not preview the new Auto selection. Start a fresh conversation for a complete [replay trace](evaluation.md#export-and-replay).
 
 Tuning is in [Routing engine](configuration.md#routing-engine) and [Tune by symptom](configuration.md#tune-by-symptom). Internals are in [Auto engine](auto-engine.md). Capability declarations are inputs, not quality guarantees.

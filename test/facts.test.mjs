@@ -84,11 +84,11 @@ test('repeated failure needs the same signature with an edit attempt between', (
   const same = body([
     user('go'),
     assistant('a', ['Bash']),
-    toolResult('Error: test_login failed\n    at login (test/login.mjs:12:4)', { isError: true }),
+    toolResult('Exit code 1\nError: test_login failed\n    at login (test/login.mjs:12:4)', { isError: true }),
     assistant('b', ['Edit']),
     toolResult('ok'),
     assistant('c', ['Bash']),
-    toolResult('Error: test_login failed\n    at login (test/login.mjs:40:9)', { isError: true }),
+    toolResult('Exit code 1\nError: test_login failed\n    at login (test/login.mjs:40:9)', { isError: true }),
   ]);
   const failure = factsFromRequest(same, memory(), CONTEXT).failure;
   assert.equal(failure.index, 6);
@@ -96,9 +96,9 @@ test('repeated failure needs the same signature with an edit attempt between', (
   const noEdit = body([
     user('go'),
     assistant('a', ['Bash']),
-    toolResult('Error: x', { isError: true }),
+    toolResult('Exit code 1\nError: x', { isError: true }),
     assistant('b', ['Bash']),
-    toolResult('Error: x', { isError: true }),
+    toolResult('Exit code 1\nError: x', { isError: true }),
   ]);
   assert.equal(factsFromRequest(noEdit, memory(), CONTEXT).failure, null);
 });
@@ -175,15 +175,18 @@ test('failure matching uses the whole diagnostic without erasing test names or e
     ['Jest test timings', '✕ login (12 ms)\nError: unauthorized', '✕ login (45 ms)\nError: unauthorized', true],
     ['line endings', 'Error: unauthorized\n  at login', 'Error: unauthorized\r\n  at login', true],
   ]) {
+    // The host adds a plain exit line before command output, including ANSI escapes.
+    const withExit = (output) =>
+      !output || output.startsWith('<system-reminder>') ? output : `Exit code 1\n${output}`;
     const facts = factsFromRequest(
       body([
         user('fix the tests'),
         assistant('running', ['Bash']),
-        toolResult(before, { isError: true }),
+        toolResult(withExit(before), { isError: true }),
         assistant('editing', ['Edit']),
         toolResult('ok'),
         assistant('running again', ['Bash']),
-        toolResult(after, { isError: true }),
+        toolResult(withExit(after), { isError: true }),
       ]),
       memory(),
       CONTEXT,
@@ -206,11 +209,11 @@ test('repeated failures must fall within the 40-message lookback', () => {
       body([
         user('fix'),
         assistant('running', ['Bash']),
-        toolResult('Error: login', { isError: true }),
+        toolResult('Exit code 1\nError: login', { isError: true }),
         assistant('editing', ['Edit']),
         toolResult('ok'),
         assistant('running again', ['Bash']),
-        toolResult('Error: login', { isError: true }),
+        toolResult('Exit code 1\nError: login', { isError: true }),
         ...Array.from({ length: extra }, () => assistant('waiting')),
       ]),
       memory(),
@@ -299,7 +302,7 @@ test('a repeated failure needs an edit attempt between the two failing calls, no
     role: 'user',
     content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: [{ type: 'text', text }] }],
   });
-  const run = [step(bash('npm test')), failed('Error: test_login failed')];
+  const run = [step(bash('npm test')), failed('Exit code 1\nError: test_login failed')];
   for (const [name, between, repeated] of [
     ['the same failing command rerun', [], false],
     ['a read between the runs', [step(bash('cat lib/login.mjs')), toolResult('export {}')], false],
@@ -314,12 +317,12 @@ test('a repeated failure needs an edit attempt between the two failing calls, no
   for (const [name, second, repeated] of [
     [
       'an edit before the failing call in the same step',
-      [step(edit('/repo/lib/login.mjs'), bash('npm test')), failed('Error: test_login failed', 't1')],
+      [step(edit('/repo/lib/login.mjs'), bash('npm test')), failed('Exit code 1\nError: test_login failed', 't1')],
       true,
     ],
     [
       'an edit after the failing call in the same step',
-      [step(bash('npm test'), edit('/repo/lib/login.mjs')), failed('Error: test_login failed', 't0')],
+      [step(bash('npm test'), edit('/repo/lib/login.mjs')), failed('Exit code 1\nError: test_login failed', 't0')],
       false,
     ],
   ]) {
@@ -332,17 +335,17 @@ test('a repeated failure needs an edit attempt between the two failing calls, no
 
 test('two failures in one step repeat only with an edit attempt run between them', () => {
   const unread = 'File has not been read yet. Read it first before writing to it.';
-  const results = (...ids) => ({
+  const results = (ids, text = 'Exit code 1\nFixture assertion failed') => ({
     role: 'user',
     content: ids.map((id) => ({
       type: 'tool_result',
       tool_use_id: id,
       is_error: true,
-      content: [{ type: 'text', text: unread }],
+      content: [{ type: 'text', text }],
     })),
   });
-  for (const [name, calls, ids, repeated] of [
-    ['two failing edits in parallel', [edit('/repo/a.js'), edit('/repo/b.js')], ['t0', 't1'], false],
+  for (const [name, calls, ids, repeated, output] of [
+    ['two failing edits in parallel', [edit('/repo/a.js'), edit('/repo/b.js')], ['t0', 't1'], false, unread],
     ['an edit before both failing runs', [edit('/repo/a.js'), bash('npm test'), bash('npm test')], ['t1', 't2'], false],
     ['an edit between the failing runs', [bash('npm test'), edit('/repo/a.js'), bash('npm test')], ['t0', 't2'], true],
     [
@@ -352,11 +355,11 @@ test('two failures in one step repeat only with an edit attempt run between them
       true,
     ],
   ]) {
-    const facts = factsFromRequest(body([user('fix'), step(...calls), results(...ids)]), memory(), CONTEXT);
+    const facts = factsFromRequest(body([user('fix'), step(...calls), results(ids, output)]), memory(), CONTEXT);
     assert.equal(facts.failure !== null, repeated, name);
   }
-  const first = [step(bash('npm test'), edit('/repo/a.js')), results('t0')];
-  const second = [step(bash('npm test')), results('t0')];
+  const first = [step(bash('npm test'), edit('/repo/a.js')), results(['t0'])];
+  const second = [step(bash('npm test')), results(['t0'])];
   assert.notEqual(
     factsFromRequest(body([user('fix'), ...first, ...second]), memory(), CONTEXT).failure,
     null,

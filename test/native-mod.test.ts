@@ -59,7 +59,7 @@ test('full failure fingerprints distinguish test failures inside the Mod engine'
   const header =
     '> @alexeiled/claude-router@1.10.0 test\n' +
     '> node --test --test-timeout=8000 test/*.test.mjs experiments/mod-router/scripts/*.test.mjs\n\n';
-  const failure = (name: string) => `${header}not ok 1 - ${name}\n  error: 'unauthorized'\n`;
+  const failure = (name: string) => `Exit code 1\n${header}not ok 1 - ${name}\n  error: 'unauthorized'\n`;
   for (const [nextTest, repeated] of [
     ['logout', false],
     ['login', true],

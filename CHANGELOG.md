@@ -4,6 +4,7 @@
 
 ### Changes
 
+- Router no longer moves to a stronger route because Claude Code refused a tool call, a hook blocked it, or a file had to be read before an edit. Only a command that ran and failed counts as a failure.
 - After repeated failures, Auto no longer tries an unrated route on a weaker model or at a lower effort while the current route is still eligible.
 
 ## 2.0.1 (2026-12-20)

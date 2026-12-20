@@ -91,11 +91,11 @@ test('failure escalation skips an incompatible stronger tier for the later compa
   const messages = [
     user('fix the tests'),
     assistant('running', ['Bash']),
-    toolResult("not ok 1 - login\n  error: 'unauthorized'\n", { isError: true }),
+    toolResult("Exit code 1\nnot ok 1 - login\n  error: 'unauthorized'\n", { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult("not ok 1 - login\n  error: 'unauthorized'\n", { isError: true }),
+    toolResult("Exit code 1\nnot ok 1 - login\n  error: 'unauthorized'\n", { isError: true }),
     user('continue'),
   ];
   const loop = {
@@ -234,7 +234,7 @@ test('fixing different tests keeps the route; repeating the same failure escalat
   const header =
     '> @alexeiled/claude-router@1.10.0 test\n' +
     '> node --test --test-timeout=8000 test/*.test.mjs experiments/mod-router/scripts/*.test.mjs\n\n';
-  const failure = (name) => `${header}not ok 1 - ${name}\n  error: 'unauthorized'\n`;
+  const failure = (name) => `Exit code 1\n${header}not ok 1 - ${name}\n  error: 'unauthorized'\n`;
   for (const [name, nextTest, tier, reason] of [
     ['progress to another test', 'logout', 'low', 'no-advice'],
     ['test name with a position', 'login at line 40', 'low', 'no-advice'],
@@ -699,7 +699,7 @@ test('a shortened history invalidates normalized evidence cursors and keeps the 
 test('routing turned on for a model no tier routes to keeps it running: failures never escalate to a weaker route', () => {
   const fable = 'claude-fable-5-2';
   const cost = applyMode(DEFAULTS, { mode: 'cost', source: 'session' });
-  const failure = "not ok 1 - login\n  error: 'unauthorized'\n";
+  const failure = "Exit code 1\nnot ok 1 - login\n  error: 'unauthorized'\n";
   const messages = [
     user('fix the tests'),
     assistant('running', ['Bash']),
@@ -841,7 +841,7 @@ for (const [name, until, expected] of [
   });
 
 test('an escalation a hold turned away still escalates on the same failure once the hold ends', () => {
-  const failure = "not ok 1 - login\n  error: 'unauthorized'\n";
+  const failure = "Exit code 1\nnot ok 1 - login\n  error: 'unauthorized'\n";
   const messages = [
     user('fix the tests'),
     assistant('running', ['Bash']),

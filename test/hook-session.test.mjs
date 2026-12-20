@@ -496,9 +496,9 @@ test('a session that starts on a model no route names keeps it when routing is t
   h.messages(async () => [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ]);
   await drain(h.step({ ...fableStep, turnId: 't2' }));
