@@ -72,6 +72,15 @@ test('a legacy policy never reads a syn: alias as an hf: one', () => {
   assert.deepEqual(legacyCapability('syn:kimi-k3.1-pro', hfEvidence), {});
 });
 
+test('a legacy policy rates an hf-prefixed -fast id through a base alias spelled with hf:', () => {
+  const spelled = { 'kimi-k3.1-pro': entry(['hf:moonshotai/Kimi-K3.1-Pro'], kimiRating) };
+  assert.deepEqual(legacyCapability('hf:moonshotai/Kimi-K3.1-Pro-fast', spelled), kimiRating);
+});
+
+test('a legacy policy rates an hf-prefixed -fast id through its base alias without the prefix', () => {
+  assert.deepEqual(legacyCapability('hf:moonshotai/Kimi-K3.1-Pro-fast', hfEvidence), kimiRating);
+});
+
 test('a -fast id takes the base entry only when no entry names it exactly', () => {
   const base = { high: { default: 2 } };
   const fast = { high: { default: 1 } };
