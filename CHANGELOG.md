@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Auto picks the stronger of two routes that meet demand at the same price, not the weaker one. Efforts of one model still start from the least sufficient effort.
+- Legacy Auto rates Synthetic `hf:` model IDs from their attested model, instead of leaving them unrated.
+
 ## 2.0.0 (2026-12-20)
 
 ### Changes
