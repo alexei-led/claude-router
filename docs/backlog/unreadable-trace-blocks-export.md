@@ -1,13 +1,11 @@
 ---
 worth: yes
-where: lib/replay-trace.mjs:689
+where: hooks/native-router.mjs:728
 added: 2026-12-14
 ---
-# one unreadable trace fails every export
+# an unreadable trace prevents its session from saving new trace events
 
-`mergeTraceExport` throws on a record `readTrace` cannot decode, so one bad session makes `/router trace export` fail
-for all of them. In the session that owns the record, `mergeHeld` (`hooks/native-router.mjs:676`) throws `conflict` on
-each flush, so its trace is never written again.
+`/router trace export` now skips unreadable records and exports the readable ones. In the session that owns an
+unreadable record, `mergeHeld` throws `conflict` on each flush, so new events are not saved while the record is unreadable.
 
-Export the readable sessions and name what was skipped. For the writes, decide between replacing the bad record and
-leaving it.
+Decide whether to replace the unreadable record or leave it in place and report that the session cannot save its trace.

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- `/router trace export` exports readable traces and reports how many unreadable records it skipped without deleting them.
+- Subagent history shows the model that started, even if Claude Code forced a different model, and no longer counts an override that did not happen as a move.
+- When a turn's decision history fills up, it drops checks that left the route unchanged before dropping a model or effort switch.
+- In Shadow, a model pick just before a request goes out stops Router from sending it on the old route and marks the trace as incomplete.
+- `/router decisions` no longer says `asked no answer` for tool-based checks that did not ask the classifier.
+
 ## 2.0.3 (2026-12-20)
 
 ### Changes

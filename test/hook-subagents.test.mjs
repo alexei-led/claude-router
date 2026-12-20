@@ -67,6 +67,29 @@ test('on, the default, spawns a listed type on its model, by full id', async () 
   assert.ok(counts.usd < counts.coreUsd);
 });
 
+test('a forced subagent model is recorded instead of the unapplied Router pick', async () => {
+  const h = await started({ subagents: { types: { 'general-purpose': 'opus' } } });
+  h.env.set('CLAUDE_CODE_SUBAGENT_MODEL', 'haiku');
+  h.env.set('CLAUDE_CODE_SUBAGENT_MODEL_FORCE', '1');
+  const model = 'claude-haiku-5-5';
+  const { answer, sent } = await h.spawn(spawnInput({ subagentType: 'general-purpose' }), { model, agentId: 'a1' });
+  assert.equal(sent.model, 'claude-opus-5-5');
+  assert.equal(answer.model, model);
+  await finish(h, 'a1', model);
+  const counts = routedOf(h, 'general-purpose');
+  assert.deepEqual([Object.keys(counts.models), counts.agents, counts.moved], [[model], 1, 0]);
+});
+
+test('a subagent move counts when the host reports the routed model with a context suffix', async () => {
+  const h = await started();
+  const model = 'claude-haiku-5-5[1m]';
+  const { sent } = await h.spawn(spawnInput(), { model, agentId: 'a1' });
+  assert.equal(sent.model, 'claude-haiku-5-5');
+  await finish(h, 'a1', model);
+  const counts = routedOf(h, 'Explore');
+  assert.deepEqual([Object.keys(counts.models), counts.moved, counts.down], [[model], 1, 1]);
+});
+
 const PLUGINS = '/fixture/team/plugins';
 // cc-thingz as installed: JSON frontmatter, runner pinned to Haiku, engineer inheriting.
 function installCcThingz(h, runner = { model: 'haiku' }) {
