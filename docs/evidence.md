@@ -57,7 +57,7 @@ Auto cannot rank flash@low, flash@high, flash@max: set models.<alias>.capability
 For Auto, an unrated route loses to a rated one:
 
 - While a rated route is eligible, Auto does not choose an unrated route.
-- On an escalation, only rated routes count. These are routes stronger than the current one, or any route that meets the need when the current one is unrated. Auto picks an unrated route only when none of those exists.
+- On an escalation, only rated routes count. These are routes stronger than the current one, or any route that meets the need when the current one is unrated. Auto picks an unrated route only when none of those exists, and never one with a lower effort or on a model with a lower `strength`.
 - If no route is rated, Auto picks the cheapest eligible route.
 - A move away from an unrated route is judged without its rating.
 

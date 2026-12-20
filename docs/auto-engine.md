@@ -115,7 +115,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 | `meets-demand` | Cheapest route at or above the requirement, unless [effort-first](#effort-first) selects a different pair |
 | `declared-below-demand` | Cheapest route at the highest capability available |
 | `cash-capped` | The same route as `declared-below-demand`. A sufficient route failed only `cash-cap` |
-| `unknown-only` | Cheapest unrated route, because no rated route passes |
+| `unknown-only` | Cheapest unrated route, because no rated route passes. An escalation leaves out [steps down](#unrated-routes-on-an-escalation) |
 | `incumbent` | The current route, because nothing else passes |
 | `no-route` | None |
 
@@ -131,8 +131,12 @@ A target reason says what narrowed the choice:
 | `quality-headroom` | `quality`, demand 2 or more: routes with `qualityHeadroom` to spare win |
 | `plan-equivalent` | `balanced`, below demand: a plan route replaces a credit route that is no stronger on any activity and no cheaper |
 | `escalation` | Only routes stronger than the current one compete |
-| `escalation-unknown` | No stronger rated route exists, so an unrated one is tried |
-| `escalation-exhausted` | No other route is left |
+| `escalation-unknown` | No stronger rated route exists, so an unrated one that is not a [step down](#unrated-routes-on-an-escalation) is tried |
+| `escalation-exhausted` | No such route is left, so the current one stays |
+
+#### Unrated routes on an escalation
+
+An escalation never takes an unrated route that is a step down: one whose model has a lower `strength`, or one at a lower effort on any model. Without a rating, nothing shows that a stronger model at a lower effort is stronger than the current route. A missing `strength` or effort rules nothing out.
 
 ### Effort first
 
@@ -215,7 +219,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 1 | No eligible target | | `no-route` |
 | 2 | Claude Code's fallback ran last turn | `reentry` | `same-route` |
 | 3 | The current route fails a constraint | `forced` | |
-| 4 | Escalation found no other route | | `escalation-exhausted` |
+| 4 | Escalation found no route to try | | `escalation-exhausted` |
 | 5 | The target is the same request | | `same-route` |
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
 | 7 | First routed decision of the history | `startup` | `upgrade-pending` |
