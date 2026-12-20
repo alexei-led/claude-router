@@ -119,7 +119,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 | `incumbent` | The current route, because nothing else passes |
 | `no-route` | None |
 
-"Cheapest" compares `maxUsd`. On a tie the current route wins, then the lower capability, then config order.
+"Cheapest" compares `maxUsd`. On a tie the current route wins, then the build whose strongest qualifying effort is stronger, then the least sufficient effort of that build, then config order. Escalation and the fallbacks keep the lower-capability order. The current route keeps the tie because a switch that costs the same buys no saving: a non-current route's `maxUsd` already includes its cold cache write.
 
 A target reason says what narrowed the choice:
 

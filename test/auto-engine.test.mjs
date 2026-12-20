@@ -663,14 +663,7 @@ test('target outcome precedence and unknowns, including level zero and empty map
     ['empty map unknown', { a: model(1, 3, { capability: {} }), b: model(null, 1) }, 0, 'b', 'unknown-only', null],
     ['zero is known', { a: model(null, 0.01), b: model(0) }, 0, 'b', 'meets-demand', 0],
     ['adequate cheapest not strongest', { a: model(3, 4), b: model(2, 1) }, 2, 'b', 'meets-demand', 2],
-    [
-      'lower sufficient capability breaks equal estimate',
-      { a: model(1), c: model(3), b: model(2) },
-      2,
-      'b',
-      'meets-demand',
-      2,
-    ],
+    ['stronger build breaks equal estimate', { a: model(1), c: model(3), b: model(2) }, 2, 'c', 'meets-demand', 3],
     ['config order last tie', { a: model(1), b: model(2), c: model(2) }, 2, 'b', 'meets-demand', 2],
   ]) {
     const { target } = targetFor(config(models), demand);
@@ -696,6 +689,11 @@ test('equal estimates retain the incumbent in all modes inside the preferred poo
       assert.equal(target.route.model, incumbent, mode);
     }
   }
+});
+
+test('an equal-price tie between qualifying routes prefers the stronger capability', () => {
+  const { target } = targetFor(config({ a: model(1), b: model(2), c: model(3) }), 1.5);
+  assert.deepEqual([target.route.model, target.capability], ['c', 3]);
 });
 
 test('equal estimated same-model efforts prefer least sufficient unless the incumbent qualifies', () => {
