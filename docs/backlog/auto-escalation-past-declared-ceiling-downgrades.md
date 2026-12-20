@@ -18,4 +18,6 @@ step went to `escalation-unknown`, `claude-haiku-5-5@low`, and stayed there thro
 A fix must keep an escalation from landing below the incumbent's strength. The fix must also decide what escalation past
 the declared ceiling should do: stay on the top declared route, or try unrated candidates only when they are at least as
 strong. Table is not affected in the same way, since its top tier is `high` and a second step has no route to move to.
-Check with the Part A check again after the fix.
+Check with the Part A check again after the fix. Not checked: whether 2.0 reaches this path through two different
+repeated failures in a row. The check, its receipts and the stuck-loop rule are on local branches
+(`test/router-2-1-evidence`, `feat/stuck-loop-recovery`), not merged; the 2.1 release that carried them was cancelled.

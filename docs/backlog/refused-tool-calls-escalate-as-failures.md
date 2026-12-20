@@ -17,7 +17,8 @@ through 2.0's `extractFacts` gives a failure before turn 3. At turn 3 the decisi
 `opus@xhigh`, and the only errors were refusals. The first probe shows the same escalation at turn 3.
 
 Not checked on the candidate (feat/stuck-loop-recovery). It keeps the pair rule for errors that are not a check's
-failures, so it likely does the same.
+failures, so it likely does the same. The check and its receipts are on the local branch `test/router-2-1-evidence`,
+not merged.
 
 A fix must not count a refused call as an edit attempt or as a failure. It must still count real repeated errors. The
 refusal texts are "Claude requested permissions to write to ...", "This command requires approval" and "... can't be
