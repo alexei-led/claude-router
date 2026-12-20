@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Legacy Auto rates Synthetic `hf:` model IDs from their exact attested alias; other builds stay unrated.
+
 ## 2.0.0 (2026-12-20)
 
 ### Changes

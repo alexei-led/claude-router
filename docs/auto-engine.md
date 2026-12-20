@@ -119,7 +119,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 | `incumbent` | The current route, because nothing else passes |
 | `no-route` | None |
 
-"Cheapest" compares `maxUsd`. On a tie the current route wins, then the lower capability, then config order.
+"Cheapest" compares `maxUsd`. On a tie the current route wins, then the lower capability, then config order. A profile should not list two builds of one model at the same price, because an equal estimate goes to the weaker build. With an explicit cache, a route whose cache is not warm has its cold write in `maxUsd`.
 
 A target reason says what narrowed the choice:
 
