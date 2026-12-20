@@ -696,6 +696,33 @@ test('an equal-price tie between qualifying routes prefers the stronger capabili
   assert.deepEqual([target.route.model, target.capability], ['c', 3]);
 });
 
+test('an equal-price tie ranks a build by its least sufficient qualifying effort', () => {
+  const cfg = config({
+    a: model(null, 1, { efforts: ['medium', 'high'], capability: { medium: 2, high: 3 } }),
+    b: model(2.5),
+    c: model(1),
+  });
+  const { target } = targetFor(cfg, 1.5, 'balanced', { incumbent: route('c') });
+  assert.deepEqual([target.route.model, target.capability], ['b', 2.5]);
+});
+
+test('a keyword pick at an equal price prefers the stronger build', () => {
+  const { target } = targetFor(config({ a: model(1), b: model(2), c: model(3) }), 1.5, 'balanced', { keyword: true });
+  assert.deepEqual([target.route.model, target.capability], ['c', 3]);
+});
+
+test('a recovery pick at an equal price prefers the stronger build', () => {
+  const cfg = config({ a: model(1), b: model(2), c: model(3) });
+  const candidates = assessCandidates({ config: cfg, incumbent: route('a'), facts: facts(), now: T0 });
+  const target = selectTarget({ candidates, demand: 1.5, recovery: true });
+  assert.deepEqual([target.route.model, target.capability], ['c', 3]);
+});
+
+test('a pinned pick at an equal price prefers the stronger build', () => {
+  const { target } = targetFor(config({ a: model(1), b: model(2), c: model(3) }), 2, 'balanced', { pinned: true });
+  assert.deepEqual([target.route.model, target.capability], ['c', 3]);
+});
+
 test('equal estimated same-model efforts prefer least sufficient unless the incumbent qualifies', () => {
   const cfg = config({
     a: model(1),
