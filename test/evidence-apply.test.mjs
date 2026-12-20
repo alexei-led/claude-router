@@ -33,24 +33,43 @@ test('an overlay seeds a model matched by a canonical id or alias', () => {
   }
 });
 
-test('a legacy policy rates an hf-prefixed id only through its exact attested alias', () => {
-  const kimi = { low: { default: 1 }, high: { default: 2 } };
-  const flash = { low: { default: 0 }, high: { default: 1 } };
-  const entries = {
-    'kimi-k3.1-pro': entry(['moonshotai/Kimi-K3.1-Pro'], kimi),
-    'deepseek-flash': entry(['deepseek-ai/DeepSeek-V4.1-Flash-1017'], flash),
-  };
-  for (const [name, id, expected] of [
-    ['attested alias', 'hf:moonshotai/Kimi-K3.1-Pro', kimi],
-    ['attested alias with [1m]', 'hf:moonshotai/Kimi-K3.1-Pro[1m]', kimi],
-    ['attested build', 'hf:deepseek-ai/DeepSeek-V4.1-Flash-1017', flash],
-    ['other build of the same model', 'hf:deepseek-ai/DeepSeek-V4.1-Flash-1214', {}],
-    ['unattested deployment', 'hf:unknown-org/model-v1', {}],
-    ['synthetic alias', 'syn:kimi-k3.1-pro', {}],
-  ]) {
-    const result = applyEvidenceOverlay(config({ m: model({ id }) }), overlay(entries));
-    assert.deepEqual(result.models.m.capability, expected, name);
-  }
+// Legacy policies match an id by its spelling as written, then without a leading `hf:`.
+const kimiRating = { low: { default: 1 }, high: { default: 2 } };
+const flashRating = { low: { default: 0 }, high: { default: 1 } };
+const hfEvidence = {
+  'kimi-k3.1-pro': entry(['moonshotai/Kimi-K3.1-Pro'], kimiRating),
+  'deepseek-flash': entry(['deepseek-ai/DeepSeek-V4.1-Flash-1017'], flashRating),
+};
+const legacyCapability = (id, entries) =>
+  applyEvidenceOverlay(config({ m: model({ id }) }), overlay(entries)).models.m.capability;
+
+test('a legacy policy rates an hf-prefixed id through its alias without the prefix', () => {
+  assert.deepEqual(legacyCapability('hf:moonshotai/Kimi-K3.1-Pro', hfEvidence), kimiRating);
+});
+
+test('a legacy policy rates an hf-prefixed id with [1m] through its alias without the prefix', () => {
+  assert.deepEqual(legacyCapability('hf:moonshotai/Kimi-K3.1-Pro[1m]', hfEvidence), kimiRating);
+});
+
+test('a legacy policy rates an hf-prefixed attested build through its own alias', () => {
+  assert.deepEqual(legacyCapability('hf:deepseek-ai/DeepSeek-V4.1-Flash-1017', hfEvidence), flashRating);
+});
+
+test('a legacy policy rates an alias that is spelled with hf: by that exact spelling', () => {
+  const spelled = { 'kimi-k3.1-pro': entry(['hf:moonshotai/Kimi-K3.1-Pro'], kimiRating) };
+  assert.deepEqual(legacyCapability('hf:moonshotai/Kimi-K3.1-Pro', spelled), kimiRating);
+});
+
+test('a legacy policy leaves another build of the same model unrated', () => {
+  assert.deepEqual(legacyCapability('hf:deepseek-ai/DeepSeek-V4.1-Flash-1214', hfEvidence), {});
+});
+
+test('a legacy policy leaves an unattested hf deployment unrated', () => {
+  assert.deepEqual(legacyCapability('hf:unknown-org/model-v1', hfEvidence), {});
+});
+
+test('a legacy policy never reads a syn: alias as an hf: one', () => {
+  assert.deepEqual(legacyCapability('syn:kimi-k3.1-pro', hfEvidence), {});
 });
 
 test('a -fast id takes the base entry only when no entry names it exactly', () => {

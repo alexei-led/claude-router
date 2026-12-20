@@ -33,6 +33,7 @@ Details:
 - An overlay rating that is a number, or a map with `default`, covers the whole effort. A map without `default` replaces only the activities it names.
 - The overlay rates only the efforts in the model's `efforts` list. A model with no efforts reads the `default` entry.
 - An overlay entry matches a model ID that equals its key or one of its aliases. The `[1m]` suffix is ignored.
+- Legacy policies also ignore a leading `hf:` prefix when they match an ID; otherwise the match is exact.
 - With no match for an ID ending in `-fast`, the entry for the ID without `-fast` applies. A `-fast` ID serves the same weights faster, so the rating carries over. Prices still come from your profile. An entry for the `-fast` ID wins. The Codex models above never use this rule.
 - The seeds are policy judgments from the built-in routes. They are not benchmark ratings.
 - The bundled data comes from public snapshots (models.dev, LiteLLM, LiveBench, Terminal-Bench, LMArena) under MIT, Apache-2.0 and CC-BY-4.0 licenses. Every bundled rating has low confidence.
