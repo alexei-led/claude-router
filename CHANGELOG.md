@@ -1,10 +1,15 @@
 # Changelog
 
-## 2.0.2 (2026-12-20)
+## Unreleased
 
 ### Changes
 
 - Router no longer moves to a stronger route because Claude Code refused a tool call, a hook blocked it, or a file had to be read before an edit. Only a command that ran and failed counts as a failure.
+
+## 2.0.2 (2026-12-20)
+
+### Changes
+
 - After repeated failures, Auto no longer tries an unrated route on a weaker model or at a lower effort while the current route is still eligible.
 - Jev uses `jev-1.16.0` by default, TypeSafe's long-term support model. A `classifiers.jev.model` in your profile still takes precedence.
 
