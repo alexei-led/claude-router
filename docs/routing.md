@@ -155,7 +155,7 @@ The classifier labels a turn from its prompt, and the work can change. A brief t
 ```mermaid
 flowchart LR
   A["Running route"] -->|"turn edits a file"| U["Up to the tier's<br/>code or docs route"]
-  A -->|"same error twice,<br/>edit between"| E["Up one tier"]
+  A -->|"same error twice,<br/>edit between"| E["Try a stronger tier;<br/>hold at the top tier"]
   A -->|"review every<br/>4 requests"| V["Classifier asks again"]
   V -->|"stronger"| U2["Up after votes<br/>and cache check"]
   V -->|"cheaper"| D["Down after dwell,<br/>checkpoint, payback"]
@@ -168,7 +168,7 @@ flowchart LR
 | Trigger | Move | Limit |
 | --- | --- | --- |
 | The turn's tool calls edit a file | Up to the tier's `code` route (`docs` for Markdown, text or `docs/` files), if stronger | Up only, with no classifier answer needed. A hold, an incompatible history, an unknown context or the cash cap stops it |
-| The same tool error twice, with an edit between | Up one tier at once | Holds for `escalationHoldTurns` turns. The cash cap can stop it |
+| The same tool error twice, with an edit between | Tries the first higher tier with a stronger route that can use this history | At the top tier, the decision log says `escalation-exhausted` instead of moving up. Both outcomes start a hold of `escalationHoldTurns` turns. The cash cap can stop a move up |
 | A review: every `policy.reviewEveryRequests` requests (4) the classifier is asked again in the background | Up or down, at the first step after the answer arrives | A step never waits. `0` turns reviews off |
 | A new prompt that continues the task | Decided like a review | A progress notification cannot justify a downgrade |
 | The context outgrows the model's window | The nearest tier whose model fits | Applies only when a larger window is needed |

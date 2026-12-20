@@ -7,31 +7,42 @@ import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 // A repeated failure on the strongest rated route leaves only unrated ones. Auto may try one of those, but never one on a
 // model with a lower strength, or one at a lower effort.
 const model = 'claude-opus-5-5';
-const failed = [
+const failed = (name) => [
   assistant('editing', ['Edit']),
   toolResult('ok'),
   assistant('testing', ['Bash']),
-  toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
+  toolResult(`Exit code 1\nerror: ${name} failed`, { isError: true }),
 ];
 
-// Four hard turns on Opus xhigh. The same test fails twice, with an edit between, before the third.
-async function play({ engine = 'auto', autoPolicy, models = {}, available = ['opus', 'haiku', 'sonnet', 'fable'] }) {
+// Four turns. The same test fails twice, with an edit between, before the third.
+async function play({
+  engine = 'auto',
+  autoPolicy,
+  models = {},
+  available = ['opus', 'haiku', 'sonnet', 'fable'],
+  model: nativeModel = model,
+  effort = 'xhigh',
+  repeat = false,
+  tier = 'high',
+  baselineTier,
+}) {
   const h = harness(JEV_KEY);
-  h.model(model);
+  h.model(nativeModel);
   h.settings({ availableModels: available });
   h.files.set(
     CONFIG,
-    JSON.stringify({ routingEngine: engine, autoPolicy, models, policy: { reviewEveryRequests: 0 } }),
+    JSON.stringify({ routingEngine: engine, autoPolicy, baselineTier, models, policy: { reviewEveryRequests: 0 } }),
   );
-  answering(h, jevResponse('high', { high: 1 }, 0, { code: 1 }, 'produce'));
+  answering(h, jevResponse(tier, { [tier]: 1 }, 0, { code: 1 }, 'produce'));
   const history = [];
   h.messages(async () => structuredClone(history));
   await h.event('session.start', { cwd: '/fixture' });
   for (const turnId of ['t1', 't2', 't3', 't4']) {
-    if (turnId === 't3') history.push(...failed, ...failed);
+    if (turnId === 't3') history.push(...failed('test_login'), ...failed('test_login'));
+    if (repeat && turnId === 't4') history.push(...failed('test_logout'), ...failed('test_logout'));
     history.push(user(turnId));
     await h.event('turn.start', { turnId, text: turnId });
-    await drain(h.step({ turnId, index: 0, model, effort: 'xhigh', messageCount: history.length }));
+    await drain(h.step({ turnId, index: 0, model: nativeModel, effort, messageCount: history.length }));
     await h.event('turn.complete', { turnId });
     history.push(assistant('done'));
   }
@@ -73,6 +84,36 @@ for (const [name, options, after] of [
     const h = await play(options);
     assert.deepEqual(pairs(h), [`${model}@xhigh`, `${model}@xhigh`, after, after]);
   });
+
+test('classic Auto does not drop from unrated Opus max to xhigh on another failure', async () => {
+  const h = await play({ autoPolicy: 'classic', available: ['opus'], repeat: true });
+  assert.deepEqual(pairs(h), [`${model}@xhigh`, `${model}@xhigh`, `${model}@max`, `${model}@max`]);
+});
+
+test('classic Auto does not escalate from unrated Fable to rated Opus', async () => {
+  const fable = 'claude-fable-5-2';
+  const h = await play({
+    autoPolicy: 'classic',
+    model: fable,
+    effort: 'low',
+    baselineTier: 'high',
+    models: { fable: { efforts: ['low'] } },
+    available: ['fable', 'opus'],
+  });
+  assert.deepEqual(pairs(h), Array(4).fill(`${fable}@low`));
+});
+
+test('classic Auto can escalate from unrated Sonnet high to stronger Opus at a lower effort', async () => {
+  const sonnet = 'claude-sonnet-5-5';
+  const h = await play({
+    autoPolicy: 'classic',
+    model: sonnet,
+    effort: 'high',
+    tier: 'low',
+    available: ['sonnet', 'opus'],
+  });
+  assert.deepEqual(pairs(h), [`${sonnet}@high`, `${sonnet}@high`, `${model}@medium`, `${model}@medium`]);
+});
 
 for (const [name, autoPolicy, options] of [
   ['classic', 'classic', {}],

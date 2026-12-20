@@ -136,7 +136,9 @@ A target reason says what narrowed the choice:
 
 #### Unrated routes on an escalation
 
-An escalation never takes an unrated route that is a step down: one whose model has a lower `strength`, or one at a lower effort on any model. Without a rating, nothing shows that a stronger model at a lower effort is stronger than the current route. A missing `strength` or effort rules nothing out.
+An escalation never takes an unrated destination whose model has a lower `strength` or whose effort is lower. Without a rating, nothing shows that a stronger model at a lower effort is stronger than the current route.
+
+From an unrated route, a rated destination must meet the demand. It cannot have lower `strength` on a different model or lower effort on the same model. A rated route on a stronger model can still use a lower effort. A missing `strength` or effort rules nothing out.
 
 ### Effort first
 
