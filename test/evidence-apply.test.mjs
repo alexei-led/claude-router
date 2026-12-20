@@ -33,6 +33,26 @@ test('an overlay seeds a model matched by a canonical id or alias', () => {
   }
 });
 
+test('a legacy policy rates an hf-prefixed id only through its exact attested alias', () => {
+  const kimi = { low: { default: 1 }, high: { default: 2 } };
+  const flash = { low: { default: 0 }, high: { default: 1 } };
+  const entries = {
+    'kimi-k3.1-pro': entry(['moonshotai/Kimi-K3.1-Pro'], kimi),
+    'deepseek-flash': entry(['deepseek-ai/DeepSeek-V4.1-Flash-1017'], flash),
+  };
+  for (const [name, id, expected] of [
+    ['attested alias', 'hf:moonshotai/Kimi-K3.1-Pro', kimi],
+    ['attested alias with [1m]', 'hf:moonshotai/Kimi-K3.1-Pro[1m]', kimi],
+    ['attested build', 'hf:deepseek-ai/DeepSeek-V4.1-Flash-1017', flash],
+    ['other build of the same model', 'hf:deepseek-ai/DeepSeek-V4.1-Flash-1214', {}],
+    ['unattested deployment', 'hf:unknown-org/model-v1', {}],
+    ['synthetic alias', 'syn:kimi-k3.1-pro', {}],
+  ]) {
+    const result = applyEvidenceOverlay(config({ m: model({ id }) }), overlay(entries));
+    assert.deepEqual(result.models.m.capability, expected, name);
+  }
+});
+
 test('a -fast id takes the base entry only when no entry names it exactly', () => {
   const base = { high: { default: 2 } };
   const fast = { high: { default: 1 } };
