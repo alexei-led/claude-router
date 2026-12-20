@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (2026-12-20)
 
-- Choose **Auto** in the pane or run `/router engine auto`. Router can start light, adjust effort and check the cost of switching back after a hard step. Table remains the default. [Existing choices and rollback](docs/user-guide.md#upgrading-from-143).
-- In the new Auto, Cost excludes Opus and Fable and limits Claude Sonnet and Haiku to xhigh. If a manual override conflicts with these limits, Router tells you.
-- **Candidates** marks provisional ratings and shows recent response times when comparable replies exist. Timing does not change routing.
+### Changes
+
+- Choose **Auto** in the pane or run `/router engine auto`. Router can start light, adjust effort and check the cost of switching back after a hard step. **Table** stays the default. Start with **Balanced** in Auto.
+- In the new Auto, **Cost** excludes Claude Opus and Fable and caps Sonnet and Haiku at xhigh. These limits restrict eligible routes, not total spending. **Quality** favors stronger routes.
+- The pane shows Table and Auto even in a narrow dock. Use `/router engine shadow` for diagnostics. Shadow compares Table with classic Auto, not the new selection.
+- **Candidates** marks provisional ratings and shows recent response times for comparable replies. Timing does not decide the route.
 - Run `/router report` for a summary of this session’s priced replies, estimated cost and moves to cheaper routes. It leaves out prompts and error text.
+
+### Upgrade
+
+No migration is required. Existing Auto selections keep their behavior until you select Auto again. An explicit `autoPolicy` in your profile still takes precedence.
+
+**Before downgrading to 1.43**, run `/router engine table` in each project where you selected the new Auto. Otherwise 1.43 ignores that project's saved overrides. Remove any 2.0-only profile settings before restarting the older plugin. [Upgrade and rollback guide](https://github.com/alexei-led/claude-router/blob/v2.0.0/docs/user-guide.md#upgrading-from-143).
 
 ## 1.43.0 (2026-12-18)
 
