@@ -681,11 +681,11 @@ test('external reentry preserves escalation hold and does not count the fallback
   const failure = [
     user('fix'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('edit', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
   ];
   await nextTurn(h, 'failed', failure);
   const hold = h.loop().auto.state.holdUntilTurn;
@@ -906,11 +906,11 @@ test('failure occurrences escalate strictly stronger and do not repeat for the s
   const failure = [
     user('fix'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
   ];
   await nextTurn(h, 'failed', failure);
   assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
@@ -925,7 +925,7 @@ test('failure occurrences escalate strictly stronger and do not repeat for the s
     assistant('edit', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
   ]);
   assert.ok(h.loop().auto.state.escalatedIndex > index);
   assert.equal(h.loop().decision.reason, 'escalation-exhausted');
@@ -945,11 +945,11 @@ test('exhausted headroom counts only a fresh failure or a later actual escalatio
   const failure = [
     user('fix'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
   ];
   await nextTurn(h, 'first-failure', failure);
   assert.equal(h.loop().decision.reason, 'escalation-exhausted');

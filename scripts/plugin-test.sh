@@ -11,6 +11,8 @@ command -v claude >/dev/null || {
 	exit 1
 }
 
+node scripts/plugin-test-command-results.mjs
+
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 while IFS= read -r -d '' file; do

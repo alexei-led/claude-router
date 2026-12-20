@@ -604,11 +604,11 @@ test('a turn on another route after activity routing goes off ends the watch', a
   const failing = [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ];
   await h.event('turn.start', { turnId: 't4', text: 'Next.' });
@@ -643,11 +643,11 @@ test('turning routing off ends the watch after a cheaper activity move', async (
   const failing = [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ];
   await h.event('turn.start', { turnId: 't4', text: 'Next.' });
@@ -685,11 +685,11 @@ test('a Manual turn ends the watch a cheaper move started while routing was turn
   const failing = [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ];
   await h.event('turn.start', { turnId: 't4', text: 'Next.' });
@@ -726,11 +726,11 @@ test('turning routing off mid-turn and straight back on does not keep the watch 
   const failing = [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ];
   await h.event('turn.start', { turnId: 't4', text: 'Next.' });
@@ -767,11 +767,11 @@ test('turning routing off and back on before the turn finishes does not keep the
   const failing = [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ];
   await h.event('turn.start', { turnId: 't4', text: 'Next.' });
@@ -822,11 +822,11 @@ test('turning routing off and back on while the finished turn is recorded does n
   const failing = [
     user('Fix the test.'),
     assistant('running', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     assistant('editing', ['Edit']),
     toolResult('ok'),
     assistant('running again', ['Bash']),
-    toolResult('error: test_login failed', { isError: true }),
+    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
     user('Next.'),
   ];
   await h.event('turn.start', { turnId: 't4', text: 'Next.' });

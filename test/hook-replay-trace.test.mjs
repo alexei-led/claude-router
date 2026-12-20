@@ -669,7 +669,7 @@ test('an oversized initial snapshot is explicitly unusable', async () => {
 test('real repeated-failure evidence stores only its hash and occurrence index', async () => {
   const h = setup();
   await begin(h);
-  const diagnostic = 'CANARY_FAILURE /private/CANARY_FILE';
+  const diagnostic = 'Exit code 1\nCANARY_FAILURE /private/CANARY_FILE';
   await turn(h, 't1', [
     user('CANARY_PROMPT'),
     assistant('run', ['Bash']),

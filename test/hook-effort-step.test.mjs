@@ -71,9 +71,11 @@ async function scenario({
       if (toolContext)
         h.usage({ context: { tokens: toolContext, breakdown: { totalTokens: toolContext } }, rateLimits: [] });
       if (forced) h.settings({ availableModels: ['opus'] });
-      if (failedChecks) history.push(assistant('testing', ['Bash']), toolResult('FAIL ledger', { isError: true }));
+      if (failedChecks)
+        history.push(assistant('testing', ['Bash']), toolResult('Exit code 1\nFAIL ledger', { isError: true }));
       history.push(assistant('edit', ['Edit']), toolResult('ok'));
-      if (failedChecks) history.push(assistant('testing', ['Bash']), toolResult('FAIL ledger', { isError: true }));
+      if (failedChecks)
+        history.push(assistant('testing', ['Bash']), toolResult('Exit code 1\nFAIL ledger', { isError: true }));
       await send(turnId, 1);
     }
     history.push(assistant('done'));

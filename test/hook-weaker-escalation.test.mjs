@@ -11,7 +11,7 @@ const failed = [
   assistant('editing', ['Edit']),
   toolResult('ok'),
   assistant('testing', ['Bash']),
-  toolResult('error: test_login failed', { isError: true }),
+  toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
 ];
 
 // Four hard turns on Opus xhigh. The same test fails twice, with an edit between, before the third.

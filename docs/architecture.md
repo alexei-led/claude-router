@@ -287,6 +287,8 @@ With `policy.returnRule: apply`, the tax also counts the way back (`returnAdjust
 | Checkpoint | A fresh success after the last route change, by activity | A cheaper move on the same task |
 | Observed work | Files edited or commands run in this turn, after the last applied review | A stronger route in the same turn |
 
+An error is a tool result that starts with `Exit code `: Claude Code starts the result of a command that ran and failed this way. Refused calls, hook errors and failed edits have no exit code and do not count.
+
 Error text is compared by a hash. Colors, line numbers in stack frames and some timings are normalized first. Unknown noise stays, so a changed message counts as a new error.
 
 The checkpoint cursor is an index into the normalized API messages, taken when the route changed. Claude Code's message count cannot locate it. A compaction, rewind or unreadable transcript invalidates the cursor, and then the cheaper move waits. [Changes during a task](routing.md#changes-during-a-task) lists what counts as a checkpoint.

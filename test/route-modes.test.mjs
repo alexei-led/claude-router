@@ -211,7 +211,7 @@ test('repeated failures with no activity escalate to a stronger route after a mo
   );
   assert.equal(ran_(loop), `${HAIKU}@high`);
   loop = reply(loop, T0);
-  const failure = (name) => `not ok 1 - ${name}\n  error: 'unauthorized'\n`;
+  const failure = (name) => `Exit code 1\nnot ok 1 - ${name}\n  error: 'unauthorized'\n`;
   const failing = [
     user('fix the tests'),
     bash('a', 'npm test'),

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Router no longer moves to a stronger route because Claude Code refused a tool call, a hook blocked it, or a file had to be read before an edit. Only a command that ran and failed counts as a failure.
+
 ## 2.0.2 (2026-12-20)
 
 ### Changes

@@ -1371,7 +1371,9 @@ test('repeated failure captured at its occurrence raises independent demand once
   const call = (name) => ({ role: 'assistant', content: [{ type: 'tool_use', id: 't', name, input: {} }] });
   const error = {
     role: 'user',
-    content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'Synthetic test failure' }],
+    content: [
+      { type: 'tool_result', tool_use_id: 't', is_error: true, content: 'Exit code 1\nSynthetic test failure' },
+    ],
   };
   const ok = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', is_error: false, content: 'ok' }] };
   messages = [user('one'), call('Bash'), error, call('Edit'), ok, call('Bash'), error, user('fix')];
