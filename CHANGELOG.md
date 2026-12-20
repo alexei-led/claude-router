@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- On Windows, Router reads your profile and saves pane changes even when HOME is not set.
+
 ## 2.0.3 (2026-12-20)
 
 ### Changes

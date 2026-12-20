@@ -4,7 +4,7 @@ Router works without a settings file. To change a default, write only the keys y
 
 ## Files and precedence
 
-Your settings live in one profile file. The directory is `CLAUDE_CONFIG_DIR` when set, else `~/.claude`.
+Your settings live in one profile file. The directory is `CLAUDE_CONFIG_DIR` when set, else `~/.claude`. If `HOME` is empty or unset, Router uses `USERPROFILE` as the home directory (as on Windows).
 
 | Provider | Profile file | If the file is missing |
 | --- | --- | --- |

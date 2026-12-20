@@ -17,7 +17,7 @@ Setting a provider name does not change Claude Code's endpoint, credentials or b
 
 ## Select a provider
 
-Create the profile file once, in your Claude Code configuration directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`). This command keeps a file that exists:
+Create the profile file once, in your Claude Code configuration directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`; when `HOME` is empty or unset, `~` means `USERPROFILE`, as on Windows). This command keeps a file that exists:
 
 ```sh
 f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/deepseek-router.json"; [ -e "$f" ] || echo '{}' > "$f"

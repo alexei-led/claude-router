@@ -883,7 +883,11 @@ async function exportTraces($, router) {
     const entries = (await Promise.all(keys.map(async (key) => [key, await $.store.get(key)]))).filter(
       ([, value]) => !Number.isFinite(resetAt) || startedSince(value, resetAt),
     );
-    const root = router.config.nativePath.slice(0, router.config.nativePath.lastIndexOf('/'));
+    if (!router.config.nativePath) throw new Error('profile unavailable');
+    const root = router.config.nativePath.slice(
+      0,
+      Math.max(router.config.nativePath.lastIndexOf('/'), router.config.nativePath.lastIndexOf('\\')),
+    );
     let path = `${root}/router-traces.json`;
     if ((await $.fs.exists(path)) && (await $.fs.stat(path)).isLink) throw new Error('linked export');
     const previous = (await $.fs.exists(path)) ? JSON.parse(await $.fs.read(path)) : null;
@@ -1142,7 +1146,7 @@ async function projectScope($, profilePath, provider) {
   try {
     const [root, home, profile] = await Promise.all([
       canonicalDirectory($, await $.session.root()),
-      canonicalDirectory($, await $.env.get('HOME')),
+      canonicalDirectory($, await homeDir($)),
       canonicalDirectory($, profilePath),
     ]);
     if (!root || !home || !profile || root === home || root === profile) return null;
@@ -2036,9 +2040,16 @@ async function effortSplitsCacheOf($) {
   return flags.some(isSet);
 }
 
+async function homeDir($) {
+  return (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || null;
+}
+
 // The Claude Code profile directory this session runs under.
 async function profileDir($) {
-  return (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${await $.env.get('HOME')}/.claude`;
+  const configured = await $.env.get('CLAUDE_CONFIG_DIR');
+  if (configured != null) return configured;
+  const home = await homeDir($);
+  return home ? projectPath(home, '.claude') : null;
 }
 
 // A router.json that does not validate, a redirect or a missing provider file stays so until it is edited: the failure is
@@ -2053,7 +2064,9 @@ async function loadNativeConfig($, router) {
     const settings = await $.settings.read({ source });
     if (
       settings.env &&
-      ['HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].some((key) => Object.hasOwn(settings.env, key))
+      ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].some((key) =>
+        Object.hasOwn(settings.env, key),
+      )
     )
       throw invalid(new Error('project settings cannot redirect the router profile'));
     for (const option of projectEnvOptions(settings.env)) projectEnv.add(option);
@@ -2061,8 +2074,8 @@ async function loadNativeConfig($, router) {
   router.projectEnv = projectEnv;
   const profile = await profileDir($);
   const provider = providerName(await $.env.get('CLAUDE_ROUTER_PROVIDER'));
-  const path = `${profile}/${providerFile(provider)}`;
-  const exists = await $.fs.exists(path);
+  const path = profile ? projectPath(profile, providerFile(provider)) : '';
+  const exists = path ? await $.fs.exists(path) : false;
   if (provider !== 'anthropic' && !exists) throw invalid(new Error('selected provider router file is missing'));
   const text = exists ? await $.fs.read(path) : null;
   const effortSplitsCache = await effortSplitsCacheOf($);
@@ -2072,7 +2085,7 @@ async function loadNativeConfig($, router) {
       config: {
         ...loadConfig({ userFile, provider }),
         nativePath: path,
-        profileLabel: profileLabel(profile, await $.env.get('HOME'), provider),
+        profileLabel: profileLabel(profile ?? '', (await homeDir($)) ?? '', provider),
         effortSplitsCache,
         // Claude Code states effort per message unless its experimental betas are off, from the build the hold was
         // measured on (lib/wire-effort.mjs).
@@ -2093,9 +2106,9 @@ async function loadNativeConfig($, router) {
 // generated JSON export is read and parsed instead. It is re-read when a session starts or the Mod is reloaded.
 async function loadEvidenceOverlay($) {
   try {
-    const home = await $.env.get('HOME');
+    const home = await homeDir($);
     if (!home) return null;
-    const path = `${home}/.config/claude-router/evidence.local.mjs`;
+    const path = projectPath(projectPath(projectPath(home, '.config'), 'claude-router'), 'evidence.local.mjs');
     if (!(await $.fs.exists(path))) return null;
     return parseEvidenceOverlay(await $.fs.read(path));
   } catch {
@@ -3817,11 +3830,12 @@ async function findDefinition($, plugin, type) {
   const profile = await profileDir($);
   const name = type.slice(type.indexOf(':') + 1);
   const fromPlugin = plugin.includes('@');
+  if (!profile && fromPlugin) return null;
   const dirs = fromPlugin
     ? (JSON.parse(await $.fs.read(`${profile}/plugins/installed_plugins.json`)).plugins?.[plugin] ?? []).map(
         (entry) => `${entry.installPath}/agents`,
       )
-    : [`${await $.session.cwd()}/.claude/agents`, `${profile}/agents`];
+    : [`${await $.session.cwd()}/.claude/agents`, ...(profile ? [`${profile}/agents`] : [])];
   const found = [];
   for (const dir of dirs) {
     if (!(await $.fs.exists(dir))) continue;
