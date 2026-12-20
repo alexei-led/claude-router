@@ -1198,6 +1198,46 @@ test('escalation searches stronger requests NOW, never a cheaper weaker adequate
   }
 });
 
+for (const [name, strength, effort, expected] of [
+  ['a weaker model is not tried, even at a higher effort', 1, 'max', 'escalation-exhausted'],
+  ['an equal model is not tried at a lower effort', 2, 'low', 'escalation-exhausted'],
+  ['an equal model is tried at a higher effort', 2, 'max', 'escalation-unknown'],
+  ['a stronger model is not tried at a lower effort', 3, 'low', 'escalation-exhausted'],
+  ['a stronger model is tried at the same effort', 3, 'high', 'escalation-unknown'],
+  ['a stronger model is tried at a higher effort', 3, 'max', 'escalation-unknown'],
+  ['a model without a strength is not tried at a lower effort', undefined, 'low', 'escalation-exhausted'],
+  ['a model without a strength is tried at the same effort', undefined, 'high', 'escalation-unknown'],
+])
+  test(`escalation past the strongest rating: ${name}`, () => {
+    const result = run({
+      config: config({
+        a: model(3, 10, { strength: 2, efforts: ['high'] }),
+        b: model(null, 0.01, { strength, efforts: [effort] }),
+      }),
+      incumbent: route('a', 'high'),
+      state: initialAutoState({ demand: 3 }),
+      facts: facts({ effort: 'high', failure: { signature: 'failed', index: 10 } }),
+    });
+    assert.equal(result.move.reason, expected);
+    assert.deepEqual(result.move.route, expected === 'escalation-unknown' ? route('b', effort) : route('a', 'high'));
+  });
+
+test('escalation past the strongest rating never takes a lower unrated effort of the same model under another alias', () => {
+  const cfg = config({
+    a: model(null, 1, { strength: 2, efforts: ['low', 'high'], capability: { high: 3 } }),
+    alias: model(null, 0.01, { strength: 4, efforts: ['low'] }),
+  });
+  cfg.models.alias.id = `${cfg.models.a.id}[1m]`;
+  const result = run({
+    config: cfg,
+    incumbent: route('a', 'high'),
+    state: initialAutoState({ demand: 3 }),
+    facts: facts({ effort: 'high', failure: { signature: 'failed', index: 10 } }),
+  });
+  assert.equal(result.move.reason, 'escalation-exhausted');
+  assert.deepEqual(result.move.route, route('a', 'high'));
+});
+
 test('exhausted escalation retains eligible incumbent and pending headroom, never a known weaker route', () => {
   for (const [incumbentCap, raw] of [
     [2.5, 0],

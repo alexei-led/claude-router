@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- After repeated failures, Auto no longer tries an unrated route on a weaker model or at a lower effort while the current route is still eligible.
+
 ## 2.0.1 (2026-12-20)
 
 ### Changes
