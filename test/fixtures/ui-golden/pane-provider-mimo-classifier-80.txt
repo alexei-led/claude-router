@@ -142,7 +142,7 @@ Box flexDirection="column"
           "Model"
       Box flexDirection="column" flexGrow=1 flexShrink=1
         Text wrap="wrap"
-          "jev-1.14.0"
+          "jev-1.16.0"
     Box
       Box flexShrink=0 width=12
         Text

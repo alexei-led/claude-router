@@ -24,7 +24,7 @@ test('every declared API has an adapter that builds a request for its entry', ()
         classifiers: { house: { ...DEFAULTS.classifiers.jev, api, endpoint: 'https://example.test/v1' } },
       },
     });
-    assert.equal(buildRequest(config, 'do x', []).model, 'jev-1.14.0', api);
+    assert.equal(buildRequest(config, 'do x', []).model, DEFAULTS.classifiers.jev.model, api);
   }
 });
 
