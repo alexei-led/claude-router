@@ -8,7 +8,7 @@ The [first design](README.md) describes that baseline experiment. The next relea
 
 The 2.0 interface offers **Table** and **Auto**, not a choice of algorithms. Selecting Auto in a project enables the adaptive path unless the user explicitly set a profile policy. Existing selections do not change on upgrade. Shadow remains a diagnostic command. See [upgrade and rollback](../../user-guide.md#upgrading-from-143).
 
-[Stage 8](stage8-screen.md) tests one intermediate effort before an ordinary model upgrade. The [threshold analysis](../../reports/stage8-contrast.md) shows why a retry can erase the time advantage before it erases the price advantage. A synthetic dispatch test is not a quality result.
+[Stage 8](stage8-screen.md) tests one intermediate effort before an ordinary model upgrade. The [threshold analysis](../../reports/stage8-contrast.md) shows why a retry can erase the time advantage before it erases the price advantage. The [live screen](../../reports/stage8-screen.md) stopped on a client update before any candidate cell qualified. Only loopback exercises the intermediate step. No measured benefit is established.
 
 The [live four-turn comparison](../../reports/router-2-session-pilot.md) verified different effort paths and passing code checks. It did not establish model switching or a general savings claim. Diagnostic commands affected the routed conversations.
 

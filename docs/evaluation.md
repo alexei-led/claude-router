@@ -188,7 +188,7 @@ The 2026-10-28 run has no checked-in artifact. It shows accepted request and usa
 
 **Goal-first startup.** A second loopback pair supplies the same medium code-reasoning answer to both policies. Effort-first starts on Opus at `medium`. Goal-first starts on Opus at `xhigh`. Both take `xhigh` on the second turn. In each run, `/router report` counts four priced replies without another classifier call or model request. These are synthetic responses, unlike the [1.43.0 Go workload](reports/router-1.43.0-go.md).
 
-**Auto selection.** Two local clients run `/router engine auto`, an easy prompt, two hard coding prompts and `/router engine table`. With the development rating, the first hard turn uses Sonnet xhigh and the next uses Opus. With bundled ratings both use Opus. Both cases check the actual model and effort requests on tool steps. [Stage 8](plans/router-2.0/stage8-screen.md) defines the separate graded screen.
+**Auto selection.** Two local clients run `/router engine auto`, an easy prompt, two hard coding prompts and `/router engine table`. With the development rating, the first hard turn uses Sonnet xhigh and the next uses Opus. With bundled ratings both use Opus. Both cases check the actual model and effort requests on tool steps. The separate [graded screen](reports/stage8-screen.md) stopped after a client update. No candidate result qualified.
 
 **Live four-arm comparison.** [Stage 7](reports/stage7-episode.md#live-four-arm-results) ran the same first 16 ledger turns on native Sonnet, Sonnet-only Table, Session Auto and Episode Auto. All four passed the concurrency checkpoint. Sonnet-only Table used the least time and Claude list-price equivalent. One task and one run per arm cannot establish a general advantage.
 
