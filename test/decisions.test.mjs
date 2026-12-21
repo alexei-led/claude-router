@@ -471,6 +471,17 @@ test('a long turn drops the reviews that changed nothing before the one that mov
   );
 });
 
+test('a long turn drops unchanged observations before an observed route switch', () => {
+  const start = decisionRow({ at: T, kind: 'start', advice, decision: { ...decision, effort: 'high' } });
+  const observed = (at, reason) =>
+    decisionRow({ at, kind: 'observed', decision: { ...decision, reason, effort: 'xhigh' } });
+  const moved = observed(T + 1, 'activity-up');
+  let rows = [start, moved];
+  for (let i = 0; i < MAX_TURN_ROWS - 1; i++) rows = addTurnRow(rows, observed(T + 2 + i, 'hold'));
+  assert.equal(rows.length, MAX_TURN_ROWS);
+  assert.deepEqual(rows.slice(0, 3), [start, moved, observed(T + 3, 'hold')]);
+});
+
 test('a progress turn asks about the active goal, with the report as the newest dialogue line', () => {
   const turns = [
     { role: 'user', text: 'a' },

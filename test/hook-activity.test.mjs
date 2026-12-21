@@ -13,6 +13,7 @@ import {
   step,
   switchModel,
   texts,
+  traceOf,
 } from './harness.mjs';
 import { assistant, jevResponse, savedCounts, savedStats, sessionOf, toolResult, user } from './helpers.mjs';
 
@@ -112,16 +113,60 @@ function beforeRequest(h, fn) {
   return ran;
 }
 
-test('a model switch before the cheaper route was sent is no override', async () => {
+test('a model pick before Table dispatch sends the original request and counts no override', async () => {
   const h = harness(JEV_KEY);
-  h.model('claude-opus-5-5');
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'table', activityRouting: 'off' }));
+  const model = 'claude-opus-5-5';
+  const picked = 'claude-sonnet-5-5';
+  h.model(model);
   answering(h, jevResponse('low', LOW));
   await h.event('session.start', { cwd: '/fixture' });
-  const ran = beforeRequest(h, () => h.event('classic.PostModelSwitch', { source: 'picker' }));
-  await turn(h, 'move', 'claude-opus-5-5');
+  const ran = beforeRequest(h, () => {
+    assert.equal(h.loop().decision.model, 'claude-haiku-5-5');
+    h.model(picked);
+    return h.event('classic.PostModelSwitch', { source: 'picker', to_model: picked });
+  });
+  await turn(h, 'move', model);
   assert.equal(ran.count, 1);
+  assert.equal(h.view().mode, 'manual');
+  assert.deepEqual(
+    h.requests.map((r) => [r.model, r.effort]),
+    [[model, step.effort]],
+  );
   const counts = h.preferences.get('activity:metrics:v1:s1')?.afterDown ?? { moves: 0, overridden: 0 };
   assert.deepEqual([counts.moves, counts.overridden], [0, 0]);
+});
+
+test('a model pick during the Shadow dispatch read sends the original request and marks a trace gap', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', activityRouting: 'off' }));
+  const model = 'claude-opus-5-5';
+  const picked = 'claude-sonnet-5-5';
+  h.model(model);
+  answering(h, jevResponse('low', LOW));
+  await h.event('session.start', { cwd: '/fixture' });
+  let switched = false;
+  const ran = beforeRequest(h, () => {
+    const id = h.$.session.id;
+    h.$.session.id = async () => {
+      h.$.session.id = id;
+      assert.equal(h.loop().decision.model, 'claude-haiku-5-5');
+      assert.equal(h.requests.length, 0);
+      switched = true;
+      h.model(picked);
+      await h.event('classic.PostModelSwitch', { source: 'picker', to_model: picked });
+      return id();
+    };
+  });
+  await turn(h, 'move', model);
+  assert.equal(ran.count, 1);
+  assert.equal(switched, true);
+  assert.equal(h.view().mode, 'manual');
+  assert.deepEqual(
+    h.requests.map((r) => [r.model, r.effort]),
+    [[model, step.effort]],
+  );
+  assert.ok(traceOf(h)?.incomplete.includes('gap'));
 });
 
 test('a model switch before the next turn’s request overrides the cheaper move of the turn before', async () => {
@@ -294,6 +339,11 @@ test('a turn routed as ops moves up once its own tool calls edit code, and stays
     to: { tier: 'medium', model: 'claude-opus-5-5', effort: 'medium' },
     activity: 'code',
   });
+  await h.event('turn.complete', { turnId: step.turnId });
+  const { text } = await h.event('command.run', { command: 'router', args: 'decisions' });
+  const observed = text.split('\n').find((line) => /\bobserved\b/.test(line));
+  assert.match(observed, /-> medium code claude-opus-5-5@medium/);
+  assert.doesNotMatch(observed, /\basked\b/);
 });
 
 test('inside a turn the classifier is asked again in the background and a clear harder answer moves up', async () => {

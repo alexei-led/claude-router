@@ -880,9 +880,11 @@ async function exportTraces($, router) {
     const resetAt = await $.store.get(SAVINGS_RESET_KEY);
     // A trace from before the last reset is history Delete history removed, though its background delete may not have
     // run yet.
-    const entries = (await Promise.all(keys.map(async (key) => [key, await $.store.get(key)]))).filter(
-      ([, value]) => !Number.isFinite(resetAt) || startedSince(value, resetAt),
+    const retained = (await Promise.all(keys.map(async (key) => [key, await $.store.get(key)]))).filter(
+      ([, value]) => value !== undefined && (!Number.isFinite(resetAt) || startedSince(value, resetAt)),
     );
+    const entries = retained.filter(([, value]) => readTrace(value));
+    const skipped = retained.length - entries.length;
     if (!router.config.nativePath) throw new Error('profile unavailable');
     const root = router.config.nativePath.slice(
       0,
@@ -900,7 +902,8 @@ async function exportTraces($, router) {
     }
     if (traceBytes(merged) > TRACE_EXPORT_BYTES) return 'Trace export exceeds the file budget; no file changed.';
     await $.fs.write(path, JSON.stringify(merged));
-    return `Exported ${Object.keys(merged.sessions).length} retained trace sessions to ${path}.`;
+    const skippedNote = skipped ? ` Skipped ${skipped} unreadable trace ${skipped === 1 ? 'record' : 'records'}.` : '';
+    return `Exported ${Object.keys(merged.sessions).length} retained trace sessions to ${path}.${skippedNote}`;
   } catch {
     return 'Trace export failed; retained traces and existing exports were not intentionally removed.';
   }
@@ -3940,7 +3943,7 @@ async function noteSpawn($, router, { cfg, e, pass, decision, routed, result, de
         definition,
       })
     : result.model;
-  const routedModel = decision?.model ?? result.model;
+  const routedModel = result.model ?? decision?.model;
   const record = spawnRecord({
     sessionId: await $.session.id(),
     spawn: e,
@@ -3948,7 +3951,7 @@ async function noteSpawn($, router, { cfg, e, pass, decision, routed, result, de
     choice: decision?.choice ?? null,
     routedModel,
     coreModel,
-    move: routed ? moveOf(cfg, routedModel, coreModel) : null,
+    move: routed && isSameModel(decision?.model, routedModel) ? moveOf(cfg, decision?.model, coreModel) : null,
     failed: decision?.failed,
     respawn: Number.isFinite(finishedAt) && Date.now() - finishedAt < RESPAWN_WINDOW_MS,
   });
@@ -4962,6 +4965,11 @@ async function* sendRouted($, router, e, next, step) {
   let request = routedRequest(e, loop.decision);
   // Read again, not `turn`: a pinned turn's decision (decideTurn) fixed its pin's configs during this step.
   const traced = cfg.routingEngine === 'shadow' && !next.signal.aborted && (await $.session.id()) === sessionId;
+  // A model pick during Shadow's last read can take ownership away before the send.
+  if (cfg.routingEngine === 'shadow' && !next.current()) {
+    traceGap(router, cfg.routingEngine);
+    return yield* next(e);
+  }
   if (traced) traceRequest(router, e, router.turnConfigs.get(e.turnId) ?? turn, request, 'auto', loop);
   // biome-ignore lint/nursery/useAtomicUpdates: the request sent last names the model, whatever ran before it
   router.lastRequested = request.model;

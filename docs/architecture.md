@@ -554,7 +554,7 @@ These facts limit the design. "Types" is the declaration file that Claude Code w
 | A failed step returns `stopReason: null` and no usage | It cannot name the cause | Types |
 | `StopFailure` names no model and no retry time | The hook keeps the last requested model | Types |
 | `StopFailure` and `turn.complete` come in either order | Both can start a re-run | Hook comment, `test/hook-failover.test.mjs` |
-| A spawn hook's model beats frontmatter and `CLAUDE_CODE_SUBAGENT_MODEL` | One decision is enough | `agent-spawn-probe.json` (2.1.296) |
+| A spawn hook's model beats frontmatter and `CLAUDE_CODE_SUBAGENT_MODEL`, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` applies | Record the model the host reports | `agent-spawn-probe.json` (2.1.296; without force) |
 | Frontmatter is not in the spawn input | The hook reads the agent file | `agent-spawn-probe.json` |
 | A model change for a workflow agent applies from 2.1.321. On 2.1.296 it did not | `workflow-subagent` can be routed | Comment in `lib/subagents.mjs` |
 | Claude Code keeps a turn's first effort on later steps of 5.x Claude models | The router holds the turn's effort on those steps (`lib/wire-effort.mjs`) | [Known limits](routing.md#known-limits) |

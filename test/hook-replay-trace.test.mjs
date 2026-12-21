@@ -483,6 +483,22 @@ test('export merges retained sessions and cap metadata, preserves taint and refu
   assert.ok(record(h));
 });
 
+test('trace export skips and counts an unreadable store row without deleting it', async () => {
+  const h = setup();
+  await begin(h);
+  await turn(h);
+  const unreadable = { version: 99 };
+  const key = `${TRACE_PREFIX}unreadable`;
+  h.preferences.set(key, unreadable);
+
+  const result = await h.event('command.run', { command: 'router', args: 'trace export' });
+  assert.match(result.text, /Exported 1 .*Skipped 1 unreadable trace/);
+  const exported = JSON.parse(h.files.get('/fixture/team/router-traces.json'));
+  assert.deepEqual(Object.keys(exported.sessions), [`${TRACE_PREFIX}s1`]);
+  assert.equal(usableTrace(readTrace(exported.sessions[`${TRACE_PREFIX}s1`])), true);
+  assert.deepEqual(h.preferences.get(key), unreadable);
+});
+
 test('small recorded chain starts once and evolves table state through requests, a pin and response caches', async () => {
   const h = setup();
   await begin(h);
