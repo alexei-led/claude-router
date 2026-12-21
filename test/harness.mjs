@@ -414,6 +414,8 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
       snapshot = new Map();
       const core = async (e) => {
         if (during) await during(e);
+        // The floor probe's next.result events (RUN/work/floor-probe/round3, 2.1.332 and 2.1.353)
+        // confirmed that core echoes context actually attached to the prompt, not merely text and origin.
         return answer ?? { text: e.text, origin: e.origin, ...(e.context ? { context: e.context } : {}) };
       };
       core.signal = opts.signal ?? new AbortController().signal;

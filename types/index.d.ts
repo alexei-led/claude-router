@@ -201,7 +201,7 @@ declare module 'claude-code' {
     usd: number | null;
     ms: number;
     outcome: string;
-    followup: 'pending' | 'held' | 'switched' | null;
+    followup: 'pending' | 'held' | 'switched' | 'unseen' | null;
     avoidedUsd: number;
     at: number;
   }
@@ -210,6 +210,7 @@ declare module 'claude-code' {
     advice: number;
     held: number;
     switched: number;
+    unseen?: number;
     failed: number;
     failures?: Partial<Record<'timeout' | 'error' | 'empty' | 'stopped' | 'unattached', number>>;
     skipped: Record<string, number>;
@@ -232,7 +233,9 @@ declare module 'claude-code' {
     pending?: Omit<RouterConsultAdvice, 'text'>[];
   }
   interface RouterView {
-    consultant?: RouterConsultant & { pair: { fromModel: string; toModel: string; effort: string | null } | null };
+    consultant?: RouterConsultant & {
+      pair: { fromModel: string; toModel: string; effort: string | null; tier: RouterTier } | null;
+    };
     consulting?: (RouterConsultation & { startedAt: number }) | null;
     advice?: Record<string, RouterConsultAdvice>;
     adviceOpen?: string[];

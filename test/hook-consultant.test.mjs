@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { loadConfig } from '../lib/config.mjs';
 import { consultSummary } from '../lib/consultant.mjs';
 import { periodCost } from '../lib/costs.mjs';
+import { RETAIN_MS } from '../lib/decisions.mjs';
 import { emptyUsage, summarize } from '../lib/usage.mjs';
-import { CONFIG, drain, harness, JEV_KEY, step, switchModel } from './harness.mjs';
+import { byKey, CONFIG, controls, drain, harness, JEV_KEY, press, step, switchModel, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
 const SONNET = 'claude-sonnet-5-5';
@@ -34,6 +35,7 @@ async function setup({
   consultant,
   model = SONNET,
   symlinkedProject = false,
+  activities,
 } = {}) {
   const h = harness(JEV_KEY, preferences, state);
   h.model(model);
@@ -48,6 +50,7 @@ async function setup({
     policy: { upgradeVotes: 1, upgradeBase: 0.5, upgradeSlope: 0, reviewEveryRequests },
     consultant: { enabled, switchWhen: rule, timeoutSeconds: 7, ...consultant },
     ...(models ? { models } : {}),
+    ...(activities ? { activities } : {}),
     routes: { micro: { model: 'sonnet', effort: 'low' }, low: { model: 'sonnet', effort: 'high' } },
   };
   h.files.set(CONFIG, JSON.stringify(cfg));
@@ -501,6 +504,146 @@ async function repeatedFailureSetup(options = {}) {
   fail('second');
   return { ...fixture, batch, run, fail };
 }
+
+test('a pin while a late failure consultation is recorded cannot leave undelivered advice suppressing the failure', async () => {
+  const f = await repeatedFailureSetup();
+  const original = f.h.$.store.set;
+  let intervened = false;
+  f.h.$.store.set = async (key, value) => {
+    const written = await original(key, value);
+    if (!intervened && key === 'consults:v1:s1' && value?.pending?.length) {
+      intervened = true;
+      await f.h.event('command.run', { command: 'router', args: 'pin high' });
+    }
+    return written;
+  };
+  assert.equal((await f.batch('second')).additionalContext, undefined);
+  assert.ok(intervened);
+  assert.ok(!f.h.loop().consultedFailures?.some((one) => one.advised));
+  assert.equal(rows(f.h).at(-1).outcome, 'failed:unattached');
+  assert.equal(totals(f.h).advice, 0);
+});
+
+test('outcomes for failure advice stay pending until a repeat in a later turn switches', async () => {
+  const f = await repeatedFailureSetup({ reviewEveryRequests: 1 });
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  await f.run('t1', 1);
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'pending');
+  f.messages.push(user('Continue fixing it.'));
+  await f.h.event('turn.start', { turnId: 't2', text: 'Continue fixing it.' });
+  await f.run('t2', 0, 'third');
+  f.fail('third');
+  assert.equal((await f.batch('third')).additionalContext, undefined);
+  for (let i = 1; i <= 5 && f.h.requests.at(-1).model === SONNET; i++) await f.run('t2', i);
+  assert.equal(f.h.requests.at(-1).model, OPUS);
+  await f.h.event('turn.complete', { turnId: 't2', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'switched');
+  assert.equal(totals(f.h).held, 0);
+  assert.equal(totals(f.h).switched, 1);
+});
+
+test('a failure consultation becomes held when its occurrence leaves the failure window', async () => {
+  const f = await repeatedFailureSetup();
+  await f.batch('second');
+  await f.run('t1', 1);
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'pending');
+  f.messages.push(...Array.from({ length: 42 }, (_, i) => user(`Later message ${i}`)));
+  await f.h.event('turn.complete', { turnId: 't2', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'held');
+  assert.equal(totals(f.h).held, 1);
+});
+
+test('an aged pending consultation is unseen on a disabled resume', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  const led = first.h.preferences.get('consults:v1:s1');
+  led.pending[0].at = Date.now() - RETAIN_MS - 2_000;
+  const resumed = await setup({ enabled: false, preferences: first.h.preferences, state: new Map(first.h.state) });
+  assert.equal(rows(resumed.h).at(-1).followup, 'unseen');
+  assert.equal(totals(resumed.h).unseen, 1);
+  assert.equal(totals(resumed.h).held + totals(resumed.h).switched, 0);
+});
+
+test('a consulted Table turn has review and end rows associated by turn ID', async () => {
+  const { h, warm, main, setTier } = await setup({ reviewEveryRequests: 1 });
+  await warm();
+  await main('narrow');
+  setTier('low');
+  for (let i = 1; i <= 4; i++) await drain(h.step(routeStep('narrow', i)));
+  await h.event('turn.complete', { turnId: 'narrow', isAborted: false });
+  const list = h.preferences.get('decisions:v1:s1').rows;
+  for (const kind of ['review', 'end']) assert.equal(list.findLast((row) => row.kind === kind)?.turnId, 'narrow');
+});
+
+test('the Policy preview resolves a high activity override', async () => {
+  const { h, warm } = await setup({ activities: { code: { high: { model: 'fable', effort: 'xhigh' } } } });
+  await warm();
+  await press(h, 'tab-policy');
+  const words = texts(await h.render()).join('\n');
+  assert.match(words, /asks Fable/);
+});
+
+test('two consultations in one turn have separate Advice controls', async () => {
+  const f = await setup();
+  await f.warm();
+  await f.main();
+  const command = 'npm test';
+  const diagnostic = 'Exit code 1\nFixture red.';
+  await drain(
+    f.h.step(routeStep('t1', 1), {
+      stopReason: 'tool_use',
+      chunks: [{ kind: 'tool', id: 'second', name: 'Bash', input: { command } }],
+      usage: {
+        model: SONNET,
+        input_tokens: 150_000,
+        output_tokens: 1,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      },
+    }),
+  );
+  f.messages.push(
+    tool('first', 'Bash', { command }),
+    result('first', diagnostic, true),
+    tool('edit', 'Edit', { file_path: '/fixture/project/src/x.mjs' }),
+    result('edit', 'ok'),
+    tool('second', 'Bash', { command }),
+    result('second', diagnostic, true),
+  );
+  await f.h.event('classic.PostToolBatch', {
+    session_id: 's1',
+    tool_calls: [{ tool_use_id: 'second', tool_name: 'Bash', tool_response: diagnostic }],
+  });
+  const consults = rows(f.h).filter((row) => row.outcome === 'advice');
+  assert.equal(consults.length, 2);
+  const keys = controls(await f.h.render()).map((button) => button.key);
+  for (const row of consults) assert.ok(keys.includes(`consultant-advice:${row.id}`));
+  const first = `consultant-advice:${consults[0].id}`;
+  const second = `consultant-advice:${consults[1].id}`;
+  await byKey(await f.h.render(), first).props.onPress();
+  assert.equal(byKey(await f.h.render(), first).props.label, 'Close');
+  assert.equal(byKey(await f.h.render(), second).props.label, 'Advice');
+});
+
+test('a stale consultant power button cannot undo the value it already saved', async () => {
+  const { h } = await setup();
+  await press(h, 'tab-policy');
+  const off = byKey(await h.render(), 'consultant-power');
+  await off.props.onPress();
+  // The terminal model invokes the asynchronous save but does not await its return.
+  await new Promise(setImmediate);
+  assert.equal(h.view().lastWrite.label, 'consultant on → off');
+  await off.props.onPress();
+  await new Promise(setImmediate);
+  assert.equal(h.view().lastWrite.label, 'consultant on → off');
+  assert.equal(
+    [...h.preferences].find(([key]) => key.startsWith('project-routing:v1:'))?.[1].patch.consultant.enabled,
+    false,
+  );
+});
 
 test('a failed consultation leaves failure timing unchanged', async () => {
   const on = await repeatedFailureSetup({ result: { isAnswered: false, reason: 'api-error' } });

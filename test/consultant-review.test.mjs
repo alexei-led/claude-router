@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { loadConfig } from '../lib/config.mjs';
 import * as consultant from '../lib/consultant.mjs';
 import { ratesAt } from '../lib/cost.mjs';
+import { RETAIN_MS } from '../lib/decisions.mjs';
 import { consultFailureEvidence } from '../lib/facts.mjs';
-import { FOLD_MIN, foldKeys, SETTLE_DAYS } from '../lib/ledger-fold.mjs';
+import { archiveValue, FOLD_MIN, foldKeys, SETTLE_DAYS } from '../lib/ledger-fold.mjs';
 
 const config = loadConfig({ userFile: { consultant: { enabled: true } } });
 const { sonnet, opus } = config.models;
@@ -67,6 +68,47 @@ test('unpriced or unknown advisers skip as unavailable, not cheaper', () => {
     const budget = consultant.consultBudget(config, { ...pair, adviser: { ...opus, [key]: undefined } }, request);
     assert.equal(budget.skip, 'unavailable');
   }
+});
+
+test('a missing cache read tariff is unavailable, not a cheap move', () => {
+  const unpriced = { ...pair, from: { ...pair.from, cacheRead: undefined } };
+  assert.equal(consultant.consultBudget(config, unpriced, request).skip, 'unavailable');
+});
+
+test('frequency retention covers the longest configured cache, irrespective of the incumbent', () => {
+  const cfg = {
+    ...config,
+    models: {
+      ...config.models,
+      sonnet: { ...sonnet, cache: { mode: 'automatic', lifetimeMs: 60_000 } },
+      opus: { ...opus, cache: { mode: 'automatic', lifetimeMs: 3_600_000 } },
+    },
+  };
+  const window = consultant.consultRetentionWindow(cfg, now);
+  assert.equal(window.oldest, now - 3_600_000);
+  const row = {
+    asked: true,
+    at: now - 120_000,
+    usd: 0.8,
+    outcome: 'failed:error',
+    model: opus.id,
+    trigger: 'hard',
+    effort: 'high',
+    ms: 1,
+    inputTokens: 0,
+    outputTokens: 0,
+  };
+  const store = consultant.recordConsult(consultant.emptyConsults(), row, now);
+  const afterShortModel = consultant.recordConsult(store, { ...row, at: now, usd: 0 }, now, false, window);
+  assert.equal(
+    consultant.consultFrequent(cfg, 'cost', afterShortModel.recent, {
+      now,
+      model: opus.id,
+      switchUsd: 1,
+      consultUsd: 0.4,
+    }),
+    true,
+  );
 });
 
 test('secret files never become packet paths', () => {
@@ -149,7 +191,7 @@ test('folding leaves a session with an outstanding consultation follow-up resuma
       {
         kind: 'consult',
         id: 'f'.repeat(32),
-        at: now,
+        at: future - 1,
         turnId: 'still-owed',
         trigger: 'hard',
         model: opus.id,
@@ -174,6 +216,47 @@ test('folding leaves a session with an outstanding consultation follow-up resuma
     folded,
     keys.map(([key]) => key),
   );
+});
+
+test('expired pending rows settle as unseen during folding, including old unknown-TTL records', () => {
+  const future = now + RETAIN_MS + 10 * 86_400_000;
+  const row = {
+    at: now,
+    kind: 'consult',
+    id: 'a'.repeat(32),
+    turnId: 'abandoned',
+    trigger: 'failure',
+    model: opus.id,
+    mainModel: sonnet.id,
+    followup: 'pending',
+    outcome: 'advice',
+    asked: true,
+    ms: 1,
+    inputTokens: 10,
+    outputTokens: 10,
+    avoidedUsd: 1,
+    usd: 0.1,
+  };
+  const pending = consultant.recordConsult(consultant.emptyConsults(), row, now, false, { keepRecentUntil: null });
+  const copies = Array.from({ length: FOLD_MIN }, (_, i) => [`consults:v1:${i}`, pending]);
+  const keys = foldKeys(copies, { read: consultant.readConsults, dated: true, own: 'archive', now: future });
+  assert.equal(keys.length, FOLD_MIN);
+  const archived = archiveValue(
+    { read: consultant.readConsults, merge: consultant.mergeConsults, dated: true },
+    {
+      archive: null,
+      keys,
+      values: copies.map(([, value]) => value),
+      now: future,
+      resetAt: null,
+      present: new Set(keys),
+      done: new Set(),
+    },
+  );
+  const summary = consultant.consultSummary(archived);
+  assert.equal(summary.unseen, FOLD_MIN);
+  assert.equal(summary.byTrigger.failure.unseen, FOLD_MIN);
+  assert.equal(summary.held + summary.switched + summary.avoidedUsd, 0);
 });
 
 test('a pending follow-up resides with consultation totals rather than bounded display rows', () => {
