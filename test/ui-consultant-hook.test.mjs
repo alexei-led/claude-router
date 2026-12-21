@@ -65,28 +65,58 @@ async function warmConsultant(complete) {
   return { h, submit };
 }
 
-test('pressing Skip aborts only the consultant and the original route runs', async () => {
-  const started = Promise.withResolvers();
-  const { h, submit } = await warmConsultant((_request, { signal }) => {
-    started.resolve();
-    return new Promise((resolve) =>
-      signal.addEventListener('abort', () => resolve({ isAnswered: false }), { once: true }),
+for (const outcome of ['advice', 'skip', 'failure', 'newer prompt']) {
+  test(`the waiting row updates and stops ticking after ${outcome}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 21) });
+    const started = Promise.withResolvers();
+    const answered = Promise.withResolvers();
+    t.after(() => answered.resolve({ isAnswered: false }));
+    const { h, submit } = await warmConsultant((_request, { signal }) => {
+      signal.addEventListener('abort', () => answered.resolve({ isAnswered: false }), { once: true });
+      started.resolve();
+      return answered.promise;
+    });
+    const submitted = submit();
+    await Promise.race([started.promise, submitted.then(() => assert.fail('the consultation did not start'))]);
+    const band = h.mountComponent(
+      'AbovePrompt',
+      { bodyColumns: COLUMNS },
+      { surface: 'terminal', next: async () => null },
     );
+    const elapsed = async () => /hard prompt ·\s*(\d+ s)/.exec(texts(await band()).join(' '))?.[1];
+    assert.equal(await elapsed(), '0 s');
+
+    let storeCalls = 0;
+    for (const [name, call] of Object.entries(h.$.store)) {
+      h.$.store[name] = (...args) => {
+        storeCalls++;
+        return call(...args);
+      };
+    }
+    for (const seconds of [1, 2]) {
+      t.mock.timers.tick(1_000);
+      const before = storeCalls;
+      await h.advanceClock(1_000);
+      assert.equal(storeCalls, before, 'refreshing the band must not touch the store');
+      assert.equal(await elapsed(), `${seconds} s`);
+    }
+
+    if (outcome === 'skip') await byKey(await band(), 'consultant-skip').props.onPress();
+    else if (outcome === 'newer prompt') await h.submit({ text: 'A different prompt', origin: { kind: 'composer' } });
+    else if (outcome === 'failure') answered.resolve({ isAnswered: false, reason: 'api-error' });
+    else answered.resolve({ isAnswered: true, text: ADVICE, usage: { input_tokens: 2_000, output_tokens: 6_600 } });
+
+    const received = await submitted;
+    assert.equal(h.requests.at(-1).model, outcome === 'advice' ? SONNET : OPUS);
+    if (outcome === 'advice') assert.ok(received.context.at(-1).includes(ADVICE));
+    else assert.deepEqual(received.context ?? [], []);
+    if (outcome === 'skip' || outcome === 'newer prompt')
+      assert.ok(texts(await h.render()).some((line) => line.includes('skipped by you')));
+    assert.equal(await elapsed(), undefined);
+    t.mock.timers.tick(2_000);
+    assert.equal(await h.advanceClock(2_000), 0);
   });
-  const submitted = submit();
-  await Promise.race([started.promise, submitted.then(() => assert.fail('the consultation did not start'))]);
-  const band = await h.component(
-    'AbovePrompt',
-    { bodyColumns: COLUMNS },
-    { surface: 'terminal', next: async () => null },
-  );
-  await byKey(band, 'consultant-skip').props.onPress();
-  const received = await submitted;
-  assert.deepEqual(received.context ?? [], []);
-  assert.equal(h.requests.at(-1).model, OPUS);
-  const now = await h.render();
-  assert.ok(texts(now).some((text) => text.includes('skipped by you')));
-});
+}
 
 test('a completed Table consultation opens the same advice in Now and on the placed route line', async () => {
   const { h, submit } = await warmConsultant(async () => ({
@@ -95,12 +125,11 @@ test('a completed Table consultation opens the same advice in Now and on the pla
     usage: { input_tokens: 2_000, output_tokens: 6_600 },
   }));
   await submit();
-  const placed = () =>
-    h.component(
-      'Placed',
-      { plugin: h.$.plugin.name, id: lineId(TURN) },
-      { surface: 'desktop', viewport: { columns: COLUMNS } },
-    );
+  const placed = h.mountComponent(
+    'Placed',
+    { plugin: h.$.plugin.name, id: lineId(TURN) },
+    { surface: 'desktop', viewport: { columns: COLUMNS } },
+  );
   const now = await h.render();
   const advice = controls(now).find(({ key }) => key?.startsWith('consultant-advice:'));
   assert.ok(advice);

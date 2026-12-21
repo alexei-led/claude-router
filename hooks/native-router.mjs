@@ -3745,6 +3745,7 @@ function rememberConsultAdvice(router, row, text) {
 }
 
 function clearConsults(router) {
+  router.consultRunning?.ticker?.cancel();
   router.consultRunning?.controller.abort();
   router.consultRunning = null;
   router.consultContinuation = null;
@@ -4104,7 +4105,7 @@ async function askConsultant($, router, cfg, plan) {
     return finish('skipped:frequent');
   const controller = new AbortController();
   const display = { id, trigger, model: row.model, effort: row.effort, startedAt: Date.now() };
-  const running = { display, controller, skipped: false };
+  const running = { display, controller, skipped: false, ticker: /** @type {{cancel: () => void}|null} */ (null) };
   if (!live() || router.consultRunning) return null;
   // biome-ignore lint/nursery/useAtomicUpdates: the live owner and running slot were checked after the last await.
   router.consultRunning = running;
@@ -4118,6 +4119,13 @@ async function askConsultant($, router, cfg, plan) {
     const stopped = consultStopOutcome(running, live, signal);
     if (stopped) return finish(stopped);
     if (plan.spentBudget()) return finish('skipped:budget');
+    // AbovePrompt redraws when its view atom changes, even though the model call is still pending.
+    running.ticker = $.clock.every(1000, () => {
+      if (router.consultRunning !== running || controller.signal.aborted || !router.audience?.isInteractive) return;
+      return updateView($, router, { consulting: { ...display, elapsedMs: Date.now() - display.startedAt } }).catch(
+        () => {},
+      );
+    });
     const answer = await $.model.complete(
       {
         system: CONSULT_SYSTEM,
@@ -4135,6 +4143,7 @@ async function askConsultant($, router, cfg, plan) {
       : response.outcome;
   } catch {
   } finally {
+    running.ticker?.cancel();
     signal.removeEventListener('abort', abort);
     router.controllers.delete(controller);
     if (router.consultRunning === running) {
@@ -7428,6 +7437,8 @@ export function register(on, options) {
     const { value: line } = await $.state.get({ ...LINES, id: e.props.id });
     if (!line) return next(e);
     const advice = line.consult && router.consultAdvice.get(line.consult.id)?.text;
+    // Subscribe this Placed instance to the atom the shared Advice toggle writes.
+    const open = line.consult ? (await $.state.get(VIEW)).value?.adviceOpen : null;
     return renderRouteLine(
       $.ui.resolve(e),
       router.config,
@@ -7436,7 +7447,7 @@ export function register(on, options) {
         ...(line.consult
           ? {
               advice: advice ? { ...line.consult, text: advice } : null,
-              adviceOpen: router.consultOpen.has(line.consult.id),
+              adviceOpen: open?.includes(line.consult.id) ?? false,
             }
           : {}),
       },
