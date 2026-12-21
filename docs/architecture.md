@@ -448,8 +448,8 @@ Router does not consult when no stronger route is available, even with a named a
 
 | Trigger | Hook | Limit |
 | --- | --- | --- |
-| Hard prompt | `prompt.submit` | Once per new, nonempty prompt from the composer, bridge or SDK. Commands, metadata and prompts already in a turn do not qualify. The first `turn.step` can reuse the early classifier result and route if the inputs still match. |
-| Repeated failure | `classic.PostToolBatch` | At the normal escalation threshold, Router matches a failed foreground Bash command against the main turn's tool IDs. It asks at most once for the same problem within the failure detector's window. If the failure repeats after advice, normal escalation applies. |
+| Hard prompt | `prompt.submit` | Once per new, nonempty prompt from the composer, bridge or SDK. Commands, metadata and prompts already in a turn do not qualify. The first `turn.step` can reuse the early classifier result if the inputs still match. It prices the route again after the wait, because a cache can cool while the adviser answers. |
+| Repeated failure | `classic.PostToolBatch` | At the normal escalation threshold, Router matches a failed foreground Bash command against the main turn's tool IDs. It asks at most once for the same failure occurrence. A started call counts even if it is stopped. If the failure repeats after advice, normal escalation applies. |
 
 When the feature is off, `prompt.submit` and `classic.PostToolBatch` make no early decision and no extra read for it. Usage and `/router report` still read the consultation records, so a past history stays visible. An interactive session also needs a surface on which Router can show the waiting row.
 
@@ -472,7 +472,7 @@ flowchart TD
 
 ### Price and frequency
 
-Router estimates the extra cache cost of a switch and return over a warm read. It multiplies the last main request's context tokens by the sum of the premiums for the two models. Each premium is at least zero. Router prices both legs with `ratesAt`, which accounts for context size and off-peak prices.
+Router estimates the extra cache cost of a switch and return over a warm read. It multiplies the current context estimate by the sum of the premiums for the two models. The estimate is the largest of the transcript estimate, the observed context and the previous request's input plus output, so a resumed session is priced before its first request. With no known size Router skips the call as `unavailable`. Each premium is at least zero. Router prices both legs with `ratesAt`, which accounts for context size and off-peak prices.
 
 | Cache policy | Extra price per token for that leg |
 | --- | --- |
@@ -512,7 +512,7 @@ A newer prompt that arrives before the adviser call starts cancels the consultat
 
 Router keeps its copy of the advice for the pane and route line in session memory. Consultation records and logs contain no prompts, advice or file names. The ledger groups daily counts, costs, tokens and duration by trigger, model and effort. It also keeps recent calls for the frequency check and pending follow-ups, independent of the bounded decision list.
 
-The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts and cost. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost and main context size. Router records only what it observed: it does not estimate what a move would have cost. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
+The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts and cost. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost and main context size. One more line, `router consult {"outcome":"skipped:unavailable","reason":"missing-strength",…}`, appears once per session when a routed model has no `strength`; it names the model aliases, is not a consultation and is not counted in Usage. Router records only what it observed: it does not estimate what a move would have cost. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
 
 ## Failure handling
 

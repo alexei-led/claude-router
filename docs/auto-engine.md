@@ -245,7 +245,7 @@ If `autoUse` also excludes that native request, the step returns `No eligible mo
 
 ### Consultant on escalation
 
-The [consultant](architecture.md#consultant) runs after Auto chooses a route. At prompt submission, a move to a stronger model can qualify. At the repeated-failure threshold, a move to a stronger model for `escalation` or `escalation-unknown` can qualify. `escalation-exhausted` can qualify with an [explicit adviser](architecture.md#when-router-asks). An effort increase alone or a forced move does not qualify.
+The [consultant](architecture.md#consultant) runs after Auto chooses a route. At prompt submission, a move to a stronger model can qualify. At the repeated-failure threshold, a move to a stronger model for `escalation` or `escalation-unknown` can qualify. An effort increase alone or a forced move does not qualify.
 
 The consultant does not change Auto's demand or vote rules. See the [consultation outcomes](architecture.md#outcomes-and-records) for what happens when advice is not used.
 
