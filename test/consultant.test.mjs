@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CONSULT_REPLY_PRIOR, loadConfig } from '../lib/config.mjs';
+import {
+  consultBudget,
+  consultEnabled,
+  consultFrequent,
+  consultPacket,
+  consultPair,
+  consultPrice,
+  consultReplyPrior,
+  consultResult,
+  consultSummary,
+} from '../lib/consultant.mjs';
+
+const config = loadConfig({ userFile: { consultant: { enabled: true } } });
+const current = { model: 'sonnet', effort: 'low' };
+const decision = { route: { model: 'opus', effort: 'xhigh' }, tier: 'high', activity: 'code' };
+const inputs = { current, decision, nativeModel: config.models.sonnet.id, allowed: undefined };
+const pair = consultPair(config, inputs);
+const now = Date.UTC(2026, 11, 21);
+const prices = { contextTokens: 150_000, replyTokens: CONSULT_REPLY_PRIOR, now, ttl: '1h' };
+
+test('the consultant is opt-in and missing keys inherit the same defaults in each provider profile', () => {
+  const defaults = {
+    enabled: false,
+    when: ['hard', 'failure'],
+    model: null,
+    effort: null,
+    switchWhen: 'cost',
+    timeoutSeconds: 120,
+  };
+  assert.deepEqual(loadConfig().consultant, defaults);
+  assert.deepEqual(loadConfig({ provider: 'zai', userFile: { consultant: { when: ['failure'] } } }).consultant, {
+    ...defaults,
+    when: ['failure'],
+  });
+});
+
+for (const [setting, value, at = setting] of [
+  ['enabled', 'PRIVATE_VALUE'],
+  ['when', []],
+  ['when', ['hard', 'hard']],
+  ['when', ['review']],
+  ['model', 'constructor'],
+  ['effort', 'PRIVATE_VALUE'],
+  ['switchWhen', 'PRIVATE_VALUE'],
+  ['switchWhen', { count: 0, minutes: 5 }, 'switchWhen.count'],
+  ['switchWhen', { count: 2, minutes: 0 }, 'switchWhen.minutes'],
+  ['timeoutSeconds', -1],
+  ['unknown', true],
+]) {
+  test(`bad consultant settings name ${at} without printing the value (${JSON.stringify(value).replaceAll('PRIVATE_VALUE', 'invalid')})`, () => {
+    assert.throws(
+      () => loadConfig({ userFile: { consultant: { [setting]: value } } }),
+      (error) => error.message.includes(`consultant.${at}`) && !error.message.includes('PRIVATE_VALUE'),
+    );
+  });
+}
+
+test('only enabled Table or Auto routing attempts the chosen trigger', () => {
+  assert.equal(consultEnabled(loadConfig(), 'hard', 'auto'), false);
+  assert.equal(consultEnabled(config, 'hard', 'auto'), true);
+  assert.equal(consultEnabled({ ...config, routingEngine: 'auto' }, 'failure', 'auto'), true);
+  assert.equal(consultEnabled({ ...config, routingEngine: 'shadow' }, 'hard', 'auto'), false);
+  assert.equal(consultEnabled(config, 'hard', 'manual'), false);
+  assert.equal(
+    consultEnabled({ ...config, consultant: { ...config.consultant, when: ['hard'] } }, 'failure', 'auto'),
+    false,
+  );
+});
+
+test('a stronger route chooses its model and effort while raising the incumbent effort', () => {
+  assert.equal(pair.toModel, config.models.opus.id);
+  assert.equal(pair.effort, 'xhigh');
+  assert.equal(pair.mainEffort, 'high');
+});
+
+test('a downward move, a same-model effort move and user choices do not consult', () => {
+  for (const changed of [
+    { route: { model: 'haiku', effort: 'high' } },
+    { route: { model: 'sonnet', effort: 'high' } },
+    { pinned: true },
+    { keyword: true },
+    { forced: true },
+  ])
+    assert.equal(consultPair(config, { ...inputs, decision: { ...decision, ...changed } }), null);
+});
+
+test('a named adviser is capped and obeys the host allowlist and model holds', () => {
+  const override = { ...config, consultant: { ...config.consultant, model: 'haiku', effort: 'max' } };
+  const id = config.models.haiku.id;
+  assert.equal(consultPair(override, inputs).effort, config.models.haiku.efforts.at(-1));
+  assert.equal(consultPair(override, { ...inputs, held: [id] }).unavailable, true);
+  assert.equal(consultPair(override, { ...inputs, allowed: ['sonnet', 'opus'] }).unavailable, true);
+});
+
+test('the estimate prices both cache writes and falls back to the cheapest TTL when unknown', () => {
+  const long = consultBudget(config, pair, prices);
+  assert.equal(long.switchUsd, 1.8);
+  assert.equal(consultBudget(config, pair, { ...prices, ttl: null }).switchUsd, 1.125);
+  assert.equal(consultBudget(config, pair, { ...prices, contextTokens: 2_000 }).skip, 'cheaper');
+});
+
+test('the reply limit leaves room for the host thinking tokens and keeps the total below the move', () => {
+  const budget = consultBudget(config, pair, { ...prices, outputLimit: 12_000 });
+  const packet = consultPacket({ pair, trigger: 'hard', prompt: 'Diagnose the routing problem.' }, budget.room);
+  assert.equal(consultPrice(packet.text, budget).maxTokens, 12_000 - 2048);
+  assert.equal(consultPrice('é'.repeat(budget.room), budget), null);
+  assert.equal(consultBudget(config, pair, { ...prices, outputLimit: 5_000 }).skip, 'budget');
+});
+
+test('the cost frequency gate counts only attempted calls in this cache window', () => {
+  const recent = [
+    { asked: true, at: now - 10, usd: 1.6 },
+    { asked: true, at: now - 3_600_000, usd: 1.5 },
+    { asked: false, at: now - 20, usd: 0.9 },
+  ];
+  const planned = { now, model: pair.fromModel, ttl: '1h', switchUsd: 1.8, consultUsd: 0.3 };
+  assert.equal(consultFrequent(config, 'cost', recent, planned), true);
+  assert.equal(consultFrequent(config, 'never', recent, planned), false);
+  assert.equal(consultFrequent(config, { count: 2, minutes: 5 }, recent, planned), false);
+  assert.equal(consultFrequent(config, { count: 1, minutes: 5 }, recent, planned), true);
+});
+
+test('observed outputs replace the Stage 4 prior with their median', () => {
+  assert.equal(consultReplyPrior([]), CONSULT_REPLY_PRIOR);
+  assert.equal(consultReplyPrior([0, 8, 5, 150_000, 9]), 9);
+});
+
+test('the bounded packet quotes just the newest usable evidence without secret or binary files', () => {
+  const packet = consultPacket(
+    {
+      pair,
+      trigger: 'failure',
+      prompt: 'Work on this.',
+      images: true,
+      recent: ['Newest prompt', 'Older prompt'],
+      paths: ['.env.local', 'vendor/credentials.json', 'x.bin', 'src/ok', '../outside'],
+      files: [
+        { path: 'src/secret', text: 'PRIVATE_FILE' },
+        { path: 'src/config', text: 'PASSWORD=PRIVATE_VALUE' },
+        { path: 'x.bin', text: '\x00src' },
+        { path: 'src/oversize', text: 'x'.repeat(50_000) },
+        { path: 'src/ok', text: 'hello' },
+      ],
+      failure: { command: 'npm test', output: 'Exit code 1', edits: ['An edit'] },
+    },
+    1_000,
+  );
+  const data = JSON.parse(packet.text);
+  assert.match(data.note, /Images are not sent/);
+  assert.deepEqual(data.recent, ['Newest prompt', 'Older prompt']);
+  assert.deepEqual(data.paths, ['x.bin', 'src/ok']);
+  assert.deepEqual(data.files, [{ path: 'src/ok', text: 'hello' }]);
+  assert.deepEqual(data.failure, { command: 'npm test', output: 'Exit code 1', edits: ['An edit'] });
+  assert.doesNotMatch(packet.text, /PRIVATE_VALUE|PRIVATE_FILE/);
+  assert.equal(consultPacket({ pair, trigger: 'hard', prompt: 'hi' }, 3), null);
+});
+
+test('a tool-less response has list-price usage and advice framed as unverified', () => {
+  const result = consultResult(
+    config,
+    pair,
+    {
+      isAnswered: true,
+      text: 'Check the failing assertion.',
+      usage: { input_tokens: 10_000, output_tokens: 3_000 },
+    },
+    now,
+  );
+  assert.equal(result.outcome, 'advice');
+  assert.equal(result.usd, 0.1);
+  assert.match(result.advice, /Unchecked advice from a consultant \(claude-opus-5-5\)/);
+  assert.equal(consultResult(config, pair, { isAnswered: true, text: ' ' }, now).outcome, 'failed:empty');
+});
+
+test('the Usage summary includes both triggers and filters by calendar period', () => {
+  const cell = {
+    asked: 1,
+    advice: 1,
+    held: 1,
+    switched: 0,
+    failed: 0,
+    usd: 0.1,
+    avoidedUsd: 2,
+    ms: 1_000,
+    skipped: {},
+  };
+  const store = {
+    days: {
+      '2026-12-20': { 'failure|opus@high': cell },
+      '2026-12-21': { 'hard|opus@high': { ...cell, skipped: { cheaper: 2 } } },
+    },
+  };
+  const today = consultSummary(store, { from: '2026-12-21', to: '2026-12-21' });
+  assert.equal(today.asked, 1);
+  assert.deepEqual(today.skipped, { cheaper: 2 });
+  assert.equal(today.byTrigger.hard.avoidedUsd, 2);
+  assert.equal(consultSummary(store).asked, 2);
+  assert.equal(consultSummary().asked, 0);
+});
