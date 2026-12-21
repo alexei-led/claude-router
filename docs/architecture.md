@@ -437,7 +437,7 @@ Each routed or passed spawn gets a record. Its replies are priced on the model t
 
 ## Consultant
 
-This section describes the [planned design](plans/consultant/plan.md). See the [Stage 4 evidence](plans/consultant/stage4-evidence.md) for the measured results and their limits.
+This section describes the [planned design](plans/consultant/plan.md). See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
 
 A consultation is one request for advice from another model. The main turn keeps its model and can raise its effort. Router compares the cost of that request with the cost of writing the main cache on the new model and again on the way back.
 
@@ -486,7 +486,7 @@ Router does not send images or the full conversation. The filter is not a guaran
 
 Before a hard turn, the hook attaches advice to `prompt.submit` context. On failure, it attaches advice as `classic.PostToolBatch` additional context. Claude Code keeps the attached text in its transcript. Router marks the advice as unchecked. The main turn uses the highest effort its route offers for that rating, capped by the current model.
 
-The wait for this completion does not count against the hook budget in the [floor probes](plans/consultant/stage4-evidence.md#claude-code-api-probes). A separate abort cancels just the consultation. The [waiting controls](user-guide.md#consultant) explain Skip and Esc.
+The wait for this completion does not count against the hook budget in the [floor probes](reports/consultant-stage4.md#claude-code-api-probes). A separate abort cancels just the consultation. The [waiting controls](user-guide.md#consultant) explain Skip and Esc.
 
 ### Outcomes and records
 

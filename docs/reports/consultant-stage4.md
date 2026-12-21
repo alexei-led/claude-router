@@ -42,7 +42,11 @@ Prices are observed means per branch, including advice, the graded turn, and the
 
 Turn 15 excludes the same flawed test. For turn 55, the serial regrade counts. One shared prefix, B2, broke one-decimal imports before the branches split. All of its branches inherited `TestS4_ImportAppearsInTotals`. With that inherited failure included, the strict turn 55 scores are 0/4, 3/6 and 2/4. The adjusted scores above count the benchmark and the other checks.
 
-At the shorter prefix, neither advice nor a switch improved the score. At the longer prefix, advice matched the adjusted Opus score at 46% of its observed price. Combining adjusted turn 55 branches with the complete 60-turn sessions gives step 4 scores of 3/7 for Sonnet, 9/9 for Sonnet with advice and 6/7 for Opus. This is exploratory. The tests used different ways to provide advice and the branches shared histories. The pooled counts are not independent trials or part of the frozen whole-session rule.
+At the shorter prefix, neither advice nor a switch improved the score. At the longer prefix, tool-less advice passed all six adjusted grades and matched the adjusted Opus score at 46% of its observed price.
+
+The driver (`work/live2/run.py`) disabled tools with `--tools ''`. Its `packet()` sent the task, `SPEC.md`, `ISSUES.md` and every non-test Go source file in the ledger package. This is the closest test of Router's planned approach. Router's packet uses files the session read or changed instead. One scenario with shared branch histories does not establish the quality of that packet or the value of advice after repeated failures.
+
+Combining adjusted turn 55 branches with the complete 60-turn sessions gives step 4 scores of 3/7 for Sonnet, 9/9 for Sonnet with advice and 6/7 for Opus. The tests used different ways to provide advice. These pooled counts are exploratory. They are not independent trials or part of the frozen whole-session rule.
 
 ## Claude Code API probes
 
@@ -55,16 +59,16 @@ Two rounds of local loopback probes tested API behavior on 2.1.332 and 2.1.353. 
 | Start an agent in parallel and attach at `classic.PostToolBatch` | Advice can enter a later request if it is ready at the hook. The first request already ran. |
 | Await tool-less `$.model.complete` in `prompt.submit` | Both builds held the original prompt for 75 s without consuming the hook budget. Advice entered the first request. Aborting just the completion let the prompt continue without advice. Host Stop canceled the prompt instead. The probes simulated Skip; they did not test the button. |
 
-The attachment probes found that `prompt.submit` context and `classic.PostToolBatch` additional context persist in Claude Code's conversation transcript. The whole-session consultant had tools. Router's implementation uses a tool-less request with a context packet instead. The whole-session results do not establish the quality of that design or the value of consulting after repeated failures.
+The attachment probes found that `prompt.submit` context and `classic.PostToolBatch` additional context persist in Claude Code's conversation transcript.
 
 ## Data and checks
 
-Costs are Claude list-price equivalents, not cash charges. No classifier cost is included because no classifier ran. The [sanitized record](stage4-evidence.json) contains grades, cost by part and model, and main cache writes over turns 1–54. `afterReview` lists failing tests after a fix, if one ran. The branch `failedTests` list retains the inherited B2 failure even when the adjusted score passes.
+Costs are Claude list-price equivalents, not cash charges. No classifier cost is included because no classifier ran. The [sanitized record](consultant-stage4.json) contains grades, cost by part and model, and main cache writes over turns 1–54. `afterReview` lists failing tests after a fix, if one ran. The branch `failedTests` list retains the inherited B2 failure even when the adjusted score passes.
 
-[The exporter](stage4-evidence.mjs) uses the archived whole-session and branch JSONL rows, the original turn 15 grade files, and the serial regrade files. The exporter checks that serial and in-run outcomes match where both exist. It emits no prompts, advice or personal data. With the archived inputs, regenerate from the repository root:
+[The exporter](consultant-stage4.mjs) uses the archived whole-session and branch JSONL rows, the original turn 15 grade files, and the serial regrade files. The exporter checks that serial and in-run outcomes match where both exist. It emits no prompts, advice or personal data. With the archived inputs, regenerate from the repository root:
 
 ```sh
-node docs/plans/consultant/stage4-evidence.mjs "$RUN" "$GRADE_SCRATCH" | cmp - docs/plans/consultant/stage4-evidence.json
+node docs/reports/consultant-stage4.mjs "$RUN" "$GRADE_SCRATCH" | cmp - docs/reports/consultant-stage4.json
 ```
 
 `RUN` is the source directory with `work/live4` and `work/live2`. `GRADE_SCRATCH` contains `regrade/{regrade,regrade4b}.json` and the `consult-session-A{1,2}/logs` directories. The individual source receipts are not part of this repository. Use the sanitized data to check the reported counts and cost comparisons without the raw logs.

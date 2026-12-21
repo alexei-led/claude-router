@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [run, scratch] = process.argv.slice(2);
-assert(run && scratch, 'usage: node stage4-evidence.mjs RUN GRADE_SCRATCH');
+assert(run && scratch, 'usage: node docs/reports/consultant-stage4.mjs RUN GRADE_SCRATCH');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const rows = (suite, id) =>
   readFileSync(join(run, 'work', suite, id + '.jsonl'), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
