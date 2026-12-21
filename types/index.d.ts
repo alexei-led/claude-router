@@ -219,11 +219,16 @@ declare module 'claude-code' {
     inputTokens: number;
     outputTokens: number;
     replies: Record<string, Record<number, number>>;
+    packetSizes?: Record<string, { bytes: number; tokens: number }>;
   }
   interface RouterConsultStore {
     version: 1;
     since: number | null;
     days: Record<string, Record<string, RouterConsultCell>>;
+    // Only a session's own record has the active window and unfinished follow-ups; archives keep aggregates only.
+    recent?: { at: number; asked: true; usd: number | null; estimate: number | null }[];
+    keepRecentUntil?: number | null;
+    pending?: Omit<RouterConsultAdvice, 'text'>[];
   }
   interface RouterView {
     consultant?: RouterConsultant & { pair: { fromModel: string; toModel: string; effort: string | null } | null };

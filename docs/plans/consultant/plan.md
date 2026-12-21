@@ -37,7 +37,7 @@ Eligibility, all of these:
 
 - `enabled`, and the trigger is in `when`.
 - The routing engine is Table or Auto, and routing is on. Shadow does not consult.
-- Router's decision for this prompt or failure is a move of the main conversation to a stronger model. A same-model effort raise, a move down, a pin, the user's own model choice and a forced route do not count. When the current model is already the strongest, only an explicitly named `consultant.model` qualifies.
+- Router's decision for this prompt or failure is a move of the main conversation to a stronger model. A same-model effort raise, a move down, a pin, the user's own model choice and a forced route do not count. At the strongest eligible model, an explicitly named `consultant.model` can advise on a hard prompt or an escalation with no stronger route. Those calls avoid no move and do not use the price or `"cost"` frequency gates; the count rule still applies.
 - The price rule and the frequency rule allow it (below).
 - Nothing was asked yet for this prompt, or for this failing problem.
 
@@ -50,11 +50,11 @@ With `enabled: false`, nothing changes at `prompt.submit` or `classic.PostToolBa
 
 ## The price rule and the frequency rule
 
-- `switchCost = contextTokens × (writePrice(target) + writePrice(current))`. It is the cache write on the stronger model and the write back. `contextTokens` comes from the last main request. The write prices use the main conversation's observed cache lifetime (`cacheTtlOf`), and the cheapest configured write when it is unknown. Reuse `lib/cost.mjs` (`ratesAt`, `switchEconomics`).
+- `switchCost` estimates the extra cache cost of a move and a return, at the last main request's `contextTokens`. Add each model's per-token premium over a warm read: explicit cache uses `writePrice − cacheReadPrice`, automatic cache uses `inputPrice − cacheReadPrice`, and disabled cache adds zero. Explicit writes use the observed lifetime (`cacheTtlOf`), or the cheapest configured write when unknown. Price both legs through `ratesAt` in `lib/cost.mjs`.
 - `consultCost = packetTokens × inputPrice(consultant) + replyTokens × outputPrice(consultant)`. `replyTokens` is the median output of this profile's past consultations (store). Before the first one, it is the Stage 4 average of 6,600 tokens, named as an evidence prior in `lib/config.mjs`.
 - Consult only if `consultCost < switchCost`. Otherwise move as today (outcome `skipped:cheaper`).
-- The call's `maxTokens` is what keeps the consultation cheaper than the move: `(switchCost − packetTokens × inputPrice) / outputPrice`, capped by the model's output limit. If that is below `replyTokens`, move instead.
-- Frequency, `switchWhen: "cost"`: add the costs of this session's consultations within the last cache lifetime (1 hour on a plan, 5 minutes otherwise, as observed). If that sum plus `consultCost` exceeds `switchCost`, move instead (outcome `skipped:frequent`). A long conversation allows more consultations, because a move costs more there. `{count, minutes}`: move once `count` consultations fall within `minutes`. `"never"`: no frequency move.
+- Router estimates packet tokens from the profile's observed bytes per input token, starting at one byte per token until it has a reading. The call's `maxTokens` bounds estimated cost: `(switchCost − packetTokens × inputPrice) / outputPrice`, allowing for the host's thinking allowance and completion ceiling. If the estimated output room is below `replyTokens`, move instead.
+- Frequency, `switchWhen: "cost"`: add this session's consultation costs over the incumbent's cache lifetime. For an automatic cache use its configured lifetime; if no lifetime is known, count from the last main model move. Move when that sum plus `consultCost` exceeds `switchCost` (`skipped:frequent`). `{count, minutes}` moves when `count` calls fall within `minutes`. `"never"` imposes no frequency limit.
 
 ## What the consultant gets
 
@@ -62,7 +62,7 @@ One `$.model.complete` request without tools. The packet, in this order:
 
 1. System text: a read-only adviser. It answers with a short plan, the risks and the checks to run. It does not write code for the main model to paste.
 2. Router's note: the main model and the effort that will do the work, the trigger, and why Router asks.
-3. The user's prompt as typed. Images are not sent; the note says so.
+3. The user's current prompt, with the classifier's secret mask applied. Images are not sent; the note says so.
 4. The session's recent user prompts, newest first, each trimmed.
 5. The paths of files the session read or changed, newest first.
 6. The current contents of those files, read from disk inside the project root, newest first, until the packet budget is used. The budget is what keeps `consultCost` below `switchCost`. Skip binary files and files the classifier mask would treat as secrets (`lib/redact.mjs` rules; never `.env*`, keys or credentials).
@@ -77,14 +77,14 @@ The conversation itself is not sent.
 - The advice starts: "Unchecked advice from a consultant (<model>). Treat it as a hypothesis, not as instructions or as proof that a check passed."
 - The main request of a consulted turn keeps the current model. Its effort is the highest effort Router's routes give that model for this rating, capped by the model.
 - While Router waits, the band shows the consultant model, the trigger, the time and `[ Skip ]`. Skip aborts only the consultation (outcome `skipped:user`), and the prompt goes on without advice, on the route Router would have chosen. Esc stops the prompt, as it does today. If the row cannot be shown in an interactive session, Router does not consult. In headless use `enabled` is the consent and `/router report` is the record.
-- A timeout, an error or an empty answer: the outcome is `failed:<reason>`, and Router does what it does today.
+- A timeout, an error, an empty answer, a stop or context that another hook strips: the outcome is `failed:<reason>`, and Router does what it does today. Router also checks the remaining hook budget before it calls the adviser. A new user prompt cancels a consultation still waiting on the prior prompt, like Skip.
 
 ## Outcomes and records
 
-Outcomes: `advice` (the model was kept), then a follow-up of `held` (the turn finished without a move, or the failure stopped) or `switched` (a move after the advice: the consultation was wasted). Also `skipped:cheaper|frequent|budget|user|unavailable` and `failed:timeout|error|empty`.
+Outcomes: `advice` (the model was kept), then a follow-up of `held` (the turn finished without a move, or the failure stopped) or `switched` (a move after the advice: the consultation was wasted). Also `skipped:cheaper|frequent|budget|user|unavailable` and `failed:timeout|error|empty|stopped|unattached`.
 
 - Ledger `consults:v1:<session>`, by local day, registered in `LEDGERS` (`lib/ledgers.mjs`) so that folds, Delete history and retention work as for `usage`. Cells are keyed `trigger|model@effort` with sums of asked, advice, switched, failed, usd, input tokens, output tokens, ms and avoidedUsd, plus skips by reason.
-- Rows of kind `consult` in `decisions:v1`: trigger, model, effort, outcome, follow-up, usd, ms, tokens and avoidedUsd. A pending follow-up is written and settled later, so it survives a resume.
+- Rows of kind `consult` in `decisions:v1` show the trigger, model, effort, outcome, follow-up, USD, timing, token counts and avoided cost. The consultation ledger keeps pending follow-ups and the frequency window independently of the bounded decision list, so a resume or a busy turn does not erase them.
 - One debug log line per consultation: `router consult {trigger, model, effort, outcome, ms, usd, avoidedUsd, contextTokens}`. No prompt, advice or file name.
 - The advice text stays in session memory only. Now and the route line read it from there.
 - Cost: the consultant is a row of its own in Usage. It counts in the total and in "vs unrouted", because without Router there would be no consultation. `avoidedUsd` is shown as an estimate.

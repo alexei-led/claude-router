@@ -12,6 +12,7 @@ import {
   consultResult,
   consultSummary,
 } from '../lib/consultant.mjs';
+import { ratesAt } from '../lib/cost.mjs';
 
 const config = loadConfig({ userFile: { consultant: { enabled: true } } });
 const current = { model: 'sonnet', effort: 'low' };
@@ -95,10 +96,17 @@ test('a named adviser is capped and obeys the host allowlist and model holds', (
   assert.equal(consultPair(override, { ...inputs, allowed: ['sonnet', 'opus'] }).unavailable, true);
 });
 
-test('the estimate prices both cache writes and falls back to the cheapest TTL when unknown', () => {
-  const long = consultBudget(config, pair, prices);
-  assert.equal(long.switchUsd, 1.8);
-  assert.equal(consultBudget(config, pair, { ...prices, ttl: null }).switchUsd, 1.125);
+test('unknown write lifetime falls back to the cheapest configured write premium', () => {
+  const cache = config.cache;
+  const cheapest = Math.min(...Object.values(cache.writeMultiplier));
+  const expected =
+    ([pair.from, pair.to].reduce((sum, spec) => {
+      const rates = ratesAt(spec, prices.contextTokens, prices.now);
+      return sum + (rates.input * cheapest - rates.cacheRead);
+    }, 0) *
+      prices.contextTokens) /
+    1e6;
+  assert.equal(consultBudget(config, pair, { ...prices, ttl: null }).switchUsd, expected);
   assert.equal(consultBudget(config, pair, { ...prices, contextTokens: 2_000 }).skip, 'cheaper');
 });
 
@@ -183,7 +191,8 @@ test('a tool-less response has list-price usage and advice framed as unverified'
     now,
   );
   assert.equal(result.outcome, 'advice');
-  assert.equal(result.usd, 0.1);
+  const { input, output } = ratesAt(config.models.opus, 10_000, now);
+  assert.equal(result.usd, (input * 10_000 + output * 3_000) / 1e6);
   assert.match(result.advice, /Unchecked advice from a consultant \(claude-opus-5-5\)/);
   assert.equal(consultResult(config, pair, { isAnswered: true, text: ' ' }, now).outcome, 'failed:empty');
 });

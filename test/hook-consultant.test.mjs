@@ -30,13 +30,23 @@ async function setup({
   preferences,
   state,
   models,
+  reviewEveryRequests = 0,
+  consultant,
+  model = SONNET,
+  symlinkedProject = false,
 } = {}) {
   const h = harness(JEV_KEY, preferences, state);
-  h.model(SONNET);
+  h.model(model);
+  if (symlinkedProject) {
+    const stat = h.$.fs.stat;
+    h.$.session.root = async () => '/alias/project';
+    h.$.fs.stat = async (path, opts) =>
+      path === '/alias/project' ? { kind: 'dir', isLink: true, realPath: '/fixture/project' } : stat(path, opts);
+  }
   const cfg = {
     routingEngine: engine,
-    policy: { upgradeVotes: 1, upgradeBase: 0.5, upgradeSlope: 0, reviewEveryRequests: 0 },
-    consultant: { enabled, switchWhen: rule, timeoutSeconds: 7 },
+    policy: { upgradeVotes: 1, upgradeBase: 0.5, upgradeSlope: 0, reviewEveryRequests },
+    consultant: { enabled, switchWhen: rule, timeoutSeconds: 7, ...consultant },
     ...(models ? { models } : {}),
     routes: { micro: { model: 'sonnet', effort: 'low' }, low: { model: 'sonnet', effort: 'high' } },
   };
@@ -58,16 +68,23 @@ async function setup({
   await h.event('session.start', START);
   const messages = [user('Warm-up task')];
   h.messages(async () => messages);
-  async function main(turnId = 't1', text = PROMPT) {
+  async function main(turnId = 't1', text = PROMPT, opts = {}) {
     let received;
     nextTier = 'high';
-    await h.submit({ text, origin: { kind: 'composer' } }, async (e) => {
-      received = e;
-      messages.push(user(e.text));
-      await h.event('turn.start', { turnId, text: e.text });
-    });
+    await h.submit(
+      { text, origin: { kind: 'composer' }, ...(opts.input ?? {}) },
+      async (e) => {
+        received = e;
+        const rewritten = opts.rewrite ?? e.text;
+        messages.push(user(rewritten));
+        if (!opts.drop) await h.event('turn.start', { turnId, text: rewritten });
+      },
+      opts.answer,
+      opts,
+    );
+    if (opts.drop) return received;
     await drain(
-      h.step(routeStep(turnId), (request) => ({
+      h.step({ ...routeStep(turnId), model }, (request) => ({
         usage: {
           model: request.model,
           input_tokens: 100,
@@ -82,7 +99,7 @@ async function setup({
   async function warm() {
     await h.event('turn.start', { turnId: 'warm', text: 'Warm-up task' });
     await drain(
-      h.step(routeStep('warm'), (request) => ({
+      h.step({ ...routeStep('warm'), model }, (request) => ({
         usage: {
           model: request.model,
           input_tokens: 100,
@@ -94,7 +111,17 @@ async function setup({
     );
     await h.event('turn.complete', { turnId: 'warm', isAborted: false });
   }
-  return { h, calls, messages, warm, main, cfg };
+  return {
+    h,
+    calls,
+    messages,
+    warm,
+    main,
+    cfg,
+    setTier: (tier) => {
+      nextTier = tier;
+    },
+  };
 }
 
 const rows = (h) => h.preferences.get('decisions:v1:s1')?.rows.filter((row) => row.kind === 'consult') ?? [];
@@ -137,6 +164,8 @@ for (const engine of ['table', 'auto']) {
     await h.event('turn.complete', { turnId: 't1', isAborted: false });
     assert.equal(rows(h).at(-1).outcome, 'advice');
     assert.equal(rows(h).at(-1).followup, 'held');
+    const start = h.preferences.get('decisions:v1:s1').rows.findLast((row) => row.kind === 'start');
+    assert.equal(start.turnId, rows(h).at(-1).turnId);
     assert.equal(totals(h).held, 1);
     assert.ok(totals(h).avoidedUsd > totals(h).usd);
     assert.doesNotMatch(JSON.stringify([...h.preferences]), /fixture-prompt-canary|fixture-advice-canary/);
@@ -144,23 +173,23 @@ for (const engine of ['table', 'auto']) {
   });
 }
 
-test('the completion reads only bounded, in-project nonsecret file evidence', async () => {
-  const { h, warm, main, messages, calls } = await setup();
+test('the completion reads only bounded, in-project nonsecret evidence under a symlinked root', async () => {
+  const { h, warm, main, messages, calls } = await setup({ symlinkedProject: true });
   await warm();
   const root = '/fixture/project/';
   const files = {
-    [root + 'test.mjs']: 'safe source',
-    [root + '.env.local']: 'should not even be read',
-    [root + 'settings.json']: 'API_TOKEN=not-for-a-consultant',
-    [root + 'binary']: '\x00binary',
-    [root + 'link.mjs']: 'linked outside',
+    [`${root}test.mjs`]: 'safe source',
+    [`${root}.env.local`]: 'should not even be read',
+    [`${root}settings.json`]: 'API_TOKEN=not-for-a-consultant',
+    [`${root}binary`]: '\x00binary',
+    [`${root}link.mjs`]: 'linked outside',
     '/outside.mjs': 'outside this project',
   };
   for (const [path, contents] of Object.entries(files)) {
     h.files.set(path, contents);
-    messages.push(tool(path, 'Read', { file_path: path }), result(path, 'done'));
+    messages.push(tool(path, 'Read', { file_path: path.replace(root, '/alias/project/') }), result(path, 'done'));
   }
-  h.links.add(root + 'link.mjs');
+  h.links.add(`${root}link.mjs`);
   const stat = h.$.fs.stat;
   const read = h.$.fs.read;
   const reads = [];
@@ -175,7 +204,7 @@ test('the completion reads only bounded, in-project nonsecret file evidence', as
   await main();
   const packet = JSON.parse(calls.completions.at(-1).prompt);
   assert.deepEqual(packet.files, [{ path: 'test.mjs', text: 'safe source' }]);
-  assert.ok(reads.some(([path, size]) => path === root + 'test.mjs' && size === 11));
+  assert.ok(reads.some(([path, size]) => path === `${root}test.mjs` && size === 11));
   assert.ok(!reads.some(([path]) => ['.env.local', 'link.mjs', 'outside.mjs'].some((name) => path.endsWith(name))));
   assert.doesNotMatch(JSON.stringify([...h.preferences]), /test\.mjs|not-for-a-consultant|safe source/);
 });
@@ -253,6 +282,179 @@ test('pending follow-up survives a reload without restoring advice text', async 
   assert.doesNotMatch(result.text, /fixture-advice-canary/);
 });
 
+test('a mid-turn review cannot upgrade a hard turn on the same demand', async () => {
+  const { h, main, warm, calls } = await setup({ reviewEveryRequests: 1 });
+  await warm();
+  await main();
+  for (let i = 1; i <= 4; i++) await drain(h.step(routeStep('t1', i)));
+  assert.ok(calls.advice > 2, 'the review actually ran');
+  assert.ok(h.requests.slice(1).every((request) => request.model === SONNET));
+});
+
+test('accepted advice follows the submission even when the next hook rewrites the prompt', async () => {
+  const { h, main, warm, calls } = await setup();
+  await warm();
+  await main('rewritten', PROMPT, { rewrite: 'Edited downstream.' });
+  assert.equal(h.requests.at(-1).model, SONNET);
+  assert.equal(calls.advice, 2);
+  await h.event('turn.complete', { turnId: 'rewritten', isAborted: true });
+  assert.equal(rows(h).at(-1).followup, 'held');
+  assert.equal(rows(h).at(-1).turnId, 'rewritten');
+});
+
+test('stripped context is recorded as unattached and cannot keep the old model', async () => {
+  const { h, main, warm } = await setup();
+  await warm();
+  await main('stripped', PROMPT, { answer: { text: PROMPT, context: [] } });
+  assert.equal(h.requests.at(-1).model, OPUS);
+  assert.equal(rows(h).at(-1).outcome, 'failed:unattached');
+  assert.equal(totals(h).advice, 0);
+});
+
+test('a dropped prompt leaves no pending advice', async () => {
+  const { h, main, warm } = await setup();
+  await warm();
+  await main('dropped', PROMPT, { drop: true, answer: { drop: 'blocked downstream' } });
+  assert.equal(rows(h).at(-1).outcome, 'failed:unattached');
+  assert.equal(rows(h).at(-1).followup, null);
+});
+
+test('a later completion settles an old pending row after a reload', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  const next = await setup({ preferences: first.h.preferences, state: new Map(first.h.state) });
+  await next.h.event('turn.complete', { turnId: 'later', isAborted: false });
+  assert.notEqual(rows(next.h).at(-1).followup, 'pending');
+});
+
+test('the cost window counts more than sixty decision rows can hold', async () => {
+  const { h, main, warm, calls } = await setup({ tokens: 24_000, rule: 'cost' });
+  await warm();
+  await main();
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  const record = h.preferences.get('decisions:v1:s1');
+  record.rows = Array.from({ length: 60 }, () => ({ at: Date.now(), kind: 'end', requests: 1, priced: 1 }));
+  const restored = await setup({ tokens: 24_000, rule: 'cost', preferences: h.preferences, state: new Map(h.state) });
+  await restored.main('after');
+  assert.equal(calls.completions.length, 1);
+  assert.equal(restored.calls.completions.length, 0);
+  assert.equal(rows(restored.h).at(-1).outcome, 'skipped:frequent');
+});
+
+test('the completion is not sent when packet preflight spends the remaining hook budget', async () => {
+  const { h, main, warm, calls } = await setup();
+  await warm();
+  let remainingMs = 10_000;
+  const old = h.$.settings.read;
+  h.$.settings.read = async () => {
+    remainingMs = 10;
+    return old();
+  };
+  await main('tight', PROMPT, {
+    budget: {
+      get remainingMs() {
+        return remainingMs;
+      },
+    },
+  });
+  assert.equal(calls.completions.length, 0);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:budget');
+});
+
+test('shadow never consults even when a hard prompt would move', async () => {
+  const { h, main, warm, calls } = await setup({ engine: 'shadow' });
+  await warm();
+  await main();
+  assert.equal(calls.advice, 2);
+  assert.equal(calls.completions.length, 0);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
+test('the consultant gets no image or secret from the current user prompt', async () => {
+  const { main, warm, calls } = await setup();
+  await warm();
+  const prompt = 'Fix this.\nAPI_TOKEN=private-fixture-value';
+  const e = await main('image', prompt, { input: { attachments: [{ type: 'image', id: 'image-fixture-id' }] } });
+  assert.equal(e.text, prompt);
+  assert.match(calls.completions[0].prompt, /Images are not sent/);
+  assert.doesNotMatch(calls.completions[0].prompt, /private-fixture-value|image-fixture-id/);
+});
+
+test('an explicit adviser can answer a hard prompt on the strongest configured model, without avoided writes', async () => {
+  const { h, main, warm, calls, setTier } = await setup({
+    model: OPUS,
+    consultant: { model: 'sonnet', switchWhen: 'cost' },
+    models: { fable: { strength: 0 } },
+  });
+  setTier('high');
+  await warm();
+  await main();
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(calls.completions.length, 1);
+  assert.equal(calls.completions[0].model, SONNET);
+  assert.equal(totals(h).avoidedUsd, 0);
+});
+
+for (const [label, outcome, reply] of [
+  ['empty replies', 'failed:empty', { isAnswered: true, text: ' ' }],
+  ['API errors', 'failed:error', { isAnswered: false, reason: 'api-error' }],
+]) {
+  test(`${label} leave the main route unchanged`, async () => {
+    const { h, main, warm } = await setup({ result: reply });
+    await warm();
+    await main();
+    assert.equal(h.requests.at(-1).model, OPUS);
+    assert.equal(rows(h).at(-1).outcome, outcome);
+  });
+}
+
+async function waitingConsult(t, kind) {
+  let waiting;
+  let release;
+  let canceled = false;
+  const began = new Promise((done) => {
+    waiting = done;
+  });
+  const fixture = await setup({
+    result: (_req, { signal }) =>
+      new Promise((done) => {
+        release = done;
+        signal.addEventListener(
+          'abort',
+          () => {
+            canceled = true;
+            done({ isAnswered: false, reason: 'aborted' });
+          },
+          { once: true },
+        );
+        waiting();
+      }),
+  });
+  t.after(() => release?.(READY));
+  await fixture.warm();
+  const controller = new AbortController();
+  const pending = fixture.main('waiting', PROMPT, { signal: controller.signal, drop: true });
+  await began;
+  if (kind === 'esc') controller.abort();
+  else await fixture.h.submit({ text: 'A different prompt', origin: { kind: 'composer' } });
+  return { pending, canceled, ...fixture };
+}
+
+test('a later user prompt cancels only the consultation waiting on the first prompt', async (t) => {
+  const { h, pending, canceled } = await waitingConsult(t, 'second');
+  assert.equal(canceled, true);
+  const received = await pending;
+  assert.equal(received.context, undefined);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:user');
+});
+
+test('Esc distinguishes stopping the whole prompt from a consultation timeout', async (t) => {
+  const { h, pending } = await waitingConsult(t, 'esc');
+  await pending;
+  assert.equal(rows(h).at(-1).outcome, 'failed:stopped');
+});
+
 test('consultant spend raises both the total and the unrouted difference', () => {
   const usage = summarize(emptyUsage(), { from: null, to: null });
   const cost = periodCost(loadConfig(), { summary: usage, agents: null, consult: { asked: 1, usd: 0.13 } });
@@ -268,9 +470,70 @@ function result(id, text, is_error = false) {
   return { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error, content: text }] };
 }
 
+async function repeatedFailureSetup(options = {}) {
+  const fixture = await setup({ models: { sonnet: { efforts: ['high'] } }, ...options });
+  const { h, messages } = fixture;
+  h.settings({ availableModels: ['sonnet', 'opus'] });
+  const command = 'npm test';
+  const diagnostic = 'Exit code 1\nFixture red.';
+  const batch = (id) =>
+    h.event('classic.PostToolBatch', {
+      session_id: 's1',
+      tool_calls: [{ tool_use_id: id, tool_name: 'Bash', tool_response: diagnostic }],
+    });
+  const emit = (id) => ({
+    stopReason: 'tool_use',
+    chunks: [{ kind: 'tool', id, name: 'Bash', input: { command } }],
+    usage: {
+      model: SONNET,
+      input_tokens: 150_000,
+      output_tokens: 200,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    },
+  });
+  const fail = (id) => messages.push(tool(id, 'Bash', { command }), result(id, diagnostic, true));
+  const run = (turnId, index, id) => drain(h.step({ ...routeStep(turnId, index), effort: 'high' }, id ? emit(id) : {}));
+  await h.event('turn.start', { turnId: 't1', text: 'Fix the test.' });
+  await run('t1', 0, 'second');
+  fail('first');
+  messages.push(tool('edit', 'Edit', { file_path: '/fixture/project/src/example.js' }), result('edit', 'ok'));
+  fail('second');
+  return { ...fixture, batch, run, fail };
+}
+
+test('a failed consultation leaves failure timing unchanged', async () => {
+  const on = await repeatedFailureSetup({ result: { isAnswered: false, reason: 'api-error' } });
+  const off = await repeatedFailureSetup({ enabled: false });
+  for (const f of [on, off]) {
+    await f.batch('second');
+    await f.run('t1', 1);
+  }
+  assert.equal(on.h.requests.at(-1).model, off.h.requests.at(-1).model);
+  assert.equal(rows(on.h).at(-1).outcome, 'failed:error');
+});
+
+test('a consulted failure does not escalate when the next turn sees the same old occurrence', async () => {
+  const f = await repeatedFailureSetup();
+  await f.batch('second');
+  await f.run('t1', 1);
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  f.messages.push(user('Continue the fix.'));
+  await f.h.event('turn.start', { turnId: 't2', text: 'Continue the fix.' });
+  await f.run('t2', 0, 'third');
+  assert.equal(f.h.requests.at(-1).model, SONNET);
+  f.fail('third');
+  assert.equal((await f.batch('third')).additionalContext, undefined);
+  assert.equal(f.calls.completions.length, 1);
+});
+
 for (const engine of ['table', 'auto']) {
   test(`${engine} consults once on the owned failure and moves if the same problem recurs`, async () => {
-    const { h, calls, messages } = await setup({ engine, models: { sonnet: { efforts: ['high'] } } });
+    const { h, calls, messages } = await setup({
+      engine,
+      models: { sonnet: { efforts: ['high'] } },
+      reviewEveryRequests: 1,
+    });
     const command = 'npm test';
     const diagnostic = 'Exit code 1\nFixture red.';
     const emit = (id) => (request) => ({
@@ -311,6 +574,9 @@ for (const engine of ['table', 'auto']) {
     messages.push(tool('third', 'Bash', { command }), result('third', diagnostic, true));
     assert.equal((await batch('third')).additionalContext, undefined);
     await drain(h.step(liveStep(2)));
+    // The consultation hook leaves escalation to the existing background review and its next continuation.
+    assert.equal(h.requests.at(-1).model, SONNET);
+    for (let i = 3; i <= 5 && h.requests.at(-1).model === SONNET; i++) await drain(h.step(liveStep(i)));
     assert.notEqual(h.requests.at(-1).model, SONNET);
     assert.equal(calls.completions.length, 1);
     await h.event('turn.complete', { turnId: 't1', isAborted: false });

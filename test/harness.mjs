@@ -410,13 +410,14 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
     },
     // A prompt.submit dispatch: `during(e)` runs inside core's next, where an idle submission starts its turn, and
     // `answer` is what core returns (default: the prompt entered). Returns the hook's answer.
-    submit: async (input, during = null, answer = null) => {
+    submit: async (input, during = null, answer = null, opts = {}) => {
       snapshot = new Map();
       const core = async (e) => {
         if (during) await during(e);
-        return answer ?? { text: e.text, origin: e.origin };
+        return answer ?? { text: e.text, origin: e.origin, ...(e.context ? { context: e.context } : {}) };
       };
-      core.signal = new AbortController().signal;
+      core.signal = opts.signal ?? new AbortController().signal;
+      core.budget = opts.budget;
       return handler('prompt.submit', input)($, input, core);
     },
     clear: (id = 's2') => {
