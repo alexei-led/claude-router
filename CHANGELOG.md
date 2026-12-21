@@ -5,6 +5,7 @@
 ### Changes
 
 - On Windows, Router reads your profile and saves pane changes even when HOME is not set.
+- Router uses the same prompt-cache lifetime to track cache warmth and estimate the cost of a reply, even if the setting changes mid-reply.
 
 ## 2.0.3 (2026-12-20)
 

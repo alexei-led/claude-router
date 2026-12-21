@@ -2332,13 +2332,14 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     rememberServedEffort(router, e.turnId, observedRequest, response);
     const at = Date.now();
     const cfg = auto ? turn.config : router.config;
+    const ttl = await cacheTtlOf($);
     let observed = observeAndLearn(router, cfg, loop, {
       usage: response.usage,
       requestedModel: e.model,
       effort: observedRequest.effort ?? null,
       stopReason: response.stopReason,
       now: at,
-      ttl: await cacheTtlOf($),
+      ttl,
     });
     delete observed.discovery;
     const suspends = next.nativeFallback;
@@ -2373,6 +2374,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
       response,
       replyEffort(observedRequest, response),
       nativeModel,
+      ttl,
       cfg,
     );
     if (compared) observed.yoursBy = compared.states;
@@ -3178,6 +3180,7 @@ function paneSnapshot(router, view) {
 async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
+  const ttl = await cacheTtlOf($);
   let observed = observeAndLearn(router, cfg, loop, {
     episodeStep:
       episodePolicy(cfg) && !loop.decision.pinned && !loop.decision.keyword && !loop.decision.effortOverride
@@ -3193,7 +3196,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     effort: request.effort ?? null,
     stopReason: response.stopReason,
     now: at,
-    ttl: await cacheTtlOf($),
+    ttl,
   });
   if (sessionPolicy(cfg)) {
     if (
@@ -3221,7 +3224,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     observed.servedRoute = loop.auto.savedPin.servedRoute;
   }
   const effort = replyEffort(request, response);
-  const compared = await compareYours($, router, loop, response, effort, nativeModel, cfg);
+  const compared = await compareYours($, router, loop, response, effort, nativeModel, ttl, cfg);
   if (compared) observed.yoursBy = compared.states;
   // A model replied while this request was in flight (clearAgentHeld): its streak ends in the same write, so the
   // pending clear never loses this reply's usage to a version conflict.
@@ -3343,11 +3346,10 @@ async function cacheTtlOf($) {
 // key, and `reply`, its prices against your model now, or null. The readout never breaks a turn. A reply whose cache
 // lifetime cannot be read still moves the models' caches and is not counted; any other failure leaves the loop's
 // states as they were and counts nothing.
-async function compareYours($, router, loop, response, servedEffort, nativeModel, cfg = router.config) {
+async function compareYours($, router, loop, response, servedEffort, nativeModel, ttl, cfg) {
   try {
     if (!response.usage?.model) return null;
     const view = router.view ?? (await readView($, router));
-    const ttl = await cacheTtlOf($);
     const compared = compareModels(cfg, loop.yoursBy ?? {}, {
       usage: response.usage,
       served: { model: response.usage.model, effort: servedEffort },

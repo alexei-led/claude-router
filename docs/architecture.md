@@ -532,7 +532,7 @@ Every dollar figure is a list-price estimate. Classifier calls are not included.
 - `cache.mode: automatic` has no write premium and no assumed lifetime. `disabled` prices all input uncached.
 - A switch between two `automatic` caches has no payback estimate. Next to an `explicit` cache, an `automatic` one costs a full miss on the first turn and cache reads after it.
 - When your model has an `explicit` cache, tokens that another provider's cache missed count as tokens your cache would have read or written. When your model's cache is `automatic`, only replies on your own route compare.
-- Usage does not split five-minute and one-hour writes. `sessionCacheTtl` in `lib/savings.mjs` follows Claude Code's own rule to price them.
+- Usage does not split five-minute and one-hour writes. `sessionCacheTtl` in `lib/savings.mjs` follows Claude Code's own rule. Router reads the lifetime once per main reply and uses it for both cache warmth and pricing.
 
 After each reply, `compareModels` prices the same tokens on every configured model with one simulated cache per model. `costs.mjs` turns the result into the one figure that every readout shows. [Evaluation](evaluation.md#routing-vs-no-routing) explains the method, and [Cache behavior](configuration.md#cache-behavior) the settings.
 
