@@ -36,9 +36,12 @@ async function setup({
   model = SONNET,
   symlinkedProject = false,
   activities,
+  autoPolicy,
+  version,
 } = {}) {
   const h = harness(JEV_KEY, preferences, state);
   h.model(model);
+  if (version) h.version(version);
   if (symlinkedProject) {
     const stat = h.$.fs.stat;
     h.$.session.root = async () => '/alias/project';
@@ -47,6 +50,7 @@ async function setup({
   }
   const cfg = {
     routingEngine: engine,
+    ...(autoPolicy ? { autoPolicy } : {}),
     policy: { upgradeVotes: 1, upgradeBase: 0.5, upgradeSlope: 0, reviewEveryRequests },
     consultant: { enabled, switchWhen: rule, timeoutSeconds: 7, ...consultant },
     ...(models ? { models } : {}),
@@ -55,10 +59,11 @@ async function setup({
   };
   h.files.set(CONFIG, JSON.stringify(cfg));
   h.usage({ context: { tokens }, rateLimits: [] });
-  const calls = { advice: 0, completions: [], logs: [] };
+  const calls = { advice: 0, completions: [], logs: [], classifierBodies: [] };
   let nextTier = 'low';
-  h.http(async () => {
+  h.http(async (_url, init) => {
     calls.advice++;
+    calls.classifierBodies.push(JSON.parse(init.body));
     return answer(nextTier);
   });
   h.$.model = {
@@ -252,6 +257,181 @@ test('when a cache write is cheaper, the original hard route stands', async () =
   assert.equal(rows(h).at(-1).outcome, 'skipped:cheaper');
 });
 
+test('an incumbent that no longer fits the known context does not consult', async () => {
+  const { h, warm, main, calls } = await setup({ models: { sonnet: { contextWindow: 200_000 } } });
+  await warm();
+  assert.equal(h.requests.at(-1).model, SONNET);
+  h.usage({ context: { tokens: 210_000, breakdown: { totalTokens: 210_000 } }, rateLimits: [] });
+  await main();
+  assert.equal(calls.completions.length, 0);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
+test('an incumbent removed during consultation cannot replace the selected route', async () => {
+  const { h, warm, main, calls } = await setup({
+    result: (_req, _opts, h) => {
+      h.settings({ availableModels: ['opus'] });
+      return READY;
+    },
+  });
+  await warm();
+  await main();
+  assert.equal(calls.completions.length, 1);
+  assert.equal(h.requests.at(-1).model, OPUS);
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(h).at(-1).followup, 'switched');
+});
+
+test('a hard consultation without a first request settles as unseen', async () => {
+  const { h, warm, setTier, messages } = await setup();
+  await warm();
+  setTier('high');
+  await h.submit({ text: PROMPT, origin: { kind: 'composer' } }, async (e) => {
+    assert.ok(e.context?.length);
+    messages.push(user(e.text));
+    await h.event('turn.start', { turnId: 'no-step', text: e.text });
+  });
+  await h.event('turn.complete', { turnId: 'no-step', isAborted: true });
+  assert.equal(rows(h).at(-1).followup, 'unseen');
+  assert.equal(totals(h).held, 0);
+});
+
+const heldAccount = () => ({
+  kind: 'balance',
+  error: 'billing_error',
+  since: Date.now(),
+  until: Date.now() + 60_000,
+  streak: 1,
+});
+
+test('a hold written between turns blocks the early adviser', async () => {
+  const { h, warm, main, calls } = await setup({ models: { opus: { account: 'adviser-fixture' } } });
+  await warm();
+  h.preferences.set('holds/adviser-fixture', heldAccount());
+  await main();
+  assert.equal(calls.completions.length, 0);
+});
+
+test('the early classifier does not receive a goal from replaced history', async () => {
+  const { h, main, messages, calls } = await setup();
+  await h.submit({ text: 'Warm-up task', origin: { kind: 'composer' } }, () =>
+    h.event('turn.start', { turnId: 'warm', text: 'Warm-up task' }),
+  );
+  await drain(h.step(routeStep('warm')));
+  await h.event('turn.complete', { turnId: 'warm', isAborted: false });
+  messages.splice(0, messages.length, user('Different restored conversation.'), user('More context.'));
+  await main();
+  assert.ok(!calls.classifierBodies.slice(1).some((body) => body.state?.activeGoal?.text === 'Warm-up task'));
+});
+
+test('restoring the incumbent after a one-turn pin is not a consultable upgrade', async () => {
+  const { h, warm, main, setTier, calls } = await setup({ model: OPUS });
+  setTier('high');
+  await warm();
+  assert.equal(h.requests.at(-1).model, OPUS);
+  await h.event('command.run', { command: 'router', args: 'pin micro' });
+  await main('pinned');
+  assert.equal(h.requests.at(-1).model, SONNET);
+  await h.event('turn.complete', { turnId: 'pinned', isAborted: false });
+  await main('restored');
+  assert.equal(calls.completions.length, 0);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
+test('the completion caps an explicit adviser to its supported effort', async () => {
+  const { h, warm, main, calls } = await setup({
+    consultant: { model: 'haiku', effort: 'max' },
+    models: { haiku: { efforts: ['low', 'high'] } },
+  });
+  await warm();
+  await main();
+  assert.equal(calls.completions[0]?.effort, 'high');
+  await press(h, 'tab-policy');
+  assert.match(texts(await h.render()).join(' '), /asks Haiku 5\.5 · high/);
+});
+
+test('Auto does not send a packet to an explicitly forbidden adviser', async () => {
+  const { h, warm, main, calls } = await setup({
+    engine: 'auto',
+    consultant: { model: 'fable' },
+    models: { fable: { autoUse: { balanced: 'never' } } },
+  });
+  await warm();
+  await main();
+  assert.equal(calls.completions.length, 0);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:unavailable');
+});
+
+test('valid long main and adviser IDs survive a resume', async () => {
+  const model = `fixture/sonnet-${'s'.repeat(85)}`;
+  const adviser = `fixture/opus-${'o'.repeat(85)}`;
+  const models = { sonnet: { id: model, strength: 2 }, opus: { id: adviser, strength: 3 } };
+  const first = await setup({ model, models });
+  await first.warm();
+  await first.main();
+  assert.equal(first.calls.completions.at(-1)?.model, adviser);
+  const second = await setup({ model, models, preferences: first.h.preferences, state: new Map(first.h.state) });
+  await second.h.event('turn.complete', { turnId: 't1', isAborted: true });
+  const row = rows(second.h).at(-1);
+  assert.equal(row.model, adviser);
+  assert.equal(row.mainModel, model);
+  assert.equal(row.followup, 'held');
+});
+
+test('a disabled-cache incumbent counts advice since the last move, not an inherited TTL', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 21) });
+  const { h, warm, main, calls } = await setup({
+    rule: 'cost',
+    tokens: 42_000,
+    models: { sonnet: { cache: { mode: 'disabled' } } },
+  });
+  await warm();
+  await main();
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(calls.completions.length, 1);
+  t.mock.timers.tick(3_700_000);
+  await main('after-ttl');
+  assert.equal(calls.completions.length, 1);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:frequent');
+});
+
+test('a disabled consultant with no history cannot break the main session report', async () => {
+  const h = harness(JEV_KEY);
+  const get = h.$.store.get;
+  let attempted = 0;
+  h.$.store.get = async (key) => {
+    if (key.startsWith('consults:v1:')) {
+      attempted++;
+      throw new Error('consultation record is unavailable');
+    }
+    return get(key);
+  };
+  await h.event('session.start', START);
+  const report = await h.event('command.run', { command: 'router', args: 'report' });
+  assert.match(report.text, /Priced replies:/);
+  assert.equal(attempted, 0);
+});
+
+test('a failed optional consultation ledger read does not fail the main report', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, '{"consultant":{"enabled":true}}');
+  const get = h.$.store.get;
+  let attempted = 0;
+  h.$.store.get = (key) => {
+    if (key.startsWith('consults:v1:')) {
+      attempted++;
+      return Promise.reject(new Error('consultation ledger unavailable'));
+    }
+    return get(key);
+  };
+  await h.event('session.start', START);
+  const before = attempted;
+  const report = await h.event('command.run', { command: 'router', args: 'report' });
+  assert.ok(attempted > before);
+  assert.match(report.text, /Priced replies:/);
+  assert.doesNotMatch(report.text, /^Consultant:/m);
+});
+
 test('a counted consultation fills the configured window; the next hard prompt switches', async () => {
   const { h, main, warm, calls } = await setup({ rule: { count: 1, minutes: 5 } });
   await warm();
@@ -364,6 +544,36 @@ test('the cost window counts more than sixty decision rows can hold', async () =
   assert.equal(rows(restored.h).at(-1).outcome, 'skipped:frequent');
 });
 
+test('file evidence preflight stops reading files once it consumes the hook budget', async () => {
+  const { h, main, warm, messages, calls } = await setup();
+  await warm();
+  let remainingMs = 10_000;
+  let reads = 0;
+  const stat = h.$.fs.stat;
+  const read = h.$.fs.read;
+  for (const id of ['one', 'two', 'three']) {
+    const path = `/fixture/project/${id}.mjs`;
+    h.files.set(path, 'fixture');
+    messages.push(tool(id, 'Read', { file_path: path }), result(id, 'read'));
+  }
+  h.$.fs.stat = async (path, opts) => ({ ...(await stat(path, opts)), size: 7, mtimeMs: 0 });
+  h.$.fs.read = async (path) => {
+    reads++;
+    remainingMs = 1;
+    return read(path);
+  };
+  await main('packet-budget', PROMPT, {
+    budget: {
+      get remainingMs() {
+        return remainingMs;
+      },
+    },
+  });
+  assert.equal(reads, 1);
+  assert.equal(calls.completions.length, 0);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:budget');
+});
+
 test('the completion is not sent when packet preflight spends the remaining hook budget', async () => {
   const { h, main, warm, calls } = await setup();
   await warm();
@@ -415,6 +625,7 @@ test('an explicit adviser can answer a hard prompt on the strongest configured m
   await h.event('turn.complete', { turnId: 't1', isAborted: false });
   assert.equal(calls.completions.length, 1);
   assert.equal(calls.completions[0].model, SONNET);
+  assert.match(JSON.parse(calls.completions[0].prompt).note, /no stronger route is available/i);
   assert.equal(totals(h).avoidedUsd, 0);
 });
 
@@ -494,7 +705,9 @@ function result(id, text, is_error = false) {
 
 async function repeatedFailureSetup({ diagnostic = 'Exit code 1\nFixture red.', ...options } = {}) {
   const fixture = await setup({ models: { sonnet: { efforts: ['high'] } }, ...options });
-  const { h, messages } = fixture;
+  const { h, messages, setTier } = fixture;
+  const current = options.model ?? SONNET;
+  if (current === OPUS) setTier('high');
   h.settings({ availableModels: ['sonnet', 'opus'] });
   const command = 'npm test';
   const batch = (id) =>
@@ -506,15 +719,17 @@ async function repeatedFailureSetup({ diagnostic = 'Exit code 1\nFixture red.', 
     stopReason: 'tool_use',
     chunks: [{ kind: 'tool', id, name: 'Bash', input: { command } }],
     usage: {
-      model: SONNET,
+      model: current,
       input_tokens: 150_000,
       output_tokens: 200,
       cache_read_input_tokens: 0,
       cache_creation_input_tokens: 0,
     },
   });
-  const fail = (id) => messages.push(tool(id, 'Bash', { command }), result(id, diagnostic, true));
-  const run = (turnId, index, id) => drain(h.step({ ...routeStep(turnId, index), effort: 'high' }, id ? emit(id) : {}));
+  const fail = (id, failedCommand = command) =>
+    messages.push(tool(id, 'Bash', { command: failedCommand }), result(id, diagnostic, true));
+  const run = (turnId, index, id) =>
+    drain(h.step({ ...routeStep(turnId, index), model: current, effort: 'high' }, id ? emit(id) : {}));
   await h.event('turn.start', { turnId: 't1', text: 'Fix the test.' });
   await run('t1', 0, 'second');
   fail('first');
@@ -530,6 +745,89 @@ test('failure evidence masks a password before taking the diagnostic tail', asyn
   assert.ok((await f.batch('second')).additionalContext?.length);
   assert.equal(f.calls.completions.length, 1);
   assert.ok(!f.calls.completions[0].prompt.includes(secret), 'a clipped password must not enter the packet');
+});
+
+test('a failure consultation at the ceiling does not claim the engine would escalate', async () => {
+  const f = await repeatedFailureSetup({ model: OPUS, consultant: { model: 'sonnet' } });
+  assert.equal(f.h.requests[0].model, OPUS);
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  assert.match(JSON.parse(f.calls.completions[0].prompt).note, /no stronger route is available/i);
+});
+
+test('a queued composer prompt cancels a failure consultation before advice can attach', async (t) => {
+  const started = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  let canceled = false;
+  t.after(() => answer.resolve(READY));
+  const f = await repeatedFailureSetup({
+    result: (_req, { signal }) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          canceled = true;
+          answer.resolve({ isAnswered: false, reason: 'aborted' });
+        },
+        { once: true },
+      );
+      started.resolve();
+      return answer.promise;
+    },
+  });
+  const batch = f.batch('second');
+  await Promise.race([started.promise, batch.then(() => assert.fail('consultation never started'))]);
+  await f.h.submit({ text: 'New work', turnId: 't1', origin: { kind: 'composer' } });
+  assert.ok(canceled);
+  assert.equal((await batch).additionalContext, undefined);
+  assert.equal(rows(f.h).at(-1).outcome, 'skipped:user');
+});
+
+test('a retry with the same diagnostic and a cosmetic command change does not consult again', async () => {
+  const f = await repeatedFailureSetup();
+  await f.batch('second');
+  await f.run('t1', 1, 'third');
+  f.fail('third', 'npm test ');
+  assert.equal((await f.batch('third')).additionalContext, undefined);
+  assert.equal(f.calls.completions.length, 1);
+});
+
+test('failure advice settles on a next-turn escalation and redraws the existing line', async () => {
+  const f = await repeatedFailureSetup();
+  await f.batch('second');
+  await f.run('t1', 1, 'third');
+  f.fail('third');
+  await f.batch('third');
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'pending');
+  const line = f.h.mountComponent(
+    'Placed',
+    { plugin: f.h.$.plugin.name, id: 'rl-t1' },
+    { surface: 'desktop', viewport: { columns: 120 } },
+  );
+  const words = async () => texts(await line()).join(' ');
+  assert.match(await words(), /advice received/);
+  f.messages.push(user('Continue the fix.'));
+  await f.h.event('turn.start', { turnId: 't2', text: 'Continue the fix.' });
+  await f.run('t2', 0);
+  assert.equal(f.h.requests.at(-1).model, OPUS);
+  await f.h.event('turn.complete', { turnId: 't2', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'switched');
+  assert.match(await words(), /switched after advice/);
+});
+
+test('a failure preview respects the upcoming per-message effort hold', async () => {
+  const f = await repeatedFailureSetup({
+    engine: 'auto',
+    autoPolicy: 'effort-first',
+    version: '2.1.348',
+    models: {
+      sonnet: { efforts: ['high'] },
+      opus: { efforts: ['medium', 'xhigh'] },
+    },
+  });
+  assert.equal(f.h.requests[0].model, SONNET);
+  assert.equal(f.h.requests[0].effort, 'high');
+  assert.equal((await f.batch('second')).additionalContext, undefined);
+  assert.equal(f.calls.completions.length, 0);
 });
 
 test('a pin while a late failure consultation is recorded cannot leave undelivered advice suppressing the failure', async () => {
@@ -672,14 +970,18 @@ test('a stale consultant power button cannot undo the value it already saved', a
   );
 });
 
-test('a failed consultation leaves failure timing unchanged', async () => {
-  const on = await repeatedFailureSetup({ result: { isAnswered: false, reason: 'api-error' } });
-  const off = await repeatedFailureSetup({ enabled: false });
+test('a failed consultation leaves failure timing unchanged through review and escalation', async () => {
+  const on = await repeatedFailureSetup({ reviewEveryRequests: 1, result: { isAnswered: false, reason: 'api-error' } });
+  const off = await repeatedFailureSetup({ reviewEveryRequests: 1, enabled: false });
   for (const f of [on, off]) {
     await f.batch('second');
-    await f.run('t1', 1);
+    for (let i = 1; i <= 4 && f.h.requests.at(-1).model === SONNET; i++) await f.run('t1', i);
   }
-  assert.equal(on.h.requests.at(-1).model, off.h.requests.at(-1).model);
+  assert.equal(off.h.requests.at(-1).model, OPUS);
+  assert.deepEqual(
+    on.h.requests.map((request) => request.model),
+    off.h.requests.map((request) => request.model),
+  );
   assert.equal(rows(on.h).at(-1).outcome, 'failed:error');
 });
 

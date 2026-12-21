@@ -354,6 +354,7 @@ declare module 'claude-code' {
     models: Record<string, { lastAt: number; prefixTokens: number }>;
     resolutions: Record<string, string>;
     lastRequest: {
+      turnId?: string;
       model: string;
       // The request's effort, null when unknown; absent in loops an earlier release saved.
       effort?: string | number | null;

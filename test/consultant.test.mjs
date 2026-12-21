@@ -114,11 +114,14 @@ test('unknown write lifetime falls back to the cheapest configured write premium
 });
 
 test('the reply limit leaves room for the host thinking tokens and keeps the total below the move', () => {
-  const budget = consultBudget(config, pair, { ...prices, outputLimit: 12_000 });
+  const budget = consultBudget(config, pair, prices);
   const packet = consultPacket({ pair, trigger: 'hard', prompt: 'Diagnose the routing problem.' }, budget.room);
-  assert.equal(consultPrice(packet.text, budget).maxTokens, 12_000 - 2048);
+  assert.equal(consultPrice(packet.finish(), budget).maxTokens, 64_000 - 2048);
   assert.equal(consultPrice('é'.repeat(budget.room), budget), null);
-  assert.equal(consultBudget(config, pair, { ...prices, outputLimit: 5_000 }).skip, 'budget');
+  assert.equal(
+    consultBudget(config, { ...pair, adviser: { ...pair.adviser, contextWindow: 5_000 } }, prices).skip,
+    'budget',
+  );
 });
 
 test('the cost frequency gate counts only attempted calls in this cache window', () => {
@@ -161,24 +164,27 @@ test('the bounded packet quotes just the newest usable evidence without secret o
       images: true,
       recent: ['Newest prompt', 'Older prompt'],
       paths: ['.env.local', 'vendor/credentials.json', 'x.bin', 'src/ok', '../outside'],
-      files: [
-        { path: 'src/secret', text: 'PRIVATE_FILE' },
-        { path: 'src/config', text: 'PASSWORD=PRIVATE_VALUE' },
-        { path: 'x.bin', text: '\x00src' },
-        { path: 'src/oversize', text: 'x'.repeat(50_000) },
-        { path: 'src/ok', text: 'hello' },
-      ],
       failure: { command: 'npm test', output: 'Exit code 1', edits: ['An edit'] },
     },
     1_000,
   );
-  const data = JSON.parse(packet.text);
+  for (const [path, text] of [
+    ['src/secret', 'PRIVATE_FILE'],
+    ['src/config', 'PASSWORD=PRIVATE_VALUE'],
+    ['x.bin', '\x00src'],
+    ['src/oversize', 'x'.repeat(50_000)],
+    ['src/ok', 'hello'],
+  ])
+    packet.addFile(path, text);
+  const built = packet.finish();
+  assert.ok(Buffer.byteLength(built) <= 1_000);
+  const data = JSON.parse(built);
   assert.match(data.note, /Images are not sent/);
   assert.deepEqual(data.recent, ['Newest prompt', 'Older prompt']);
   assert.deepEqual(data.paths, ['x.bin', 'src/ok']);
   assert.deepEqual(data.files, [{ path: 'src/ok', text: 'hello' }]);
   assert.deepEqual(data.failure, { command: 'npm test', output: 'Exit code 1', edits: ['An edit'] });
-  assert.doesNotMatch(packet.text, /PRIVATE_VALUE|PRIVATE_FILE/);
+  assert.doesNotMatch(built, /PRIVATE_VALUE|PRIVATE_FILE/);
   assert.equal(consultPacket({ pair, trigger: 'hard', prompt: 'hi' }, 3), null);
 });
 

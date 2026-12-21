@@ -35,13 +35,13 @@ test('only the incremental miss or write premium is avoided', () => {
 
 test('automatic caches use the assumed lifetime, or attempts since the last model move', () => {
   const main = sonnet.id;
-  const input = { now, model: main, switchUsd: 1, consultUsd: 0.4, lastMoveAt: now - 1_000 };
-  const recent = [{ at: now - 250, asked: true, usd: 0.8 }];
+  const input = { now, model: main, switchUsd: 1, consultUsd: 0.4, lastMoveAt: now - 1_000_000 };
+  const recent = [{ at: now - 450_000, asked: true, usd: 0.8 }];
   const withCache = (lifetimeMs) => ({
     ...config,
-    cache: { ...config.cache, mode: 'automatic', ttlMs: {}, lifetimeMs },
+    cache: { ...config.cache, mode: 'automatic', ttlMs: {}, lifetimeMs, warmMarginMs: 100_000 },
   });
-  assert.equal(consultant.consultFrequent(withCache(500), 'cost', recent, input), true);
+  assert.equal(consultant.consultFrequent(withCache(500_000), 'cost', recent, input), false);
   assert.equal(consultant.consultFrequent(withCache(undefined), 'cost', recent, input), true);
   assert.equal(consultant.consultFrequent(withCache(undefined), 'cost', recent, { ...input, lastMoveAt: now }), false);
 });
