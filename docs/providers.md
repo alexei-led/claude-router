@@ -20,7 +20,7 @@ Setting a provider name does not change Claude Code's endpoint, credentials or b
 Create the profile file once, in your Claude Code configuration directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`; when `HOME` is empty or unset, `~` means `USERPROFILE`, as on Windows). This command keeps a file that exists:
 
 ```sh
-f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/deepseek-router.json"; [ -e "$f" ] || echo '{}' > "$f"
+f="${CLAUDE_CONFIG_DIR:-${HOME:-$USERPROFILE}/.claude}/deepseek-router.json"; [ -e "$f" ] || echo '{}' > "$f"
 ```
 
 A file that holds only `{}` selects the built-in defaults. Add only the settings you want to change. Then start Claude Code with the name:

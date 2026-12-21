@@ -24,8 +24,8 @@ What crosses each boundary:
 
 - **Claude Code and Router.** Events go in. A changed `model` and `effort`, or an unchanged request, comes out. Router does not use Claude's credentials.
 - **Router and the classifier.** Clipped prompt and dialogue text goes out, with the classifier's own key. Tier, activity, phase and continuation come back. [Text sent to a classifier](#text-sent-to-a-classifier) has the limits.
-- **Router and the model provider.** Nothing. There is no gateway, port or helper process.
-- **Router and files.** Router reads the profile, project settings, agent definitions and the optional evidence overlay. The only file it writes is a trace export.
+- **Router and the model provider.** Nothing when the [consultant](#consultant) is off. There is no gateway, port or helper process. With the consultant on, Router asks Claude Code for one tool-less completion per consultation: the masked packet goes out, the advice comes back.
+- **Router and files.** Router reads the profile, project settings, agent definitions and the optional evidence overlay. With the consultant on, it also reads project files the session read or changed, for the packet. The only file it writes is a trace export.
 - **Router and `$.store`.** Counts, labels, routes, holds and preferences. The exception to "no text" is the first 300 characters of an API error message in a `failure` row.
 
 ## Request flow
@@ -451,7 +451,7 @@ A named adviser can also run when the selected model stays the same and no stron
 | Hard prompt | `prompt.submit` | Once per new, nonempty prompt from the composer, bridge or SDK. Commands, metadata and prompts already in a turn do not qualify. The first `turn.step` can reuse the early classifier result and route if the inputs still match. |
 | Repeated failure | `classic.PostToolBatch` | At the normal escalation threshold, Router matches a failed foreground Bash command against the main turn's tool IDs. It asks at most once for the same problem within the failure detector's window. If the failure repeats after advice, normal escalation applies. |
 
-When the feature is off, there is no early decision or extra read for it. An interactive session also needs a surface on which Router can show the waiting row.
+When the feature is off, `prompt.submit` and `classic.PostToolBatch` make no early decision and no extra read for it. Usage and `/router report` still read the consultation records, so a past history stays visible. An interactive session also needs a surface on which Router can show the waiting row.
 
 ```mermaid
 flowchart TD
