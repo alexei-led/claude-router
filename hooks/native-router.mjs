@@ -3968,26 +3968,7 @@ async function earlyConsult($, router, e, next, kind) {
   );
   if (!live()) return null;
   const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
-  const allHolds = await accountHoldsOf($, cfg);
-  const now = Date.now();
-  const accountHolds = withoutDueAccountHolds(allHolds, now);
-  const input = {
-    facts: { ...facts, planPressure: pressureAt(cfg, context, now) },
-    advice: result.advice,
-    nativeModel,
-    configured,
-    pin: null,
-    keyword: null,
-    contextKnown: context.known,
-    availableModels: settings.availableModels,
-    accountHolds,
-    now,
-    ownModel: adviceOutage(loop.noAdvice, result).ownModel,
-    held: heldIds(cfg, loop.held, accountHolds, now),
-    adviserHeld: heldIds(cfg, loop.held, allHolds, now),
-  };
-  const selected = selectEffortOrRoute(cfg, loop, input, nativeModel, null);
-  const pair = selected.decision.escalated ? null : pairAt(cfg, loop, selected, input, preview);
+  const pair = await hardConsultPair($, cfg, configured, loop, preview, settings, context, facts, result);
   const common = {
     configured,
     mode: cfg.routingMode?.mode,
@@ -3997,7 +3978,8 @@ async function earlyConsult($, router, e, next, kind) {
     live,
   };
   // A native-only constraint cannot be worked around with advice on the rejected current model.
-  if (!pair || (facts.hasImages && pair.from?.imageInput === false) || !live()) return { ...common, job: null };
+  if (!pair || (facts.hasImages && pair.from?.imageInput === false) || !live())
+    return { ...common, job: null, attach: false };
   const job = await askConsultant($, router, cfg, {
     pair,
     trigger: 'hard',
@@ -4012,7 +3994,42 @@ async function earlyConsult($, router, e, next, kind) {
     lastMoveAt: loop.modelChangedAt,
     spentBudget,
   }).catch(() => null);
-  return { ...common, job };
+  if (!job?.advice || !live()) return { ...common, job, attach: false };
+  const [freshSettings, freshContext] = await Promise.all([$.settings.read().catch(() => null), contextOf($, loop)]);
+  const refreshed = freshSettings
+    ? await hardConsultPair($, cfg, configured, loop, preview, freshSettings, freshContext, facts, result)
+    : null;
+  const attach = Boolean(
+    live() &&
+      refreshed &&
+      !refreshed.unavailable &&
+      refreshed.toModel === pair.toModel &&
+      samePhysicalModel(cfg, refreshed.fromModel, pair.fromModel, loop.resolutions),
+  );
+  return { ...common, job, attach };
+}
+
+async function hardConsultPair($, cfg, configured, loop, preview, settings, context, facts, result) {
+  const allHolds = await accountHoldsOf($, cfg);
+  const now = Date.now();
+  const accountHolds = withoutDueAccountHolds(allHolds, now);
+  const input = {
+    facts: { ...facts, contextTokens: context.tokens, planPressure: pressureAt(cfg, context, now) },
+    advice: result.advice,
+    nativeModel: preview.model,
+    configured,
+    pin: null,
+    keyword: null,
+    contextKnown: context.known,
+    availableModels: settings.availableModels,
+    accountHolds,
+    now,
+    ownModel: adviceOutage(loop.noAdvice, result).ownModel,
+    held: heldIds(cfg, loop.held, accountHolds, now),
+    adviserHeld: heldIds(cfg, loop.held, allHolds, now),
+  };
+  const selected = selectEffortOrRoute(cfg, loop, input, preview.model, null);
+  return selected.decision.escalated ? null : pairAt(cfg, loop, selected, input, preview);
 }
 
 function projectConsultPath(root, path) {
@@ -4217,7 +4234,9 @@ async function askConsultant($, router, cfg, plan) {
 // For hard prompts the model's response is provisional until the engine says it actually received the context.
 async function persistConsult($, router, job, accepted, log = true) {
   const { sessionId, resets, oldest, keepRecentUntil, contextTokens } = job;
-  const row = job.advice && !accepted ? { ...job.row, outcome: 'failed:unattached', followup: null } : job.row;
+  const readRow = () =>
+    job.advice && !accepted ? { ...job.row, outcome: 'failed:unattached', followup: null } : job.row;
+  let row = readRow();
   if (log) logConsult($, row, contextTokens);
   if (resets !== router.statsResets || (await $.session.id()) !== sessionId) return;
   if (
@@ -4225,7 +4244,10 @@ async function persistConsult($, router, job, accepted, log = true) {
       $,
       router,
       'consults',
-      (store, now) => recordConsult(store, row, now, false, { oldest, keepRecentUntil }),
+      (store, now) => {
+        row = readRow();
+        return recordConsult(store, row, now, false, { oldest, keepRecentUntil });
+      },
       sessionId,
     )
   )
@@ -4489,7 +4511,9 @@ async function settleConsultRows($, router, sessionId, turnId = /** @type {strin
   const held = router.ledgers.consults.own;
   if (held?.sessionId !== sessionId || !held.record.pending.length) return;
   const pending = held.record.pending.filter((row) =>
-    turnId === null ? !router.turnConfigs.has(row.turnId) : row.turnId === turnId,
+    turnId === null
+      ? !router.turnConfigs.has(row.turnId) && !router.origins.some((entry) => entry.early?.job?.row.id === row.id)
+      : row.turnId === turnId,
   );
   if (!pending.length) return;
   await loadDecisionRecord($, router);
@@ -4545,8 +4569,9 @@ async function submitPrompt($, router, e, next) {
   const early = await earlyConsult($, router, e, next, kind).catch(() => null);
   const ready = early?.live() ? early : null;
   const job = early?.job;
-  const advice = ready?.job?.advice;
-  const entry = { kind, started: false, early: ready, turnId: /** @type {string|null} */ (null) };
+  const advice = ready?.attach ? ready.job?.advice : null;
+  const routed = ready && !advice ? { ...ready, job: null } : ready;
+  const entry = { kind, started: false, early: routed, turnId: /** @type {string|null} */ (null) };
   const outer = router.submitting;
   router.submitting = entry;
   let accepted = false;
@@ -4555,7 +4580,12 @@ async function submitPrompt($, router, e, next) {
     accepted = Boolean(advice && result?.context?.includes(advice) && !result.drop);
     // biome-ignore lint/suspicious/noUnnecessaryConditions: turn.start sets started via router.submitting during next(e).
     if (!entry.started && typeof result?.text === 'string' && !result.drop)
-      router.origins = queueOrigin(router.origins, { kind: entry.kind, text: result.text, at: Date.now() });
+      router.origins = queueOrigin(router.origins, {
+        kind: entry.kind,
+        text: result.text,
+        at: Date.now(),
+        ...(accepted && ready ? { early: ready } : routed && { early: { ...routed, job: null } }),
+      });
     return result;
   } finally {
     if (router.submitting === entry) router.submitting = outer;
@@ -4566,7 +4596,7 @@ async function submitPrompt($, router, e, next) {
 async function finalizePromptConsult($, router, job, entry, accepted) {
   if (entry.turnId) job.row = { ...job.row, turnId: entry.turnId };
   if (accepted && entry.turnId) rememberConsultAdvice(router, job.row, job.text);
-  const recording = { ...job };
+  const recording = accepted ? job : { ...job };
   if (!accepted) job.advice = null;
   await persistConsult($, router, recording, accepted);
   if (accepted && entry.turnId && !router.turnConfigs.has(entry.turnId))
@@ -4600,6 +4630,12 @@ function addDecision(router, turnId, row) {
 // The origin of a turn starting with `text`: the submission whose next(e) is running, once, else the oldest queued one
 // with that text, else 'unknown'.
 function originOfTurn(router, e) {
+  const taken = takeOrigin(router.origins, e.text, Date.now());
+  if (taken.early?.job?.advice) {
+    router.origins = taken.queue;
+    bindConsultTurn(router, e.turnId, taken.early);
+    return taken.kind;
+  }
   const submitting = router.submitting;
   if (submitting && !submitting.started) {
     submitting.started = true;
@@ -4607,9 +4643,27 @@ function originOfTurn(router, e) {
     if (submitting.early) router.consultEarly.set(e.turnId, submitting.early);
     return submitting.kind;
   }
-  const taken = takeOrigin(router.origins, e.text, Date.now());
   router.origins = taken.queue;
+  if (taken.early) bindConsultTurn(router, e.turnId, taken.early);
   return taken.kind;
+}
+
+// SDK submissions can acknowledge next() before turn.start. Bind the acknowledged job and its pending row to
+// the actual turn using the same origin queue as queued input, not a speculative turn id.
+function bindConsultTurn(router, turnId, early) {
+  router.consultEarly.set(turnId, early);
+  const job = early.job;
+  if (!job?.advice) return;
+  job.row = { ...job.row, turnId };
+  rememberConsultAdvice(router, job.row, job.text);
+  const own = router.ledgers.consults.own;
+  if (own?.sessionId === job.sessionId) {
+    const record = own.record;
+    own.record = {
+      ...record,
+      pending: record.pending.map((row) => (row.id === job.row.id ? { ...row, turnId } : row)),
+    };
+  }
 }
 
 // A routed turn's route line: one record in `$.state`, one row placed at the transcript's end. Not for an interrupted
@@ -4750,6 +4804,7 @@ async function reportText($, router) {
       loaded.stored ||
       consultRows(router, sessionId).length > 0;
     const consults = readConsultant ? await ownRecord($, router, 'consults').catch(() => null) : null;
+    if (consults) await settleConsultRows($, router, sessionId).catch(() => {});
     const resetAt = await $.store.get(SAVINGS_RESET_KEY);
     if (
       (await $.session.id()) !== sessionId ||
@@ -6383,7 +6438,10 @@ async function* stepMain($, router, e, next) {
     router.sessionEpoch === next.sessionEpoch &&
     router.goalEpoch === next.goalEpoch &&
     router.offSwitches === offSwitches;
-  if (!(await ensureInitialized($, router))) return yield* next(e);
+  if (!e.agentId) next.sessionId = await $.session.id().catch(() => undefined);
+  const initialized = await ensureInitialized($, router);
+  if (!e.agentId && next.sessionId && next.current()) await restoreConsultTurn($, router, e, next.sessionId);
+  if (!initialized) return yield* next(e);
   if (e.agentId) return yield* stepAgent($, router, e, next);
   if (!next.current()) return yield* next(e);
   next.mainSerial = ++router.mainSerial;
@@ -6395,6 +6453,28 @@ async function* stepMain($, router, e, next) {
     router.mainInFlight -= 1;
     if (!router.mainInFlight) router.newHolds.clear();
   }
+}
+
+// Only an unloaded ledger can need recovery (e.g. a Mod reload between tool steps). A matching pending
+// row proves main-turn ownership for StopFailure, even when no new turn.start occurs.
+async function restoreConsultTurn($, router, e, sessionId) {
+  const epoch = router.sessionEpoch;
+  if (
+    router.ledgers.consults.own?.sessionId !== sessionId &&
+    (router.config.consultant.enabled ||
+      router.view?.consultSession?.since != null ||
+      (e.index > 0 && router.mainTurnId === null))
+  ) {
+    await ownRecord($, router, 'consults').catch(() => {});
+  }
+  if (
+    e.index > 0 &&
+    router.sessionEpoch === epoch &&
+    router.mainTurnId === null &&
+    router.ledgers.consults.own?.sessionId === sessionId &&
+    router.ledgers.consults.own.record.pending.some((row) => row.turnId === e.turnId)
+  )
+    Object.assign(router, { mainTurnId: e.turnId });
 }
 
 function activeAutoConfig(cfg, mode, view) {
@@ -6577,12 +6657,14 @@ async function* mainStep($, router, e, next) {
   const cfg = turn.config;
   next.autoConfig = activeAutoConfig(cfg, router.view?.mode, router.view);
   if (effortFirst(cfg) && !router.turnConfigs.has(e.turnId)) router.turnConfigs.set(e.turnId, turn);
-  const [sessionId, nativeModel, view] = await Promise.all([$.session.id(), $.session.model(), readView($, router)]);
+  const sessionId = next.sessionId ?? (await $.session.id());
+  // biome-ignore lint/nursery/useAtomicUpdates: the dispatch alone owns next throughout this read.
+  next.sessionId = sessionId;
+  const [nativeModel, view] = await Promise.all([$.session.model(), readView($, router)]);
   const saved = await savedMode($, router);
   if (!next.current()) return yield* next(e);
   const mode = saved ?? view.mode;
   next.autoConfig = activeAutoConfig(cfg, mode, view);
-  next.sessionId = sessionId;
   const freshTrace =
     router.traceFreshSession === sessionId ||
     (router.traceClearSession !== null && router.traceClearSession !== sessionId);

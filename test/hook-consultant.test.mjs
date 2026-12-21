@@ -250,6 +250,35 @@ test('an interactive session without a surface does not make a paid call', async
   assert.equal(rows(h).at(-1).outcome, 'skipped:unavailable');
 });
 
+async function deferredResume() {
+  const f = await setup();
+  f.messages.push(user('The earlier conversation was loaded by resume.'));
+  f.h.usage({ context: { tokens: 80_000, breakdown: { totalTokens: 80_000 } }, rateLimits: [] });
+  f.setTier('high');
+  const result = await f.h.submit({ text: PROMPT, origin: { kind: 'sdk' } });
+  assert.ok(result.context?.length);
+  assert.equal(f.h.loop(), undefined);
+  f.messages.push(user(result.text));
+  await f.h.event('turn.start', { turnId: 'fresh-resume', text: result.text });
+  await drain(f.h.step(routeStep('fresh-resume')));
+  return f;
+}
+
+test('a deferred SDK turn keeps the incumbent after first-resume advice', async () => {
+  const f = await deferredResume();
+  assert.equal(f.h.requests[0].model, SONNET);
+  assert.equal(f.calls.advice, 1);
+});
+
+test('a deferred SDK consultation is settled and visible after another resume', async () => {
+  const f = await deferredResume();
+  await f.h.event('turn.complete', { turnId: 'fresh-resume', isAborted: false });
+  const resumed = await setup({ preferences: f.h.preferences });
+  const { text } = await resumed.h.event('command.run', { command: 'router', args: 'report' });
+  assert.match(text, /Consultant: 1 asked · 1 advice · 1 held · 0 switched · 0 unseen/);
+  assert.deepEqual(resumed.h.preferences.get('consults:v1:s1').pending, []);
+});
+
 test('a resumed context can consult before the first observed request', async () => {
   const { h, main, calls, messages } = await setup();
   messages.push(user('Prior resumed work is in the conversation.'));
@@ -288,7 +317,7 @@ test('an incumbent that no longer fits the known context does not consult', asyn
   assert.equal(h.requests.at(-1).model, OPUS);
 });
 
-test('an incumbent removed during consultation cannot replace the selected route', async () => {
+test('an incumbent removed during consultation discards the advice before entry', async () => {
   const { h, warm, main, calls } = await setup({
     result: (_req, _opts, h) => {
       h.settings({ availableModels: ['opus'] });
@@ -296,11 +325,12 @@ test('an incumbent removed during consultation cannot replace the selected route
     },
   });
   await warm();
-  await main();
+  assert.equal((await main()).context, undefined);
   assert.equal(calls.completions.length, 1);
   assert.equal(h.requests.at(-1).model, OPUS);
   await h.event('turn.complete', { turnId: 't1', isAborted: false });
-  assert.equal(rows(h).at(-1).followup, 'switched');
+  assert.equal(rows(h).at(-1).outcome, 'failed:unattached');
+  assert.equal(rows(h).at(-1).followup, null);
 });
 
 test('a hard consultation without a first request settles as unseen', async () => {
