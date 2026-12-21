@@ -1313,13 +1313,13 @@ test('the failure route line is settled in its own turn and stays final after la
     { surface: 'desktop', viewport: { columns: 120 } },
   );
   const words = async () => texts(await line()).join(' ');
-  assert.match(await words(), /kept the model/);
+  assert.match(await words(), /no stronger model ran/);
   f.messages.push(user('Continue the fix.'));
   await f.h.event('turn.start', { turnId: 't2', text: 'Continue the fix.' });
   await f.run('t2', 0);
   assert.equal(f.h.requests.at(-1).model, OPUS);
   await f.h.event('turn.complete', { turnId: 't2', isAborted: false });
-  assert.match(await words(), /kept the model/);
+  assert.match(await words(), /no stronger model ran/);
   assert.equal(totals(f.h).held, 1);
 });
 

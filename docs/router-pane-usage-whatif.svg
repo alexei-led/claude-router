@@ -180,15 +180,15 @@
 <text x="24.0" y="1060" fill="#7c7c7c" xml:space="preserve">consultant on · asks Opus 5.5 · xhigh</text>
 <text x="24.0" y="1079" fill="#d0d0d0" xml:space="preserve">4 asked</text>
 <text x="78.6" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="102.0" y="1079" fill="#87d787" xml:space="preserve">1 kept the model</text>
-<text x="226.8" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="250.2" y="1079" fill="#d7af5f" xml:space="preserve">1 switched after advice</text>
-<text x="429.6" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="453.0" y="1079" fill="#d7af5f" xml:space="preserve">2 failed</text>
-<text x="515.4" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="538.8" y="1079" fill="#d0d0d0" xml:space="preserve">1 skipped</text>
+<text x="102.0" y="1079" fill="#87d787" xml:space="preserve">1 held</text>
+<text x="148.8" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="172.2" y="1079" fill="#d7af5f" xml:space="preserve">1 switched after advice</text>
+<text x="351.6" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="375.0" y="1079" fill="#d7af5f" xml:space="preserve">2 failed</text>
+<text x="437.4" y="1079" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="460.8" y="1079" fill="#d0d0d0" xml:space="preserve">1 skipped</text>
 <text x="24.0" y="1098" fill="#d0d0d0" xml:space="preserve">advice ≈$1.08</text>
-<text x="24.0" y="1117" fill="#7c7c7c" xml:space="preserve">                   asked  kept  switched      cost</text>
+<text x="24.0" y="1117" fill="#7c7c7c" xml:space="preserve">                   asked  held  switched      cost</text>
 <text x="24.0" y="1136" fill="#d0d0d0" xml:space="preserve">Hard prompt            3     1         0    ≈$0.68</text>
 <text x="24.0" y="1155" fill="#d0d0d0" xml:space="preserve">Repeated failure       1     0         1    ≈$0.40</text>
 <text x="24.0" y="1174" fill="#7c7c7c" xml:space="preserve">skipped: switch cheaper than advice 1</text>
