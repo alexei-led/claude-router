@@ -355,17 +355,6 @@ Box flexDirection="column"
     "  configured API rates"
   Text
     " "
-  Box
-    Text color="suggestion" weight="semibold"
-      "CONSULTANT"
-    Text dimColor=true
-      " · month"
-  Text dimColor=true
-    "consultant off"
-  Text dimColor=true
-    "No consultations this month."
-  Text
-    " "
   Text dimColor=true
     "  ≈$ = tokens × configured API rates (list/custom)"
   Text dimColor=true
