@@ -83,13 +83,13 @@ The conversation itself is not sent.
 
 ## Outcomes and records
 
-Outcomes: `advice`, then `held` if Router kept the model, `switched` if it later moved, or `unseen` if Router did not observe a result before the decision retention horizon. A failure consultation can stay pending across turns until the failure leaves the recent history or a repeat causes a move. Also `skipped:cheaper|frequent|budget|user|unavailable` and `failed:timeout|error|empty|stopped|unattached`.
+Outcomes: `advice`, then, at the end of the advised turn, `held` if no main request to a stronger model ran after the advice, `switched` if one did, or `unseen` if none ran or a model it used has no `strength` (simplified on 2026-12-21: no cross-turn follow-ups). Also `skipped:cheaper|frequent|budget|user|unavailable` and `failed:timeout|error|empty|stopped|unattached`.
 
-- Ledger `consults:v1:<session>`, by local day, registered in `LEDGERS` (`lib/ledgers.mjs`) so that folds, Delete history and retention work as for `usage`. Cells are keyed `trigger|model@effort` with sums of asked, advice, held, switched, unseen, failed, USD, tokens, timing and avoided cost, plus skips by reason.
-- Rows of kind `consult` in `decisions:v1` show the trigger, model, effort, outcome, follow-up, USD, timing, token counts and avoided cost. The consultation ledger keeps pending follow-ups and the frequency window independently of the bounded decision list, so a resume or a busy turn does not erase them. Keep the longest configured frequency window; without a known cache lifetime, the session's bounded record retention applies. Expire unseen follow-ups on resume or fold.
-- One debug log line per consultation: `router consult {trigger, model, effort, outcome, ms, usd, avoidedUsd, contextTokens}`. No prompt, advice or file name.
+- Ledger `consults:v1:<session>`, by local day, registered in `LEDGERS` (`lib/ledgers.mjs`) so that folds, Delete history and retention work as for `usage`. Cells are keyed `trigger|model@effort` with sums of asked, advice, held, switched, unseen, failed, USD, tokens and timing, plus skips by reason.
+- Rows of kind `consult` in `decisions:v1` show the trigger, model, effort, outcome, follow-up, USD, timing and token counts. The consultation ledger keeps pending follow-ups and the frequency window independently of the bounded decision list, so a resume or a busy turn does not erase them. Keep the longest configured frequency window; without a known cache lifetime, the session's bounded record retention applies. Expire unseen follow-ups on resume or fold.
+- One debug log line per consultation: `router consult {trigger, model, effort, outcome, ms, usd, contextTokens}`. No prompt, advice or file name.
 - Claude Code stores advice attached to the prompt or tool batch in its transcript, like any context. Router keeps its own copy for Now and the route line in session memory only. Router writes no advice text to its store, log or report.
-- Cost: the consultant is a row of its own in Usage. It counts in the total and in "vs unrouted", because without Router there would be no consultation. `avoidedUsd` is shown as an estimate.
+- Cost: the consultant is a row of its own in Usage. It counts in the total and in "vs unrouted", because without Router there would be no consultation. Router shows no estimate of avoided cost: it reports only what it observed (owner decision, 2026-12-21).
 - `/router report`: counts and costs only, as for other decisions.
 
 ## UI (variant A)
@@ -97,10 +97,10 @@ Outcomes: `advice`, then `held` if Router kept the model, `switched` if it later
 The owner chose this layout from three prototypes: settings where Mode and Credits are, cost where main and agents are, and each consultation next to its decision.
 
 - Policy: a Consultant block after Credits. On/off is saved at once. When, model, effort and switchWhen go through the draft and Save. Choices: hard prompts and repeated failures / hard prompts / repeated failures; the model Router would move to / each allowed model; its effort / each level; advice costs more than a switch / never. A saved `{count, minutes}` shows as text "from the file". A muted line names the current pair, for example "now: Sonnet 5.5 asks Opus 5.5 · xhigh".
-- Usage: a `consultant · N` row in the cost table between agents and the total, and a CONSULTANT section next to SUBAGENTS: asked, kept the model, switched anyway, skipped, advice cost, avoided writes (estimate), and a table by trigger. Same periods as Usage.
+- Usage: a `consultant · N` row in the cost table between agents and the total, and a CONSULTANT section next to SUBAGENTS: asked, held, switched, unseen, skipped, advice cost and duration, and a table by trigger (no avoided-cost estimate since 2026-12-21). Same periods as Usage.
 - Now: decision rows marked `◆`, with `[ Advice ]`, which opens the advice text.
 - Band: the waiting row with `[ Skip ]`.
-- Route line under the turn: `◆ advice from <model> ≈$0.34 · kept the model · switch ≈$2.52 avoided`, and the other outcomes. The line opens to the advice text.
+- Route line under the turn: `◆ advice from <model> ≈$0.34` with its observed outcome, and the other outcomes. The line opens to the advice text.
 - Terminal and graphical renderers both. Regenerate `docs/router-pane-*.svg` and the desktop images.
 
 ## Floor
