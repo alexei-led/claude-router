@@ -62,18 +62,19 @@ sequenceDiagram
 | Event | What the hook does |
 | --- | --- |
 | `session.start` | Loads the settings, then reads `$.store` records from a timer so the start does not wait |
-| `prompt.submit` | Remembers the prompt's origin. The prompt passes unchanged |
+| `prompt.submit` | Remembers the prompt's origin and can attach [consultant advice](#consultant) before the first step |
 | `turn.start` | Fixes the turn's config and routing mode, and drops the cached account holds |
 | `turn.step` | Routes a main step. A subagent step passes unchanged |
 | `agent.spawn` | Chooses one model for a [subagent](#subagents) |
 | `turn.complete` | Ends reviews, places the route line, writes the records, and can run a failed turn again |
+| `classic.PostToolBatch` | Can attach consultant advice after a [repeated command failure](#when-router-asks) |
 | `classic.StopFailure` | Classifies an API error and holds a model or an account |
 | `session.compact` | Resets the history evidence after a committed main compaction |
 | `session.end` | Flushes counts and traces |
 | `/model`, `config.set`, `classic.PostModelSwitch` | Turns routing off after a person selects a model. `/model` alone does so only when it names the running model, as that raises no switch |
 | `ui.render` | Draws the band, pane, route line, footer label and spinner text |
 
-A turn is classified once, at its first step. Later steps reuse the decision. Every `reviewEveryRequests` requests, a background review asks again, and no step waits for it.
+Initial classification normally runs at the first step. [Consultant](#when-router-asks) can run it at prompt submission instead. Every `reviewEveryRequests` requests, a background review asks again, and no step waits for it.
 
 ### Text sent to a classifier
 
@@ -161,7 +162,7 @@ The arrows show the main imports. Every function that takes `$` stays in the hoo
 | `failover.mjs` | What an API error holds, for how long, and when to probe |
 | `holds.mjs` | Holds as the pane, band and commands name them |
 | `subagents.mjs` | The spawn decision and its counts |
-| `consultant.mjs` (planned) | [Consultant](#consultant) eligibility, pricing, and context packet |
+| `consultant.mjs` | [Consultant](#consultant) eligibility, cost estimates, context packet and ledger |
 | **Config** | |
 | `config.mjs` | Defaults, validation and `MIN_CLAUDE_CODE` |
 | `project-routing.mjs` | Project files and pane overrides on top of the profile |
@@ -370,7 +371,7 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 | `holds/<account>` | An account hold | Until an answer, a release or a newer hold |
 | `usage:v1:<session>` | Priced replies by day | 400 days, 1,000 other sessions |
 | `subagents:v1:<session>` | Subagent counts by day | 400 days |
-| `consults:v1:<session>` (planned) | Consultation counts and costs by local day | Folds and clears like usage |
+| `consults:v1:<session>` | Consultation counts and costs by local day, recent calls and pending follow-ups | Same retention, folding and reset rules as usage |
 | `activity:goals:v1:<session>` | Goal and tool counts | Until **Delete history** |
 | `activity:metrics:v1:<session>` | Latency, unpriced and cheaper-move counts | Until **Delete history** |
 | `<prefix>archive:<session>` | Folded records of finished sessions | As its kind |
@@ -437,66 +438,79 @@ Each routed or passed spawn gets a record. Its replies are priced on the model t
 
 ## Consultant
 
-This section describes the [planned design](plans/consultant/plan.md). See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
-
-A consultation is one request for advice from another model. The main turn keeps its model and can raise its effort. Router compares the cost of that request with the cost of writing the main cache on the new model and again on the way back.
+A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
 
 ### When Router asks
 
-Router must be on, use Table or Auto, and have the trigger enabled. Shadow does not consult. The original decision must be a move to a stronger model. A pin, user model choice, forced move, downgrade or same-model effort increase does not qualify. At the top model, a consultation requires an explicit consultant model. The consultant must be available to Claude Code and not held. See [configuration](configuration.md#consultant) for model and effort selection.
+Routing and the trigger must be on in Table or Auto. Shadow does not consult. An eligible move is to a different physical model with a higher configured strength. Pins, keywords, effort overrides, forced moves, fallbacks and downgrades do not qualify. The adviser must be a different model from the main model. It must be allowed by Claude Code and not held.
+
+A named adviser can also run when the selected model stays the same and no stronger route is available. This covers a `high` classifier choice with no stronger allowed, unheld model, or a failure decision of `escalation-exhausted`. This exception avoids no switch and does not use the price gates. The custom count rule still applies.
 
 | Trigger | Hook | Limit |
 | --- | --- | --- |
-| Hard prompt | `prompt.submit` | Once per typed prompt that starts a turn. Commands, metadata and prompts already in a turn do not qualify. The first `turn.step` reuses the early decision and does not classify again. |
-| Repeated failure | `classic.PostToolBatch` | Once per failing problem at the normal escalation threshold. If the same failure recurs after advice, normal escalation applies. |
+| Hard prompt | `prompt.submit` | Once per new, nonempty prompt from the composer, bridge or SDK. Commands, metadata and prompts already in a turn do not qualify. The first `turn.step` can reuse the early classifier result and route if the inputs still match. |
+| Repeated failure | `classic.PostToolBatch` | At the normal escalation threshold, Router matches a failed foreground Bash command against the main turn's tool IDs. It asks at most once for the same problem within the failure detector's window. If the failure repeats after advice, normal escalation applies. |
 
-When the feature is off, there is no early decision and no extra read for it. In an interactive session, Router also needs a visible waiting row so you can skip the call.
+When the feature is off, there is no early decision or extra read for it. An interactive session also needs a surface on which Router can show the waiting row.
 
 ```mermaid
 flowchart TD
-  E["Normal route decision"] --> Q{"Eligible and<br/>cheaper to ask?"}
+  E["Normal route decision"] --> Q{"Eligible to ask?"}
   Q -->|"no"| R["Use the normal route"]
-  Q -->|"yes"| B["Build the packet"]
-  B --> C["Tool-less completion"]
+  Q -->|"yes"| B["Check limits<br/>Build the packet"]
+  B -->|"skip"| R2["Use the normal route"]
+  B -->|"ask"| C["Tool-less completion"]
   C -->|"advice"| H["Attach advice<br/>Keep main model"]
-  C -->|"skip or failure"| F["Use the normal route"]
+  C -->|"skip or failure"| F["Normal route<br/>if still active"]
   classDef core fill:#ecfdf5,stroke:#059669,color:#064e3b
   classDef ext fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
   classDef stay fill:#f1f5f9,stroke:#64748b,color:#0f172a
   class E,Q,B core
   class C ext
-  class R,H,F stay
+  class R,R2,H,F stay
 ```
 
 ### Price and frequency
 
-| Estimate | Calculation |
-| --- | --- |
-| Switch cost | The last main request's context tokens times the sum of the two models' write prices per token. Router uses the observed cache lifetime or the cheapest configured write when it is unknown. |
-| Advice cost | Packet input tokens times the consultant's input price per token, plus expected reply tokens times its output price per token. Router uses the profile's median from past consultations or starts with 6,600 tokens from the Stage 4 trial. |
-| Reply limit | The remaining switch budget after pricing the packet, divided by the output price per token and capped by the model's output limit. |
+Router estimates the extra cache cost of a switch and return over a warm read. It multiplies the last main request's context tokens by the sum of the premiums for the two models. Each premium is at least zero. Router prices both legs with `ratesAt`, which accounts for context size and off-peak prices.
 
-If the estimated advice is not cheaper, or the limit cannot fit the expected reply, Router uses the normal route. With the price-based frequency rule, Router also adds this session's advice costs within the last cache lifetime. If the sum with the next estimated call exceeds the switch cost, Router uses the normal route. The other [frequency options](configuration.md#consultant) replace only this second test, not the cost limit on each call.
+| Cache policy | Extra price per token for that leg |
+| --- | --- |
+| `explicit` | Cache-write price minus cache-read price. Use the observed lifetime, or the cheapest configured write when it is unknown. |
+| `automatic` | Uncached input price minus cache-read price for the lost read. |
+| `disabled` | Zero. There is no warm cache to lose. |
+
+Advice cost is estimated input plus expected output. Router estimates input from the profile's observed UTF-8 bytes per token. It starts at one byte per token. For output it uses the profile's median from past consultations or starts at 6,600 tokens from Stage 4. The request limit accounts for the host's thinking allowance, completion ceiling and the consultant's context window. For a normal move, the estimate must be strictly below the switch cost and leave enough room for the expected reply. A model with a lower output ceiling can still reject the call.
+
+With `switchWhen: "cost"`, Router adds the estimated next call to this session's recent call costs. It uses an estimate for a past call when usage is missing. If the total exceeds the switch cost, Router uses the normal route. The window uses the current model's cache lifetime. For an explicit cache it uses the observed lifetime or the configured five-minute entry. For an automatic cache it uses the configured lifetime less the warm margin. If no usable lifetime is known, the window starts at the last main-model move.
+
+The count rule uses its own time window. It counts calls that started, including calls you skipped after they began. A skip before a call does not count. See [configuration](configuration.md#consultant) for the available rules.
 
 ### Context and delivery
 
-Router calls `$.model.complete` once without tools. It sends read-only adviser instructions and a note about the main route and trigger. It includes the current user prompt, recent user prompts trimmed newest first, and paths of files the session read or changed. It then adds current file contents, newest first, up to the packet budget. It reads only inside the project root. It skips binary files and files matched by the classifier's secret rules. For a failure, it includes the failed command, the tail of its output and recent edits.
+Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
 
-Router does not send images or the full conversation. The filter is not a guarantee that allowed text contains no secrets. Do not enable the feature for work that must not send these inputs to the consultant model.
+Router always masks the current and recent prompts, command and output with the classifier's secret patterns. It rejects secret-like paths, binary files and file text that matches those patterns. It checks that each file is inside the project root and that its resolved path, size and modification time still match after the read. It rejects symbolic links. Edits with secret-like text are omitted.
 
-Before a hard turn, the hook attaches advice to `prompt.submit` context. On failure, it attaches advice as `classic.PostToolBatch` additional context. Claude Code keeps the attached text in its transcript. Router marks the advice as unchecked. The main turn uses the highest effort its route offers for that rating, capped by the current model.
+Router does not send images or the full conversation. Pattern checks can miss secrets. Do not enable the consultant for work that must not share these inputs with its model.
 
-The wait for this completion does not count against the hook budget in the [floor probes](reports/consultant-stage4.md#claude-code-api-probes). A separate abort cancels just the consultation. The [waiting controls](user-guide.md#consultant) explain Skip and Esc.
+Before a hard turn, Router attaches advice to `prompt.submit` context. On failure, it attaches advice as `classic.PostToolBatch` additional context. Claude Code stores the attached text in its transcript. Router labels it unchecked. The main turn keeps the current model and uses the highest supported effort among its current effort and configured routes up to the chosen tier.
+
+Router checks the remaining hook budget before calling. In the [floor probes](reports/consultant-stage4.md#claude-code-api-probes), time spent waiting for the completion did not count against that budget. A new user prompt cancels a consultation still waiting on the prior prompt. See the [waiting controls](user-guide.md#consultant) for the difference between Skip and Esc.
 
 ### Outcomes and records
 
 | Outcome | Meaning |
 | --- | --- |
-| `advice` | The main turn got advice and kept its model at first. The follow-up is `held` if it stays, or `switched` if it moves anyway. |
+| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays or `switched` if it moves anyway. |
 | `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. |
-| `failed:timeout\|error\|empty` | No usable advice came back. Router follows the normal decision. |
+| `failed:timeout\|error\|empty` | No usable reply came back. Router follows the normal decision. |
+| `failed:stopped` | The host stopped the request or it was superseded while the adviser was running. |
+| `failed:unattached` | The adviser answered, but Router could not attach the advice. For example, another prompt hook removed the context or dropped the prompt. |
 
-Router keeps the text for the pane and route line in session memory. It does not write prompts, advice or file names to its store, debug log or report. The ledger groups daily counts, costs, token use and duration by trigger, model and effort. The `consult` rows in `decisions:v1` link outcomes to turns. A pending follow-up survives a resume. The debug log uses `router consult` for numeric and outcome records. See [evaluation](evaluation.md#read-the-report) for interpreting the counts and costs.
+Router keeps its copy of the advice for the pane and route line in session memory. Consultation records and logs contain no prompts, advice or file names. The ledger groups daily counts, costs, tokens and duration by trigger, model and effort. It also keeps recent calls for the frequency check and pending follow-ups, independent of the bounded decision list.
+
+The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts, cost and avoided-cost estimate. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost, avoided-cost estimate and main context size. The ledger counts avoided cost only after the advice has held and the main request ran. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
 
 ## Failure handling
 
@@ -514,7 +528,7 @@ Router fails open. If it cannot decide, the request goes out as Claude Code buil
 | `auto` finds no route, and `autoUse` forbids the session model | The step ends with a message. No request goes out |
 | Claude Code falls back to another model | The rest of the turn stays native. The next turn routes |
 | Spawn hook fails | The agent starts with Claude Code's model |
-| Consultation returns no usable advice (planned) | Follow the [normal routing decision](#outcomes-and-records) |
+| Consultation returns no usable advice | Follow the [normal routing decision](#outcomes-and-records) if the turn is still active |
 | Count or decision write fails | That turn's rows can be lost. The turn continues |
 
 ### Classifier failures
@@ -593,7 +607,7 @@ Every dollar figure is a list-price estimate. Classifier calls are not included.
 | Which rates | `ratesAt`: list price, times `longContext` above its threshold, times `offPeak` outside peak hours |
 | What a switch costs | The candidate's highest input bound minus the current route's lowest |
 | When it pays back | Cache-read and output savings over `downgradeHorizonTurns` |
-| When advice costs less (planned) | [Consultant price and frequency rules](#price-and-frequency) |
+| When advice costs less | [Consultant price and frequency rules](#price-and-frequency) |
 
 - A substituted model gets no cache credit for the requested route.
 - If a request is under 80% of the last one's size, all cache observations are dropped.

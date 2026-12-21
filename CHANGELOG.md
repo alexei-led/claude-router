@@ -4,7 +4,7 @@
 
 ### Changes
 
-- Planned: Turn on the consultant to ask a stronger model for advice instead of switching on some hard prompts or repeated failures.
+- Turn on **Consultant** in **Policy** to ask another model for advice instead of switching on some hard prompts or repeated command failures.
 - On Windows, Router reads your profile and saves pane changes even when HOME is not set.
 - Router uses the same prompt-cache lifetime to track cache warmth and estimate the cost of a reply, even if the setting changes mid-reply.
 - `/router trace export` exports readable traces and reports how many unreadable records it skipped without deleting them.

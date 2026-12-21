@@ -188,7 +188,7 @@ SESSION  since 14:18 · 86 replies · 6 agents · 9 switches  ● 1 running  [ b
         ▂▄ 41   ▂▄▆ 12   ▂▄▆█ 33
 ```
 
-- **main** compares the main thread with your model. **agents** compares subagents with Claude Code's picks. The two differences add up to the total difference.
+- **main** compares the main thread with your model. **agents** compares subagents with Claude Code's picks. The total difference also includes any [consultant cost](#consultant).
 - **tiers** shows one cell per reply, up to 48. Past that, cells merge in pairs. A dot marks a reply that routing did not serve.
 - Before the tenth main reply a line says `3 replies so far: one model switch can still move this a lot`.
 - `▲ switches cost more than they saved` means cache rebuilds cost more than the cheaper models saved. **Policy** raises the bar for a switch.
@@ -225,7 +225,7 @@ Select a cell with the pointer or Tab and Enter. Cells read `model·effort`, suc
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-policy-dark.png">
-  <img src="images/desktop-pane-policy-light.png" alt="The Policy tab: cards for routing mode and start tier, switching down, switching up, activities and credits, each with a control and one line of help, the profile settings file path, and an unsaved change with Discard and Save." width="560">
+  <img src="images/desktop-pane-policy-light.png" alt="The Policy tab: cards for routing mode and start tier, switching down, switching up, activities, credits and Consultant, with controls and short help, the profile settings file path, and an unsaved change with Discard and Save." width="560">
 </picture>
 
 | Control | Values | Effect |
@@ -267,10 +267,10 @@ See [Choose the classifier](#choose-the-classifier) to switch.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-usage-dark.png">
-  <img src="images/desktop-pane-usage-light.png" alt="The Usage tab over 7 days: period buttons, a summary table of cost against unrouted, a cost trend, a breakdown by activity, a worth-a-look note with a Routes button, a subagents section and Delete history." width="560">
+  <img src="images/desktop-pane-usage-light.png" alt="The Usage tab over 7 days: period buttons, a summary table of cost against unrouted, a cost trend, a breakdown by activity, a worth-a-look note with a Routes button, Subagents and Consultant sections, and Delete history." width="560">
 </picture>
 
-The tab reads top down: period, summary, trend, breakdown, worth a look, cache writes, subagents, about these numbers, **Delete history**. In a terminal **Delete history** is under the period, so a short pane still shows it. See [Compare routing with no routing](#compare-routing-with-no-routing).
+The tab reads top down: period, summary, trend, breakdown, worth a look, cache writes, subagents, [consultant](#consultant), about these numbers, **Delete history**. In a terminal **Delete history** is under the period, so a short pane still shows it. See [Compare routing with no routing](#compare-routing-with-no-routing).
 
 ### Save and undo changes
 
@@ -378,16 +378,16 @@ A mode moves each tier's route one step toward cost or quality. A pin and a `mic
 
 ### Consultant
 
-This section describes planned controls. A consultant gives the main model advice instead of taking over the turn. Before you enable it, read [what Router sends](architecture.md#context-and-delivery). A call can send prompt text and recent file contents to the consultant model.
+A consultant gives the main model advice instead of taking over the turn. Before you turn it on, read [what Router sends](architecture.md#context-and-delivery). A call can send prompt text and recent file contents to the consultant model.
 
 | Where | What you can do |
 | --- | --- |
-| **Policy**, after Credits | Enable or disable **Consultant**. On/off saves at once with **Undo**. Choose the triggers, model, effort and frequency rule, then select **Save**. The current pair shows which model asks which. A custom count and interval from the file show as `from the file`. |
-| Status band | While Router waits, read the model, trigger and elapsed time. Select **Skip** to use the normal route without advice. Esc stops the prompt. |
-| **Now** and the route line | A ◆ marks a consultation. Select **Advice** in Now or expand the route line to read the advice, when available. |
-| **Usage** | See the consultant cost in the cost table and the outcomes in **CONSULTANT** for the selected period. See [how to read the numbers](evaluation.md#read-the-report). |
+| **Policy**, after Credits | Set **Consultant** to **On** or **Off**. It saves at once with **Undo**. Change **Ask on**, **Ask**, **Effort** and **Switch when** with **Save**. When available, `now:` previews the model pair and effort. A custom count and interval show as `from the file`. |
+| Status band | While Router waits, `◆ consulting` shows the model, effort, trigger and elapsed time as space allows. Select **Skip** to continue without advice on the normal route. Esc stops the turn or prompt. |
+| **Now** and the route line | A ◆ marks a consultation. To read its unchecked advice, select **Advice** in Now or **◆ advice** on the route line. The button needs a copy still in memory. After a reload, the outcome can remain without the button. |
+| **Usage** | The cost table lists `consultant · N` when calls ran. The **Consultant** section (**CONSULTANT** in the terminal) shows outcomes, costs, estimated avoided writes and a breakdown by trigger for the selected period. |
 
-For a session without a pane, use the [profile settings](configuration.md#consultant) and `/router report`. The timeout limits the wait when you cannot select Skip.
+For headless use, enable the consultant in the [profile](configuration.md#consultant). The completion timeout limits the wait when **Skip** is unavailable. Use `/router report` to [read the session totals](evaluation.md#consultant-in-the-session-report).
 
 ### Move one turn with a prompt keyword
 
@@ -424,7 +424,7 @@ If Opus replied at `high`, `/router effort up` requests Opus at `xhigh` for the 
 
 After a routed turn the router can add one dim row to the transcript in the band's words: `▂▄▆█ Sonnet 5.5 · high  ↓ cheaper fits  code`. A narrow window drops classifier support, then activity, then reason.
 
-- `/router line moves` (default) adds the row when the model or effort changed, and on the first routed turn.
+- `/router line moves` (default) adds the row on the first routed turn, after a model or effort change, or when a [consultation](#consultant) was recorded for the turn.
 - `/router line all` adds it after every routed turn. `off` never.
 
 No row appears for an interrupted turn, a subagent turn or a turn with routing off. The model never reads the row. `claude --resume` does not bring it back. The setting has no pane control and persists across sessions.
@@ -433,7 +433,7 @@ No row appears for an interrupted turn, a subagent turn or a turn with routing o
 
 `/router report` prints a local summary you can paste into an issue. It contains counts and cost estimates, not prompts, file names, model names or error messages. **Delete history** resets the counts.
 
-The estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. No priced replies means the cost is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
+The main estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. The report lists [consultant counts and costs](evaluation.md#consultant-in-the-session-report) separately. Without priced main replies, the main estimate is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
 
 `/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares when available, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. It holds no prompt, tool or file text. Rows based on tool activity do not show `asked`, because they did not ask the classifier.
 
@@ -508,9 +508,10 @@ agents · 15                 ≈$5.60         −$0.51      ≈$6.11
 | stronger models | Extra cost of replies on stronger models. Shown only when not zero |
 | cache rebuilds | Cost of rewriting the cache after a model switch, and its share of the saving |
 | agents | Subagents against the same tokens on Claude Code's pick |
+| consultant | [Consultant calls](#consultant) against zero unrouted cost |
 | total | The period's cost, difference and unrouted cost |
 
-Each row reads across: cost minus unrouted equals the difference. Down the table, main and agents make the total, and the three main parts make main's difference. A profile that mixes plan and credits models adds `credits estimate` under the total.
+Each row reads across: cost minus unrouted equals the difference. Down the table, main, agents and consultant calls make the total. The three main parts make the difference for the main replies. A profile that mixes plan and credits models adds `credits estimate` under the total.
 
 When replies have no comparison, the tab says `3 of 20 replies have no comparison: no saving is shown.` and shows cost alone. This is common with automatic provider caches. **What if** stays unavailable then. An effort-only profile says `Effort routing on one model: no saving is estimated`.
 
@@ -544,7 +545,7 @@ These figures hold tokens and output length the same, although another model can
 
 ## When a model fails
 
-The planned [consultant](#consultant) can advise before a move after repeated tool failures. It does not replace the holds and retries for API errors below.
+The [consultant](#consultant) can advise after a [repeated command failure](architecture.md#when-router-asks). It does not replace the holds and retries for API errors below.
 
 When a turn ends on an API error that is the model's fault, the router holds something out of routing and runs another model. A toast says so once: `Opus 5.5 held out of routing: overloaded, 5 min`.
 

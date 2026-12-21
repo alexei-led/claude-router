@@ -32,10 +32,11 @@ Method, per main reply that routing chose:
 | Yours    | The same tokens on the model `/model` selected, at the session effort, with a simulated cache that never switched     |
 | Parts    | Model price (cheaper or stronger than yours) plus the cache cost of switches. They sum to the difference              |
 | Subagent | Its own tokens on the routed model, and on the model Claude Code would have used                                      |
+| Consultant | Reported usage on the adviser model. The unrouted side has no consultant request. |
 
 Rules:
 
-- A session that stays on your model shows exactly $0.00.
+- A session that stays on your model and effort has no main-reply savings. Consultant calls can still add to the routed total.
 - Prices come from `ratesAt`, so a model with a long-context multiplier is priced with it on a long prompt.
 - Cache writes use the lifetime Claude Code gives the main conversation. [Cache and cost](architecture.md#cache-and-cost) lists the rules in order.
 - Each turn uses the routing settings frozen for it, including [project settings](configuration.md#project-routing-settings). A pane save changes later turns only.
@@ -341,7 +342,9 @@ Limits that always apply:
 
 #### Consultant in the session report
 
-The planned consultant section of `/router report` is a session summary, not a replay result. Advice cost counts in the routed total. The unrouted baseline has no consultant. Avoided writes are estimates for the switches that advice prevented, not credits or a second deduction. A `held` outcome means the model stayed. It does not prove that the advice fixed the task. See [consultation outcomes](architecture.md#outcomes-and-records) for the other counts.
+The `Consultant:` line in `/router report` shows this session's calls, advice, holds, switches, failures and estimates. It lists consultant cost separately from estimated main-reply cost. `Consultant skipped:` lists skip counts by reason. The report does not print prompt or advice text.
+
+In Usage, consultant cost counts in the routed total and in the difference against unrouted. The **Consultant** section shows estimated cache cost avoided and a net estimate. Neither is a credit or a deduction from the routed total. A `held` outcome means Router saw no model switch after advice. It does not establish task success. See [consultation outcomes](architecture.md#outcomes-and-records) for the other counts.
 
 ## Benchmark harness
 
