@@ -185,7 +185,7 @@
 <text x="367.2" y="614" fill="#7c7c7c" xml:space="preserve"> 34 s</text>
 <rect x="421.8" y="600" width="62.4" height="18" rx="4" fill="#2e3340"/>
 <text x="421.8" y="614" fill="#d0d0d0" xml:space="preserve">[ Skip ]</text>
-<text x="484.2" y="614" fill="#7c7c7c" xml:space="preserve"> esc</text>
-<rect x="531.0" y="600" width="78.0" height="18" rx="4" fill="#2e3340"/>
-<text x="531.0" y="614" fill="#d0d0d0" xml:space="preserve">[ Router ]</text>
+<text x="484.2" y="614" fill="#7c7c7c" xml:space="preserve"> · esc stops the prompt</text>
+<rect x="679.2" y="600" width="78.0" height="18" rx="4" fill="#2e3340"/>
+<text x="679.2" y="614" fill="#d0d0d0" xml:space="preserve">[ Router ]</text>
 </svg>

@@ -199,11 +199,11 @@
 <text x="78.6" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="102.0" y="1117" fill="#87d787" xml:space="preserve">1 kept the model</text>
 <text x="226.8" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="250.2" y="1117" fill="#d7af5f" xml:space="preserve">1 switched anyway</text>
-<text x="382.8" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="406.2" y="1117" fill="#d0d0d0" xml:space="preserve">1 skipped</text>
-<text x="476.4" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="499.8" y="1117" fill="#d7af5f" xml:space="preserve">2 failed</text>
+<text x="250.2" y="1117" fill="#d7af5f" xml:space="preserve">1 switched after advice</text>
+<text x="429.6" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="453.0" y="1117" fill="#d7af5f" xml:space="preserve">2 failed</text>
+<text x="515.4" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="538.8" y="1117" fill="#d0d0d0" xml:space="preserve">1 skipped</text>
 <text x="24.0" y="1136" fill="#d0d0d0" xml:space="preserve">advice ≈$1.08</text>
 <text x="125.4" y="1136" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="148.8" y="1136" fill="#d0d0d0" xml:space="preserve">switch writes avoided ≈$2.52 (estimate)</text>

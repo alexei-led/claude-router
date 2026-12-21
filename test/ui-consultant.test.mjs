@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderBand, renderRouteLine } from '../lib/band.mjs';
 import { DEFAULTS } from '../lib/config.mjs';
+import { savingsLine } from '../lib/display.mjs';
 import { renderPanel } from '../lib/panel.mjs';
-import { bandSegments, fitSegments, routeAdviceOf, routeLineSegments } from '../lib/ui/model/band.mjs';
+import { bandSegments, fitSegments, routeAdviceOf, routeLineSegments, sessionSegments } from '../lib/ui/model/band.mjs';
 import { decisionsOf } from '../lib/ui/model/decisions.mjs';
 import { frameOf } from '../lib/ui/model/frame.mjs';
+import { nowOf } from '../lib/ui/model/now.mjs';
 import { policyOf } from '../lib/ui/model/policy.mjs';
 import { usageOf } from '../lib/ui/model/usage.mjs';
 import { dayKey } from '../lib/usage.mjs';
@@ -21,7 +23,7 @@ const VIEW = {
   mode: 'auto',
   phase: 'ready',
   nativeModel: SONNET,
-  consultant: { ...ON.consultant, pair: { fromModel: SONNET, toModel: OPUS, effort: 'xhigh' } },
+  consultant: { ...ON.consultant, pair: { fromModel: SONNET, toModel: OPUS, effort: 'xhigh', tier: 'high' } },
 };
 const ctx = (config, view, actions = recorder().actions) => ({
   config,
@@ -41,13 +43,13 @@ test('Policy shows Consultant off without naming a pair', () => {
   assert.equal(consultant.pair, null);
   const { actions, calls } = recorder();
   policyOf(ctx(OFF, {}, actions)).consultant.setPower('on');
-  assert.deepEqual(calls, [['consultantPower']]);
+  assert.deepEqual(calls, [['consultantPower', 'on']]);
 });
 
 test('Policy on names the resolved pair, and a configured count remains from the file', () => {
   const config = { ...ON, consultant: { ...ON.consultant, switchWhen: { count: 3, minutes: 60 } } };
   const { consultant } = policyOf(ctx(config, VIEW));
-  assert.equal(consultant.pair.terminal, 'now: Sonnet 5.5 asks Opus 5.5 · xhigh');
+  assert.equal(consultant.pair.terminal, 'on a move to high: Sonnet 5.5 asks Opus 5.5 · xhigh');
   assert.equal(consultant.fields.switchWhen.control.text, 'from the file');
   assert.match(consultant.switchHelp.terminal, /3 consultations within 60 min/);
 });
@@ -94,6 +96,18 @@ test('the waiting band shows the trigger and elapsed time and can skip even when
   assert.deepEqual(calls, [['consultantSkip']]);
 });
 
+test('Esc stops the prompt on terminal; graphical waiting bands offer Skip without an Esc hint', () => {
+  const { actions } = recorder();
+  const view = { ...VIEW, consulting: waiting };
+  const draw = (surface) => renderBand(ELEMENTS, ON, view, null, { columns: 112, now: NOW, surface }, actions);
+  assert.match(texts(draw('terminal')).join(' '), /esc stops the prompt/);
+  for (const surface of ['desktop', 'mobile']) {
+    const band = draw(surface);
+    assert.equal(byKey(band, 'consultant-skip').props.label, 'Skip');
+    assert.doesNotMatch(texts(band).join(' '), /esc/i);
+  }
+});
+
 const line = { model: SONNET, effort: 'xhigh', tier: 'medium', reason: 'upgrade', activity: 'code', turnId: TURN };
 const start = {
   kind: 'start',
@@ -128,6 +142,7 @@ const outcomes = [
   ['advice', null, 'advice received'],
   ['advice', 'held', 'kept the model'],
   ['advice', 'switched', 'switched after advice'],
+  ['advice', 'unseen', 'follow-up not observed'],
   ['skipped:cheaper', null, 'switch cheaper than advice'],
   ['skipped:frequent', null, 'advice costs over a switch or reached the limit'],
   ['skipped:budget', null, 'not enough budget for advice'],
@@ -143,7 +158,7 @@ for (const [outcome, followup, expected] of outcomes)
   test(`Now and the route line name ${followup ?? outcome}`, () => {
     const row = rowOf(outcome, followup);
     const { actions } = recorder();
-    const { turns } = decisionsOf(ON, [start, row], { advice: { [TURN]: advice } }, actions);
+    const { turns } = decisionsOf(ON, [start, row], { advice: { [advice.id]: advice } }, actions);
     const [note] = turns[0].notes;
     assert.equal(note.lead, '◆');
     assert.ok(note.text.includes(expected));
@@ -167,14 +182,14 @@ for (const surface of ['terminal', 'desktop'])
     const policy = unique(renderPanel(ELEMENTS, ON, { ...VIEW, tab: 'policy' }, null, actions, opts));
     byKey(policy, 'consultant-power').props.onPress();
     const row = rowOf('advice', 'held');
-    const view = { ...VIEW, decisionRows: [start, row], advice: { [TURN]: advice } };
-    const toggleKey = `consultant-advice:${TURN}`;
+    const view = { ...VIEW, decisionRows: [start, row], advice: { [advice.id]: advice } };
+    const toggleKey = `consultant-advice:${advice.id}`;
     const panelOf = (extra) => unique(renderPanel(ELEMENTS, ON, { ...view, ...extra }, null, actions, opts));
     const closed = panelOf({});
     const adviceLines = advice.text.split('\n');
     assert.ok(!adviceLines.some((line) => texts(closed).includes(line)));
     byKey(closed, toggleKey).props.onPress();
-    const open = panelOf({ adviceOpen: [TURN] });
+    const open = panelOf({ adviceOpen: [advice.id] });
     assert.ok(adviceLines.every((line) => texts(open).includes(line)));
     assert.ok(texts(open).some((text) => text.includes('unchecked')));
     byKey(open, toggleKey).props.onPress();
@@ -187,15 +202,62 @@ for (const surface of ['terminal', 'desktop'])
     assert.equal(byKey(routeOpen, toggleKey).props.label, 'Close');
     assert.deepEqual(calls, [
       ['consultantSkip'],
-      ['consultantPower'],
-      ...Array.from({ length: 3 }, () => ['consultantAdvice', TURN]),
+      ['consultantPower', 'off'],
+      ...Array.from({ length: 3 }, () => ['consultantAdvice', advice.id]),
     ]);
   });
+
+test('two consultations in one turn keep separate advice buttons and bodies', () => {
+  const hard = rowOf('advice', 'held');
+  const failure = { ...hard, id: 'advice-2', trigger: 'failure' };
+  const rows = [start, hard, failure];
+  const { actions, calls } = recorder();
+  const open = decisionsOf(
+    ON,
+    rows,
+    {
+      advice: {
+        [hard.id]: advice,
+        [failure.id]: { ...advice, id: failure.id, text: 'Retest the failed command.' },
+      },
+      adviceOpen: [failure.id],
+    },
+    actions,
+  );
+  const [hardNote, failureNote] = open.turns[0].notes;
+  assert.equal(hardNote.action.key, `consultant-advice:${hard.id}`);
+  assert.equal(failureNote.action, null);
+  assert.deepEqual(open.advicePanels[0].lines, ['Retest the failed command.']);
+  hardNote.action.onPress();
+  open.advicePanels[0].close.onPress();
+  assert.deepEqual(calls, [
+    ['consultantAdvice', hard.id],
+    ['consultantAdvice', failure.id],
+  ]);
+});
+
+test('a review and end arriving after a different start stay with their turn ID', () => {
+  const { turns } = decisionsOf(ON, [
+    start,
+    { ...start, turnId: 'later', at: NOW, activity: 'read' },
+    { ...start, kind: 'review', at: NOW + 5_000, route: `${OPUS}@xhigh` },
+    rowOf('advice', 'switched'),
+    { kind: 'end', turnId: TURN, at: NOW + 16_000, requests: 3 },
+  ]);
+  assert.deepEqual(
+    turns.map(({ route, calls }) => [route, calls]),
+    [
+      ['Opus 5.5 · xhigh', '3 req'],
+      ['Sonnet 5.5 · xhigh', '…'],
+    ],
+  );
+  assert.equal(turns[0].notes[0].lead, '◆');
+});
 
 test('a resumed consultation can show its outcome but no button without in-memory advice', () => {
   const row = rowOf('advice', 'held');
   const { actions } = recorder();
-  const decisions = decisionsOf(ON, [start, row], { adviceOpen: [TURN] }, actions);
+  const decisions = decisionsOf(ON, [start, row], { adviceOpen: [advice.id] }, actions);
   assert.equal(decisions.turns[0].notes[0].action, null);
   assert.deepEqual(decisions.advicePanels, []);
   assert.equal(routeAdviceOf(ON, { ...line, consult: row, adviceOpen: true }), null);
@@ -224,7 +286,7 @@ const CONSULT_SESSION = {
   days: {
     [dayKey(NOW)]: {
       [`hard|${OPUS}@xhigh`]: cell({ held: 1, usd: 0.34, avoidedUsd: 2.52, ms: 71_000, skipped: { cheaper: 1 } }),
-      [`failure|${OPUS}@xhigh`]: cell({ switched: 1, usd: 0.4, ms: 68_000, skipped: { user: 1 } }),
+      [`failure|${OPUS}@xhigh`]: cell({ asked: 2, switched: 1, usd: 0.4, ms: 80_000, skipped: { user: 1 } }),
     },
   },
 };
@@ -235,18 +297,18 @@ test('Usage shows consultation cost separately from estimated avoided writes, wi
   assert.equal(consultant.empty, null);
   assert.deepEqual(
     consultant.counts.map((reading) => reading.text),
-    ['2 asked', '1 kept the model', '1 switched anyway', '2 skipped'],
+    ['3 asked', '1 kept the model', '1 switched after advice', '1 stopped by you', '1 skipped'],
   );
   assert.deepEqual(
     consultant.triggers.map(({ label, asked, advice, avoided }) => [label, asked, advice, avoided]),
     [
       ['Hard prompt', '1', '≈$0.34', '≈$2.52'],
-      ['Repeated failure', '1', '≈$0.40', '—'],
+      ['Repeated failure', '2', '≈$0.40', '—'],
     ],
   );
-  assert.match(consultant.skipped, /switch cheaper than advice 1 · skipped by you 1/);
+  assert.equal(consultant.skipped, 'skipped: switch cheaper than advice 1');
   const cost = summary.rows.at(-1);
-  assert.equal(cost.label, 'consultant · 2');
+  assert.equal(cost.label, 'consultant · 3');
   assert.equal(cost.amount, '≈$0.74');
   assert.equal(cost.diff.text, '+$0.74');
   assert.match(cost.base, /\$0\.00/);
@@ -271,6 +333,41 @@ for (const surface of ['terminal', 'desktop'])
     );
   });
 
+test('only calls enter the asked total; pending and unseen follow-ups are distinct', () => {
+  const consultSession = {
+    days: {
+      [dayKey(NOW)]: {
+        [`hard|${OPUS}@xhigh`]: cell({
+          asked: 6,
+          advice: 4,
+          held: 1,
+          switched: 1,
+          failed: 1,
+          unseen: 1,
+          skipped: { user: 1, cheaper: 1, frequent: 1, budget: 1, unavailable: 1 },
+        }),
+      },
+    },
+  };
+  const view = { ...VIEW, consultSession };
+  const { consultant } = usageOf(ctx(ON, view));
+  assert.deepEqual(
+    consultant.counts.map((item) => item.text),
+    [
+      '6 asked',
+      '1 kept the model',
+      '1 switched after advice',
+      '1 failed',
+      '1 stopped by you',
+      '1 follow-up not observed',
+      '1 pending',
+      '4 skipped',
+    ],
+  );
+  assert.equal(consultant.triggers[0].unseen, '1');
+  assert.doesNotMatch(consultant.skipped, /by you/);
+});
+
 test('the Usage pane adds advice to the total and unrouted comparison, not to the unrouted baseline', () => {
   const view = { ...VIEW, tab: 'usage', usageSession: SESSION, consultSession: CONSULT_SESSION };
   const { summary } = usageOf(ctx(ON, view));
@@ -280,10 +377,33 @@ test('the Usage pane adds advice to the total and unrouted comparison, not to th
   const words = texts(
     renderPanel(ELEMENTS, ON, view, null, recorder().actions, { surface: 'desktop', columns: 112, now: NOW }),
   );
-  assert.ok(words.includes('Consultant · 2'));
+  assert.ok(words.includes('Consultant · 3'));
   assert.ok(words.includes('≈$5.04'));
   assert.ok(words.includes('−$3.96'));
 });
+
+for (const [label, readings] of [
+  ['a failed call', { advice: 0, failed: 1 }],
+  ['a preflight skip', { asked: 0, advice: 0, skipped: { cheaper: 1 } }],
+])
+  test(`a session with only ${label} shows zero cost instead of the empty state everywhere`, () => {
+    const consultSession = { days: { [dayKey(NOW)]: { [`hard|${OPUS}@xhigh`]: cell(readings) } } };
+    const view = { ...VIEW, consultSession };
+    const context = ctx(ON, view);
+    const usage = usageOf(context);
+    assert.equal(usage.consultant.empty, null);
+    assert.equal(usage.summary.empty, null);
+    assert.equal(usage.summary.rows.find(({ label }) => label.startsWith('consultant')).amount, '≈$0.00');
+    const { session } = nowOf(context);
+    assert.equal(session.empty, null);
+    assert.equal(session.parts.find((part) => part.name === 'advice').amount, '≈$0.00');
+    const band = segments(sessionSegments(ON, view, null, NOW))
+      .map((part) => part.text)
+      .join('');
+    assert.match(band, /session ≈\$0\.00/);
+    assert.doesNotMatch(band, /no replies yet/);
+    assert.match(savingsLine(ON, view, null, NOW), /Session: ≈\$0\.00.*consultant \$0\.00/);
+  });
 
 test('the Now pane explains why the route was kept when the consultant advised', () => {
   const view = { ...VIEW, phase: 'routed', reason: 'consulted', tier: 'medium', selectedModel: SONNET, effort: 'high' };

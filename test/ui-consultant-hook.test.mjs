@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lineId } from '../lib/route-line.mjs';
-import { byKey, CONFIG, drain, harness, JEV_KEY, step, texts } from './harness.mjs';
+import { byKey, CONFIG, controls, drain, harness, JEV_KEY, step, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
 const SONNET = 'claude-sonnet-5-5';
@@ -95,7 +95,6 @@ test('a completed Table consultation opens the same advice in Now and on the pla
     usage: { input_tokens: 2_000, output_tokens: 6_600 },
   }));
   await submit();
-  const key = `consultant-advice:${TURN}`;
   const placed = () =>
     h.component(
       'Placed',
@@ -103,6 +102,10 @@ test('a completed Table consultation opens the same advice in Now and on the pla
       { surface: 'desktop', viewport: { columns: COLUMNS } },
     );
   const now = await h.render();
+  const advice = controls(now).find(({ key }) => key?.startsWith('consultant-advice:'));
+  assert.ok(advice);
+  const { key } = advice;
+  assert.notEqual(key, `consultant-advice:${TURN}`);
   assert.ok(!texts(now).includes(ADVICE));
   await byKey(await placed(), key).props.onPress();
   assert.ok(texts(await placed()).includes(ADVICE));

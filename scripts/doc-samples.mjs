@@ -361,11 +361,11 @@ export const SESSION_AGENTS = agentStore(AGENT_ROWS.filter(([daysAgo]) => daysAg
 // One synthetic Consultant sample feeds Policy, the recent decisions and both Usage periods.
 const consultant = {
   ...config.consultant,
-  pair: { fromModel: config.models.sonnet.id, toModel: config.models.opus.id, effort: 'xhigh' },
+  pair: { fromModel: config.models.sonnet.id, toModel: config.models.opus.id, effort: 'xhigh', tier: 'high' },
 };
 const sampleConsult = (turnId, minutesAgo, extra) => ({
   kind: 'consult',
-  id: turnId,
+  id: `consult-${turnId}`,
   turnId,
   at: NOW - minutesAgo * 60_000,
   trigger: 'hard',
@@ -411,7 +411,7 @@ const sampleAdvice = Object.fromEntries(
   sampleConsults
     .filter((row) => row.outcome === 'advice')
     .map((row) => [
-      row.turnId,
+      row.id,
       {
         ...row,
         text:
@@ -515,7 +515,7 @@ export const paneViews = {
     consultSession,
     decisionRows: sampleConsults,
     advice: sampleAdvice,
-    adviceOpen: ['docs-keep'],
+    adviceOpen: ['consult-docs-keep'],
   },
   // The Now tab with the shadow engine (shadowConfig) and this session's decision rows.
   decisions: {
