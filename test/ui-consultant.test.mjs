@@ -175,10 +175,12 @@ for (const [outcome, followup, expected] of outcomes)
     const parts = segments(routeLineSegments(ON, { ...line, consult: row }));
     const words = parts.map((part) => part.text ?? '').join('');
     assert.ok(words.includes(expected));
+    assert.doesNotMatch(words, /avoided|\$2\.52/);
+    assert.doesNotMatch(note.text, /avoided|\$2\.52/);
     if (followup === 'held') {
-      assert.match(words, /◆ advice from Opus 5\.5 ≈\$0\.34 · kept the model · switch ≈\$2\.52 avoided/);
+      assert.match(words, /◆ advice from Opus 5\.5 ≈\$0\.34 · kept the model/);
       assert.match(note.text, /71 s · ≈\$0\.34/);
-    } else assert.doesNotMatch(words, /avoided/);
+    }
   });
 
 for (const surface of ['terminal', 'desktop'])
@@ -205,6 +207,7 @@ for (const surface of ['terminal', 'desktop'])
     const route = { ...line, consult: row, advice };
     const routeOpts = { ...opts, consultantAdvice: actions.consultantAdvice };
     const routeClosed = renderRouteLine(ELEMENTS, ON, route, routeOpts);
+    for (const tree of [closed, routeClosed]) assert.doesNotMatch(texts(tree).join(' '), /avoided|\$2\.52/);
     byKey(routeClosed, toggleKey).props.onPress();
     const routeOpen = unique(renderRouteLine(ELEMENTS, ON, { ...route, adviceOpen: true }, routeOpts));
     assert.ok(adviceLines.every((line) => texts(routeOpen).includes(line)));
@@ -368,10 +371,11 @@ for (const surface of ['terminal', 'desktop'])
           now: NOW,
         },
       );
-    const title = surface === 'terminal' ? 'CONSULTANT' : 'Consultant';
+    const title = surface === 'terminal' ? 'CONSULTANT (experimental)' : 'Consultant (experimental)';
     assert.ok(!texts(draw(OFF, {})).includes(title));
     const policy = draw(OFF, { tab: 'policy' });
     assert.equal(byKey(policy, 'consultant-power').type, 'Button');
+    assert.ok(texts(policy).includes('experimental'));
     assert.ok(texts(draw(ON, {})).includes('No consultations this session.'));
     const consultStore = {
       days: {
@@ -387,7 +391,7 @@ for (const surface of ['terminal', 'desktop'])
     assert.ok(history.includes('skipped: switch cheaper than advice 1'));
   });
 
-test('Usage shows consultation cost separately from estimated avoided writes, with a row for each trigger', () => {
+test('Usage shows consultation cost and outcomes with a row for each trigger', () => {
   const model = usageOf(ctx(ON, { ...VIEW, usageSession: SESSION, consultSession: CONSULT_SESSION }));
   const { consultant, summary } = model;
   assert.equal(consultant.empty, null);
@@ -396,10 +400,10 @@ test('Usage shows consultation cost separately from estimated avoided writes, wi
     ['3 asked', '1 kept the model', '1 switched after advice', '1 stopped by you', '1 skipped'],
   );
   assert.deepEqual(
-    consultant.triggers.map(({ label, asked, advice, avoided }) => [label, asked, advice, avoided]),
+    consultant.triggers.map(({ label, asked, cost }) => [label, asked, cost]),
     [
-      ['Hard prompt', '1', '≈$0.34', '≈$2.52'],
-      ['Repeated failure', '2', '≈$0.40', '—'],
+      ['Hard prompt', '1', '≈$0.34'],
+      ['Repeated failure', '2', '≈$0.40'],
     ],
   );
   assert.equal(consultant.skipped, 'skipped: switch cheaper than advice 1');
@@ -409,6 +413,16 @@ test('Usage shows consultation cost separately from estimated avoided writes, wi
   assert.equal(cost.diff.text, '+$0.74');
   assert.match(cost.base, /\$0\.00/);
 });
+
+for (const surface of ['terminal', 'desktop'])
+  test(`${surface} Usage suppresses avoided cost and net even with an older ledger`, () => {
+    const view = { ...VIEW, tab: 'usage', consultSession: CONSULT_SESSION };
+    const pane = renderPanel(ELEMENTS, ON, view, null, recorder().actions, { surface, columns: 112, now: NOW });
+    const words = texts(pane).join(' ');
+    assert.match(words, /advice ≈\$0\.74/);
+    assert.match(words, /avg \d+ s/);
+    assert.doesNotMatch(words, /avoid(ed|ance)|\bnet\b|\$2\.52/i);
+  });
 
 for (const surface of ['terminal', 'desktop'])
   test(`${surface} Usage distinguishes a stopped consultation from advice that did not reach the prompt`, () => {

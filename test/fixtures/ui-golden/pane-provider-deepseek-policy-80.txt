@@ -140,8 +140,11 @@ Box flexDirection="column"
           "on a model that bills credits"
     Box
       Box flexShrink=0 width=13
-        Text weight="semibold"
-          "Consultant"
+        Box flexDirection="column"
+          Text weight="semibold"
+            "Consultant"
+          Text dimColor=true
+            "experimental"
       Box flexDirection="column" flexGrow=1 flexShrink=1
         Box
           Button key="consultant-power" label="○ on" variant="secondary"
