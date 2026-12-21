@@ -3991,8 +3991,7 @@ async function consultPacketOf($, router, cfg, plan, room) {
       if (!path) return [];
       const change = block.input?.new_string ?? block.input?.content ?? block.input?.new_source;
       if (typeof change !== 'string') return [`${block.name} ${path}`];
-      const quoted = clip(change, cfg.context.maxTextChars);
-      return consultFileText(quoted) ? [`${block.name} ${path}: ${quoted}`] : [];
+      return consultFileText(change) ? [`${block.name} ${path}: ${clip(change, cfg.context.maxTextChars)}`] : [];
     }),
   };
   const files = [];

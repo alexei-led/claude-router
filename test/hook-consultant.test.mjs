@@ -176,7 +176,7 @@ for (const engine of ['table', 'auto']) {
   });
 }
 
-test('the completion reads only bounded, in-project nonsecret evidence under a symlinked root', async () => {
+test('the packet contains only successful, bounded in-project file evidence under a symlinked root', async () => {
   const { h, warm, main, messages, calls } = await setup({ symlinkedProject: true });
   await warm();
   const root = '/fixture/project/';
@@ -186,11 +186,24 @@ test('the completion reads only bounded, in-project nonsecret evidence under a s
     [`${root}settings.json`]: 'API_TOKEN=not-for-a-consultant',
     [`${root}binary`]: '\x00binary',
     [`${root}link.mjs`]: 'linked outside',
+    [`${root}denied.mjs`]: 'denied-read fixture',
+    [`${root}failed.mjs`]: 'failed-edit fixture',
+    [`${root}pending.mjs`]: 'unanswered fixture',
     '/outside.mjs': 'outside this project',
   };
   for (const [path, contents] of Object.entries(files)) {
     h.files.set(path, contents);
-    messages.push(tool(path, 'Read', { file_path: path.replace(root, '/alias/project/') }), result(path, 'done'));
+    const failed = path.endsWith('failed.mjs');
+    const denied = path.endsWith('denied.mjs');
+    messages.push(tool(path, failed ? 'Edit' : 'Read', { file_path: path.replace(root, '/alias/project/') }));
+    if (!path.endsWith('pending.mjs'))
+      messages.push(
+        result(
+          path,
+          denied ? 'The user rejected this tool use.' : failed ? 'Edit could not match' : 'done',
+          denied || failed,
+        ),
+      );
   }
   h.links.add(`${root}link.mjs`);
   const stat = h.$.fs.stat;
@@ -208,7 +221,13 @@ test('the completion reads only bounded, in-project nonsecret evidence under a s
   const packet = JSON.parse(calls.completions.at(-1).prompt);
   assert.deepEqual(packet.files, [{ path: 'test.mjs', text: 'safe source' }]);
   assert.ok(reads.some(([path, size]) => path === `${root}test.mjs` && size === 11));
-  assert.ok(!reads.some(([path]) => ['.env.local', 'link.mjs', 'outside.mjs'].some((name) => path.endsWith(name))));
+  assert.ok(
+    !reads.some(([path]) =>
+      ['.env.local', 'link.mjs', 'outside.mjs', 'denied.mjs', 'failed.mjs', 'pending.mjs'].some((name) =>
+        path.endsWith(name),
+      ),
+    ),
+  );
   assert.doesNotMatch(JSON.stringify([...h.preferences]), /test\.mjs|not-for-a-consultant|safe source/);
 });
 
@@ -473,12 +492,11 @@ function result(id, text, is_error = false) {
   return { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error, content: text }] };
 }
 
-async function repeatedFailureSetup(options = {}) {
+async function repeatedFailureSetup({ diagnostic = 'Exit code 1\nFixture red.', ...options } = {}) {
   const fixture = await setup({ models: { sonnet: { efforts: ['high'] } }, ...options });
   const { h, messages } = fixture;
   h.settings({ availableModels: ['sonnet', 'opus'] });
   const command = 'npm test';
-  const diagnostic = 'Exit code 1\nFixture red.';
   const batch = (id) =>
     h.event('classic.PostToolBatch', {
       session_id: 's1',
@@ -504,6 +522,15 @@ async function repeatedFailureSetup(options = {}) {
   fail('second');
   return { ...fixture, batch, run, fail };
 }
+
+test('failure evidence masks a password before taking the diagnostic tail', async () => {
+  const secret = 'synthetic-fluffy-panda';
+  const tail = `${secret}\n${'x'.repeat(loadConfig().context.maxTextChars - secret.length - 1)}`;
+  const f = await repeatedFailureSetup({ diagnostic: `Exit code 1\nPASSWORD=${tail}` });
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  assert.equal(f.calls.completions.length, 1);
+  assert.ok(!f.calls.completions[0].prompt.includes(secret), 'a clipped password must not enter the packet');
+});
 
 test('a pin while a late failure consultation is recorded cannot leave undelivered advice suppressing the failure', async () => {
   const f = await repeatedFailureSetup();
