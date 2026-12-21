@@ -127,7 +127,7 @@ const rowOf = (outcome, followup) => ({
 const outcomes = [
   ['advice', null, 'advice received'],
   ['advice', 'held', 'kept the model'],
-  ['advice', 'switched', 'advice did not help · switched'],
+  ['advice', 'switched', 'switched after advice'],
   ['skipped:cheaper', null, 'switch cheaper than advice'],
   ['skipped:frequent', null, 'advice costs over a switch or reached the limit'],
   ['skipped:budget', null, 'not enough budget for advice'],
