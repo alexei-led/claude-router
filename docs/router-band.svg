@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 574" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 639" role="img" aria-labelledby="title desc">
   <title id="title">The Router band above the Claude Code prompt</title>
-  <desc id="desc">Eight band states drawn by the router code: routed to high, two rows on a Claude plan with the hover controls shown, two rows on an API key, a pending pin, a missing classifier key, routing off, an activity move with activity routing on, and cost mode set for the session.</desc>
+  <desc id="desc">Band states drawn by the router code: routed to high, two rows on a Claude plan with the hover controls shown, two rows on an API key, a pending pin, a missing classifier key, routing off, an activity move with activity routing on, cost mode set for the session, and the consultant waiting with Skip.</desc>
   <style>
     text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; }
     .cap { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12px; fill: #9a988f; }
   </style>
-  <rect width="922" height="574" rx="8" fill="#1c1c1c"/>
+  <rect width="922" height="639" rx="8" fill="#1c1c1c"/>
 <text class="cap" x="20" y="30">Routing on: routed to the high tier on a clear jump</text>
 <rect x="12" y="38" width="897.6" height="29" rx="5" fill="#232323"/>
 <text x="24.0" y="56" fill="#e0708a" xml:space="preserve">▂</text>
@@ -176,4 +176,16 @@
 <text x="765.0" y="549" fill="#7c7c7c" xml:space="preserve"> last</text>
 <rect x="819.6" y="535" width="78.0" height="18" rx="4" fill="#2e3340"/>
 <text x="819.6" y="549" fill="#d0d0d0" xml:space="preserve">[ Router ]</text>
+<text class="cap" x="20" y="588">The consultant is answering a hard prompt; Skip continues without advice</text>
+<rect x="12" y="596" width="897.6" height="29" rx="5" fill="#232323"/>
+<text x="24.0" y="614" fill="#5fafd7" xml:space="preserve">◆ consulting </text>
+<text x="125.4" y="614" fill="#c792ea" font-weight="700" xml:space="preserve">Opus 5.5</text>
+<text x="187.8" y="614" fill="#d0d0d0" xml:space="preserve"> · xhigh</text>
+<text x="250.2" y="614" fill="#7c7c7c" xml:space="preserve">  hard prompt ·</text>
+<text x="367.2" y="614" fill="#7c7c7c" xml:space="preserve"> 34 s</text>
+<rect x="421.8" y="600" width="62.4" height="18" rx="4" fill="#2e3340"/>
+<text x="421.8" y="614" fill="#d0d0d0" xml:space="preserve">[ Skip ]</text>
+<text x="484.2" y="614" fill="#7c7c7c" xml:space="preserve"> esc</text>
+<rect x="531.0" y="600" width="78.0" height="18" rx="4" fill="#2e3340"/>
+<text x="531.0" y="614" fill="#d0d0d0" xml:space="preserve">[ Router ]</text>
 </svg>

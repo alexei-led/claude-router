@@ -13,7 +13,7 @@ const { ROUTED } = await import('./band-states.mjs');
 const { byKey, controls, ELEMENTS, find, kids, recorder, texts, unique } = await import('./harness.mjs');
 
 const SURFACES = ['desktop', 'vscode', 'mobile'];
-const GROUPS = ['Routing mode', 'Switching down', 'Switching up', 'Activities', 'Credits'];
+const GROUPS = ['Routing mode', 'Switching down', 'Switching up', 'Activities', 'Credits', 'Consultant'];
 const { actions, calls } = recorder();
 const VIEW = { ...ROUTED, tab: 'policy', credentials: { jev: null }, configPath: '/fixture/team/router.json' };
 const draw = (props = {}, { surface = 'desktop', config = DEFAULTS, elements = ELEMENTS } = {}) =>
@@ -52,13 +52,13 @@ for (const surface of SURFACES) {
   test(`${surface}: Reset sits on its own row after the group cards; the path and Copy path in Profile settings file (read-only)`, () => {
     const tree = draw({}, { surface });
     const stack = kids(kids(body(tree))[0]);
-    const credits = stack.indexOf(card(tree, 'Credits'));
-    const reset = stack[credits + 1];
+    const consultant = stack.indexOf(card(tree, 'Consultant'));
+    const reset = stack[consultant + 1];
     assert.deepEqual(
       controls(reset).map((c) => c.key),
       ['reset-policy'],
     );
-    assert.equal(stack[credits + 2], card(tree, 'Profile settings file (read-only)'));
+    assert.equal(stack[consultant + 2], card(tree, 'Profile settings file (read-only)'));
     const settings = card(tree, 'Profile settings file (read-only)');
     assert.ok(texts(settings).includes('/fixture/team/router.json'));
     assert.deepEqual(

@@ -144,6 +144,50 @@ Box flexDirection="column"
               ""
         Text dimColor=true wrap="wrap"
           "no model in router.json bills credits, so this has no effect"
+    Box
+      Box flexShrink=0 width=13
+        Text weight="semibold"
+          "Consultant"
+      Box flexDirection="column" flexGrow=1 flexShrink=1
+        Box
+          Button key="consultant-power" label="○ on" variant="secondary"
+          Text
+            " "
+          Button key="consultant-power-current" label="◉ off" variant="primary"
+          Text dimColor=true
+            "  saved at once"
+        Text dimColor=true wrap="wrap"
+          "ask for advice instead of changing the model"
+    Box
+      Box flexShrink=0 width=13
+        Text weight="semibold"
+          "Ask on"
+      Box flexDirection="column" flexGrow=1 flexShrink=1
+        Box
+          Text
+            "hard prompts and repeated failures"
+    Box
+      Box flexShrink=0 width=13
+        Text weight="semibold"
+          "Ask"
+      Box flexDirection="column" flexGrow=1 flexShrink=1
+        Box
+          Text
+            "the model Router would move to"
+          Text
+            " at "
+          Text
+            "its effort"
+    Box
+      Box flexShrink=0 width=13
+        Text weight="semibold"
+          "Switch when"
+      Box flexDirection="column" flexGrow=1 flexShrink=1
+        Box
+          Text
+            "advice costs more than a switch"
+        Text dimColor=true wrap="wrap"
+          "counts advice within the cache lifetime"
     Text
       " "
     Button key="reset-policy" label="Inherit policy"

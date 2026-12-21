@@ -179,6 +179,17 @@ Box flexDirection="column"
     "  No subagents in the last 7 days."
   Text
     " "
+  Box
+    Text color="suggestion" weight="semibold"
+      "CONSULTANT"
+    Text dimColor=true
+      " · 7 days"
+  Text dimColor=true
+    "consultant off"
+  Text dimColor=true
+    "No consultations in the last 7 days."
+  Text
+    " "
   Text dimColor=true
     "  ≈$ = tokens × configured API rates (list/custom)"
   Text dimColor=true

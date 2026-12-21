@@ -2,6 +2,7 @@
 // (render-doc-images.mjs) and the desktop PNGs (render-desktop-images.mjs) show the same session.
 import { assessCandidates, selectTarget } from '../lib/auto-engine.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { emptyConsults, recordConsult } from '../lib/consultant.mjs';
 import { decisionRow, endRow, failureRow } from '../lib/decisions.mjs';
 import { routeEvidence } from '../lib/route-evidence.mjs';
 import { emptySubagentStore, recordAgent, spawnRecord } from '../lib/subagents.mjs';
@@ -10,7 +11,10 @@ import { emptyUsage, mergeUsage, recordUsage, replyEntry } from '../lib/usage.mj
 import { addToStrip } from '../lib/view.mjs';
 
 export const NOW = new Date(2026, 9, 13, 16).getTime();
-export const config = { ...loadConfig(), nativePath: '~/.claude/router.json' };
+export const config = {
+  ...loadConfig({ userFile: { consultant: { enabled: true } } }),
+  nativePath: '~/.claude/router.json',
+};
 
 export const base = {
   phase: 'routed',
@@ -181,6 +185,20 @@ export const states = [
     },
     false,
   ],
+  [
+    'The consultant is answering a hard prompt; Skip continues without advice',
+    {
+      ...base,
+      consulting: {
+        id: 'docs-waiting',
+        trigger: 'hard',
+        model: config.models.opus.id,
+        effort: 'xhigh',
+        startedAt: NOW - 34_000,
+      },
+    },
+    false,
+  ],
 ];
 
 export const activityStore = {
@@ -340,6 +358,64 @@ export const SUBAGENTS = agentStore(AGENT_ROWS);
 // The Now tab's session: today's agents.
 export const SESSION_AGENTS = agentStore(AGENT_ROWS.filter(([daysAgo]) => daysAgo === 0));
 
+// One synthetic Consultant sample feeds Policy, the recent decisions and both Usage periods.
+const consultant = {
+  ...config.consultant,
+  pair: { fromModel: config.models.sonnet.id, toModel: config.models.opus.id, effort: 'xhigh' },
+};
+const sampleConsult = (turnId, minutesAgo, extra) => ({
+  kind: 'consult',
+  id: turnId,
+  turnId,
+  at: NOW - minutesAgo * 60_000,
+  trigger: 'hard',
+  model: consultant.pair.toModel,
+  mainModel: consultant.pair.fromModel,
+  effort: consultant.pair.effort,
+  outcome: 'advice',
+  followup: 'held',
+  asked: true,
+  usd: 0.34,
+  ms: 71_000,
+  avoidedUsd: 2.52,
+  inputTokens: 2_000,
+  outputTokens: 6_600,
+  profile: 'docs',
+  ...extra,
+});
+const sampleConsults = [
+  sampleConsult('docs-switch', 41, { trigger: 'failure', followup: 'switched', usd: 0.4, avoidedUsd: 0, ms: 68_000 }),
+  sampleConsult('docs-skip', 28, {
+    outcome: 'skipped:cheaper',
+    followup: null,
+    asked: false,
+    usd: 0,
+    ms: 0,
+    avoidedUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+  }),
+  sampleConsult('docs-keep', 8, {}),
+];
+const sampleAdvice = Object.fromEntries(
+  sampleConsults
+    .filter((row) => row.outcome === 'advice')
+    .map((row) => [
+      row.turnId,
+      {
+        ...row,
+        text:
+          row.followup === 'held'
+            ? 'Cache the result for each month. Clear that entry on import or edit.\nCheck that an import and an edit both change the next result.'
+            : 'Check whether import and edit clear the same cache entry.',
+      },
+    ]),
+);
+const consultSession = sampleConsults.reduce(
+  (ledger, row) => recordConsult(recordConsult(ledger, row, NOW), row, NOW, true),
+  emptyConsults(),
+);
+
 // The pane tabs' views. The Now and Usage tabs read the session and the usage store above.
 const usageView = (props) => ({
   ...base,
@@ -350,6 +426,9 @@ const usageView = (props) => ({
   savingsStore,
   subagentStore: SUBAGENTS,
   subagentSession: SESSION_AGENTS,
+  consultant,
+  consultSession,
+  consultStore: consultSession,
   ...props,
 });
 // The shadow engine, whose turns keep RECENT DECISIONS on the Now tab: three turns of this session, the first moved up
@@ -419,6 +498,11 @@ export const paneViews = {
     strip,
     subagentSession: SESSION_AGENTS,
     subagentsRunning: 1,
+    consultant,
+    consultSession,
+    decisionRows: sampleConsults,
+    advice: sampleAdvice,
+    adviceOpen: ['docs-keep'],
   },
   // The Now tab with the shadow engine (shadowConfig) and this session's decision rows.
   decisions: {
@@ -457,6 +541,8 @@ export const paneViews = {
   policy: {
     ...base,
     tab: 'policy',
+    consultant,
+    consultantDraft: { when: ['hard'] },
     tuning: { downgradeVotes: 3 },
     tuningBase: null,
     configPath: '~/.claude/router.json',
