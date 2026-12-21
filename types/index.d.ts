@@ -182,7 +182,58 @@ declare module 'claude-code' {
     days: Record<string, RouterUsageDay>;
   }
   type RouterUsagePeriod = 'session' | 'today' | '7d' | '30d' | 'month' | 'all';
+  type ConsultTrigger = 'hard' | 'failure';
+  interface RouterConsultant {
+    enabled: boolean;
+    when: ConsultTrigger[];
+    model: string | null;
+    effort: string | null;
+    switchWhen: 'cost' | 'never' | { count: number; minutes: number };
+  }
+  interface RouterConsultation {
+    id: string;
+    trigger: ConsultTrigger;
+    model: string;
+    effort: string | null;
+  }
+  interface RouterConsultAdvice extends RouterConsultation {
+    text: string;
+    usd: number | null;
+    ms: number;
+    outcome: string;
+    followup: 'pending' | 'held' | 'switched' | null;
+    avoidedUsd: number;
+    at: number;
+  }
+  interface RouterConsultCell {
+    asked: number;
+    advice: number;
+    held: number;
+    switched: number;
+    failed: number;
+    skipped: Record<string, number>;
+    usd: number;
+    creditsUsd: number;
+    avoidedUsd: number;
+    ms: number;
+    inputTokens: number;
+    outputTokens: number;
+    replies: Record<string, Record<number, number>>;
+  }
+  interface RouterConsultStore {
+    version: 1;
+    since: number | null;
+    days: Record<string, Record<string, RouterConsultCell>>;
+  }
   interface RouterView {
+    consultant?: RouterConsultant & { pair: { fromModel: string; toModel: string; effort: string | null } | null };
+    consulting?: (RouterConsultation & { startedAt: number }) | null;
+    advice?: Record<string, RouterConsultAdvice>;
+    adviceOpen?: string[];
+    consultantDraft?: Partial<Pick<RouterConsultant, 'when' | 'model' | 'effort' | 'switchWhen'>> | null;
+    consultantBase?: RouterConsultant | null;
+    consultStore?: RouterConsultStore | null;
+    consultSession?: RouterConsultStore | null;
     phase: 'ready' | 'choosing' | 'routed' | 'manual' | 'unavailable';
     mode: 'auto' | 'manual';
     // The routing mode the next turn starts with; absent in views saved before 1.15.

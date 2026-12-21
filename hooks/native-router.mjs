@@ -52,6 +52,20 @@ import {
   TIERS,
   tuningOf,
 } from '../lib/config.mjs';
+import {
+  CONSULT_SYSTEM,
+  consultBudget,
+  consultEnabled,
+  consultFilePath,
+  consultFileText,
+  consultFrequent,
+  consultPacket,
+  consultPair,
+  consultPrice,
+  consultReplyMedian,
+  consultResult,
+  recordConsult,
+} from '../lib/consultant.mjs';
 import { reportedUsage } from '../lib/cost.mjs';
 import { billingOf, planLimits, planPressure } from '../lib/costs.mjs';
 import {
@@ -96,6 +110,8 @@ import { effortRoute } from '../lib/effort-route.mjs';
 import { applyBundledEvidence, applyEvidenceOverlay, parseEvidenceOverlay } from '../lib/evidence-apply.mjs';
 import {
   clip,
+  consultFailureEvidence,
+  consultHistory,
   currentStepText,
   hasImages,
   historySignature,
@@ -210,6 +226,7 @@ import { routeEvidence } from '../lib/route-evidence.mjs';
 import { LINE_MODES, lineId, lineModeOf, lineOf, routeOf, showsLine } from '../lib/route-line.mjs';
 import {
   compareModels,
+  modelAlias,
   modelSpec,
   observedReplyUsd,
   SAVINGS_RESET_KEY,
@@ -326,6 +343,16 @@ function createRouter(options) {
     config: loadConfig(),
     // Each turn's config, fixed at turn.start, so a pane save mid-turn does not change the turn.
     turnConfigs: new Map(),
+    // Advice is not part of a store record. Each run and batch belongs to just one live session/turn.
+    consultRunning: null,
+    consultBatch: null,
+    consultEarly: new Map(),
+    consultAdvice: new Map(),
+    consultContinuation: null,
+    consultSerial: 0,
+    consultOpen: new Set(),
+    consultSent: new Map(),
+    consultPrompts: new Map(),
     // The main turns whose turn.complete runs and has not yet taken their decision rows: a failure row added meanwhile
     // goes out with them and the turn's end row.
     completing: new Set(),
@@ -2706,23 +2733,24 @@ async function decideTurn($, router, e, signal, step) {
       nativeModel,
       credentials: { ...router.view?.credentials, [cfg.classifier]: credentials.missing },
     });
+    const early = router.consultEarly.get(e.turnId);
+    router.consultEarly.delete(e.turnId);
+    const reuse = !explicit && early?.configured === step.configured && early?.mode === cfg.routingMode?.mode;
     const adviceStarted = Date.now();
-    const result = explicit
-      ? { advice: null, error: null }
-      : await clientOf(router, cfg.classifier).ask({
-          request: (url, init) => $.http.fetch(url, init),
-          sleep: (ms, args) => $.clock.sleep(ms, args),
-          config: cfg,
-          apiKey: credentials.apiKey,
-          endpoint: credentials.endpoint,
-          prompt: asked.prompt,
-          turns: asked.turns,
-          activeGoal: router.turnGoals.get(e.turnId)?.goal,
-          currentStep: router.progressNotes.get(e.turnId) ?? promptFacts.prompt,
-          signal: controller.signal,
-        });
+    const result = reuse
+      ? early.result
+      : explicit
+        ? { advice: null, error: null }
+        : await askTurnClassifier($, router, cfg, credentials, asked, controller.signal, {
+            activeGoal: router.turnGoals.get(e.turnId)?.goal,
+            currentStep: router.progressNotes.get(e.turnId) ?? promptFacts.prompt,
+          });
     // The wait for advice alone, comparable with the activity probe's p95; the routing after it is not the classifier's.
-    const adviceMs = explicit || !classifierTimed(result.error) ? null : Date.now() - adviceStarted;
+    const adviceMs = reuse
+      ? early.adviceMs
+      : explicit || !classifierTimed(result.error)
+        ? null
+        : Date.now() - adviceStarted;
     if (controller.signal.aborted || (await $.session.id()) !== sessionId || (await modeOf($, router)) !== 'auto')
       return null;
     const previous = loop.decision;
@@ -2759,7 +2787,8 @@ async function decideTurn($, router, e, signal, step) {
         evidence = value;
       },
     };
-    const selected = invalidateChangedRouteCheckpoint(selectEffortOrRoute(cfg, loop, input, e.model, step.wire));
+    const proposed = proposalAfterSubmit(cfg, loop, input, e, step, reuse ? early : null);
+    const selected = invalidateChangedRouteCheckpoint(proposed);
     const alt = shadowForEffort(step, router, loop, selected, traceInput);
     selected.engineModel = e.model;
     selected.noAdvice = effortOverride ? loop.noAdvice : outage.streak;
@@ -2856,8 +2885,8 @@ async function decideTurn($, router, e, signal, step) {
 }
 
 // Facts for a step of the running turn, read from the transcript as it is now; `progress` on a progress turn.
-function stepFacts(cfg, router, loop, e, messages, context) {
-  return nativeFacts(cfg, loop, {
+function stepFacts(cfg, router, loop, e, messages, context, includeConsultedFailure = false) {
+  const facts = nativeFacts(cfg, loop, {
     messages,
     prompt: router.prompts.get(e.turnId),
     effort: e.effort,
@@ -2866,6 +2895,13 @@ function stepFacts(cfg, router, loop, e, messages, context) {
     learned: router.learned,
     progress: isProgressOrigin(router.turnOrigins.get(e.turnId)),
   });
+  const consultation = router.consultContinuation;
+  return !includeConsultedFailure &&
+    consultation?.choice === 'keep' &&
+    consultation.turnId === e.turnId &&
+    facts.failure?.toolId === consultation.toolId
+    ? { ...facts, failure: null }
+    : facts;
 }
 
 // The transcript, or null when it cannot be read: a continuation then keeps its route.
@@ -3431,11 +3467,12 @@ async function startTurn($, router, e) {
   await fixTurnConfig($, router, e.turnId, sessionEpoch);
   if (router.sessionEpoch !== sessionEpoch) return;
   const text = clip(stripReminders(e.text), router.config.context.maxTextChars);
-  const origin = originOfTurn(router, e.text);
+  const origin = originOfTurn($, router, e);
   router.turnOrigins.set(e.turnId, origin);
   const sessionId = await $.session.id();
   // A turn started meanwhile owns the goal; this turn still asks the classifier about its own prompt.
   router.prompts.set(e.turnId, text);
+  if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, e.text);
   if (router.goalEpoch !== epoch || router.goalTurnId !== e.turnId) return;
   const previous = router.goal?.sessionId === sessionId ? router.goal.text : null;
   const candidate = isGoalOrigin(origin) ? text : null;
@@ -3505,17 +3542,804 @@ function clearGoal(router) {
   router.progressNotes.clear();
 }
 
+function askTurnClassifier($, router, cfg, credentials, asked, signal, goal) {
+  return clientOf(router, cfg.classifier).ask({
+    request: (url, init) => $.http.fetch(url, init),
+    sleep: (ms, args) => $.clock.sleep(ms, args),
+    config: cfg,
+    apiKey: credentials.apiKey,
+    endpoint: credentials.endpoint,
+    ...asked,
+    ...goal,
+    signal,
+  });
+}
+
+function currentConsultRoute(cfg, loop, e) {
+  const id = loop.lastRequest?.model ?? loop.decision?.model ?? e.model;
+  return {
+    model: modelAlias(cfg, id),
+    effort: loop.decision && isSameModel(loop.decision.model, id) ? loop.decision.effort : (e.effort ?? null),
+  };
+}
+
+function pairAt(cfg, loop, selected, input, e, exhausted = false) {
+  const current = currentConsultRoute(cfg, loop, e);
+  return consultPair(cfg, {
+    current,
+    decision: selected.decision,
+    nativeModel: input.nativeModel,
+    allowed: input.availableModels,
+    held: input.adviserHeld ?? input.held,
+    resolutions: loop.resolutions,
+    exhausted,
+  });
+}
+
+// Use the proposal computed at submit when the live inputs still agree. Refresh the history markers with the
+// actual turn's transcript, which may now include injected context. If the host/model controls changed in the
+// meantime, re-rank against the live facts without a second classifier call.
+function proposalAfterSubmit(cfg, loop, input, e, step, early) {
+  const { wire, loopVersion } = step;
+  const reevaluate = () => selectEffortOrRoute(cfg, loop, input, e.model, wire);
+  const preview = early?.preview;
+  const reuse =
+    preview &&
+    loopVersion === preview.version &&
+    !input.replacedHistory &&
+    !input.keyword &&
+    e.model === preview.model &&
+    e.effort === preview.effort &&
+    input.nativeModel === preview.model &&
+    input.facts.contextTokens === preview.contextTokens &&
+    input.facts.hasImages === preview.images &&
+    JSON.stringify(input.availableModels) === JSON.stringify(preview.allowed) &&
+    JSON.stringify(input.held) === JSON.stringify(preview.held);
+  const chosen = reuse
+    ? {
+        ...preview.selected,
+        turnId: e.turnId,
+        checkpointPrefix: loop.checkpointPrefix,
+        historyCursor: loop.historyCursor,
+        observedFrom: loop.observedFrom,
+        ...(loop.firstAttempt === undefined ? {} : { firstAttempt: loop.firstAttempt }),
+      }
+    : reevaluate();
+  if (reuse) {
+    input.onEvidence?.(preview.evidence);
+    if (wire)
+      wire.reassess = (hold) =>
+        selectEffortOrRoute(
+          cfg,
+          loop,
+          {
+            ...input,
+            wireHold: hold,
+            onEvidence: (value) => {
+              wire.evidence = value;
+            },
+          },
+          e.model,
+          null,
+        );
+  }
+  return keepEarlyAdvice(cfg, loop, chosen, input, e, wire, early?.job);
+}
+
+function keepEarlyAdvice(cfg, loop, proposed, input, e, wire, job) {
+  if (!job?.advice) return proposed;
+  const keep = (candidate) => {
+    const pair = pairAt(cfg, loop, candidate, input, e);
+    return pair && !pair.unavailable && pair.toModel === job.row.model && pair.fromModel === job.row.mainModel
+      ? keepConsultModel(cfg, loop, candidate, pair)
+      : candidate;
+  };
+  if (wire?.reassess) {
+    const reassess = wire.reassess;
+    wire.reassess = (hold) => keep(reassess(hold));
+  }
+  return keep(proposed);
+}
+
+// Retain the incumbent's physical route and move history, not the route that won the preview. The classifier's
+// demand still belongs to this turn. Auto's next decision has the same incumbent as the actual request.
+function keepConsultModel(cfg, prior, selected, pair) {
+  const cell = cellForModel(cfg, pair.fromModel);
+  const route = { model: modelAlias(cfg, pair.fromModel), effort: pair.mainEffort };
+  const decision = {
+    ...selected.decision,
+    tier: cell?.tier ?? prior.lastRoute ?? selected.decision.tier,
+    route,
+    model: pair.fromModel,
+    effort: pair.mainEffort,
+    reason: 'consulted',
+    fallback: null,
+    estimate: null,
+    comparison: null,
+    escalated: false,
+  };
+  return {
+    ...selected,
+    decision,
+    route,
+    lastRoute: decision.tier,
+    ...(selected.auto
+      ? {
+          auto: {
+            ...selected.auto,
+            incumbent: route,
+            incumbentId: pair.fromModel,
+            state: {
+              ...selected.auto.state,
+              escalatedSignature: prior.auto?.state?.escalatedSignature ?? null,
+              escalatedIndex: prior.auto?.state?.escalatedIndex ?? null,
+            },
+          },
+        }
+      : { state: { ...selected.state, escalatedSignature: prior.state.escalatedSignature } }),
+  };
+}
+
+function consultRows(router, sessionId) {
+  const held = router.decisionRecord;
+  return held?.sessionId === sessionId
+    ? decisionsAfterReset(held.record, router.resetAt).rows.filter((row) => row.kind === 'consult')
+    : [];
+}
+
+async function writeConsultDecision($, router, sessionId, row) {
+  const held = router.decisionRecord;
+  if (!held || held.sessionId !== sessionId || (await $.session.id()) !== sessionId || router.decisionRecord !== held)
+    return false;
+  if (Number.isFinite(router.resetAt) && row.at < router.resetAt) return false;
+  const record = decisionsAfterReset(held.record, router.resetAt);
+  const exists = record.rows.some((one) => one.id === row.id);
+  held.record = exists
+    ? { ...record, rows: record.rows.map((one) => (one.id === row.id ? row : one)) }
+    : appendDecisions(record, [row], row.at);
+  await $.store.set(`${DECISIONS_PREFIX}${sessionId}`, held.record);
+  return true;
+}
+
+function rememberConsultAdvice(router, row, text) {
+  if (!text) return;
+  router.consultAdvice.set(row.id, { ...row, text });
+  // The pane can only open the recent decision rows. Keep at most as much advice in memory as there are rows.
+  if (router.consultAdvice.size > MAX_ROWS) {
+    const oldest = router.consultAdvice.keys().next().value;
+    router.consultOpen.delete(router.consultAdvice.get(oldest)?.turnId);
+    router.consultAdvice.delete(oldest);
+  }
+}
+
+function clearConsults(router) {
+  router.consultRunning?.controller.abort();
+  router.consultRunning = null;
+  router.consultContinuation = null;
+  router.consultBatch = null;
+  router.consultEarly.clear();
+  router.consultAdvice.clear();
+  router.consultOpen.clear();
+  router.consultSent.clear();
+  router.consultPrompts.clear();
+}
+
+function consultView(router, view) {
+  const cfg = router.config;
+  const { enabled, when, model, effort, switchWhen } = cfg.consultant;
+  const from = view.actualModel ?? view.selectedModel ?? view.nativeModel;
+  const current = { model: modelAlias(cfg, from), effort: view.effort ?? view.nativeEffort };
+  const route = cfg.routes.high;
+  const candidate = consultPair(cfg, {
+    current,
+    decision: { route, tier: 'high', activity: view.activity },
+    nativeModel: view.nativeModel,
+    allowed: undefined,
+    resolutions: undefined,
+    held: heldIds(cfg, view.holds?.models ?? {}, view.holds?.accounts ?? {}, Date.now()),
+  });
+  const pair =
+    candidate && !candidate.unavailable
+      ? { fromModel: candidate.fromModel, toModel: candidate.toModel, effort: candidate.effort }
+      : null;
+  const advice = Object.fromEntries(
+    [...router.consultAdvice.values()].filter((entry) => entry.turnId).map((entry) => [entry.turnId, entry]),
+  );
+  return {
+    consultant: { enabled, when, model, effort, switchWhen, pair },
+    consulting: router.consultRunning?.display ?? null,
+    advice,
+    adviceOpen: [...router.consultOpen],
+  };
+}
+
+function userSubmit(e, kind) {
+  return (
+    !e.turnId &&
+    !e.isMeta &&
+    !e.command &&
+    ['composer', 'bridge', 'sdk'].includes(kind) &&
+    typeof e.text === 'string' &&
+    Boolean(e.text.trim())
+  );
+}
+
+async function earlyConsult($, router, e, next, kind) {
+  const config = router.config;
+  const view = router.view;
+  if (
+    !view ||
+    view.phase === 'unavailable' ||
+    !consultEnabled(config, 'hard', view.mode) ||
+    !userSubmit(e, kind) ||
+    promptKeyword(e.text) ||
+    router.prompts.has(router.mainTurnId) ||
+    router.consultRunning
+  )
+    return null;
+  const serial = ++router.consultSerial;
+  const { sessionEpoch, mainSerial, goalEpoch, offSwitches, pinPresses } = router;
+  const live = () =>
+    !next.signal.aborted &&
+    router.consultSerial === serial &&
+    router.sessionEpoch === sessionEpoch &&
+    router.mainSerial === mainSerial &&
+    router.goalEpoch === goalEpoch &&
+    router.offSwitches === offSwitches &&
+    router.pinPresses === pinPresses &&
+    router.config === config &&
+    router.view?.mode === 'auto';
+  const [{ config: cfg, configured }, nativeModel, sessionId, settings, loaded, verifiedView] = await Promise.all([
+    turnConfigOf($, router),
+    $.session.model(),
+    $.session.id(),
+    $.settings.read(),
+    $.state.get({ ...LOOP, id: 'main' }),
+    readView($, router),
+  ]);
+  const intent = pendingIntent(router, verifiedView);
+  if (!live() || intent.explicit || verifiedView.intentUnverified || !settings || (await modeOf($, router)) !== 'auto')
+    return null;
+  const [messages, credentials] = await Promise.all([
+    transcript($),
+    resolveCredentials(activeClassifier(cfg), (name) => settingOf($, router, name)),
+  ]);
+  if (!messages || !live()) return null;
+  const preview = { model: nativeModel, effort: view.nativeEffort, turnId: 'consult-preview' };
+  const prior = resetEngine(
+    router,
+    cfg,
+    configured,
+    preview,
+    prepareLoop(loaded.value ?? emptyLoop(configured, nativeModel), loaded.value?.lastMessageCount ?? messages.length),
+    true,
+  );
+  const synthetic = [...messages, { role: 'user', content: e.text }];
+  const { current: loop } = prepareTurnHistory(prior, synthetic);
+  const context = await contextOf($, loop);
+  const facts = nativeFacts(cfg, loop, {
+    messages: synthetic,
+    prompt: e.text,
+    turnId: preview.turnId,
+    effort: preview.effort,
+    contextTokens: context.tokens,
+    learned: router.learned,
+  });
+  const images = Boolean(e.attachments?.length);
+  if (images) facts.hasImages = true;
+  const started = Date.now();
+  const result = await askTurnClassifier(
+    $,
+    router,
+    cfg,
+    credentials,
+    { prompt: facts.prompt, turns: facts.turns },
+    next.signal,
+    {
+      activeGoal: router.goal?.sessionId === sessionId ? router.goal.text : null,
+      currentStep: facts.prompt,
+    },
+  );
+  if (!live()) return null;
+  const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
+  const accountHolds = await routingHoldsOf($, cfg, router);
+  const now = Date.now();
+  const input = {
+    facts: { ...facts, planPressure: pressureAt(cfg, context, now) },
+    advice: result.advice,
+    nativeModel,
+    configured,
+    pin: null,
+    keyword: null,
+    contextKnown: context.known,
+    availableModels: settings.availableModels,
+    accountHolds,
+    now,
+    ownModel: adviceOutage(loop.noAdvice, result).ownModel,
+    held: heldIds(cfg, loop.held, accountHolds, now),
+    adviserHeld: heldIds(cfg, loop.held, router.accountHolds?.value ?? accountHolds, now),
+  };
+  let evidence;
+  const selected = selectEffortOrRoute(
+    cfg,
+    loop,
+    {
+      ...input,
+      onEvidence: (value) => {
+        evidence = value;
+      },
+    },
+    nativeModel,
+    null,
+  );
+  const pair = pairAt(cfg, loop, selected, input, preview);
+  const common = {
+    configured,
+    mode: cfg.routingMode?.mode,
+    result,
+    adviceMs,
+    live,
+    preview: {
+      ...preview,
+      selected,
+      evidence,
+      version: loaded.version,
+      contextTokens: context.tokens,
+      images: facts.hasImages,
+      allowed: input.availableModels,
+      held: input.held,
+    },
+  };
+  // A native-only constraint cannot be worked around with advice on the rejected current model.
+  if (!pair || (facts.hasImages && pair.from?.imageInput === false) || !live()) return { ...common, job: null };
+  const job = await askConsultant($, router, cfg, {
+    pair,
+    trigger: 'hard',
+    sessionId,
+    messages,
+    prompt: e.text,
+    images,
+    live,
+    signal: next.signal,
+    contextTokens: loop.lastRequest?.tokens ?? 0,
+  }).catch(() => null);
+  return { ...common, job: job && live() ? job : null };
+}
+
+function projectConsultPath(root, path) {
+  const base = root.replaceAll('\\', '/').replace(/\/$/, '');
+  const absolute = path.replaceAll('\\', '/');
+  const relative = absolute.startsWith(`${base}/`) ? absolute.slice(base.length + 1) : absolute;
+  return consultFilePath(relative) ? relative : null;
+}
+
+async function consultPacketOf($, router, cfg, plan, room) {
+  const { recent, paths: names } = consultHistory(plan.messages, cfg.context);
+  const root = router.project?.scope?.root;
+  const paths = root ? [...new Set(names.map((name) => projectConsultPath(root, name)).filter(Boolean))] : [];
+  const failure = plan.failure && {
+    command: plan.failure.command,
+    output: plan.failure.output,
+    edits: plan.failure.edits.flatMap((block) => {
+      const path =
+        root && typeof (block.input?.file_path ?? block.input?.notebook_path) === 'string'
+          ? projectConsultPath(root, block.input.file_path ?? block.input.notebook_path)
+          : null;
+      if (!path) return [];
+      const change = block.input?.new_string ?? block.input?.content ?? block.input?.new_source;
+      if (typeof change !== 'string') return [`${block.name} ${path}`];
+      const quoted = clip(change, cfg.context.maxTextChars);
+      return consultFileText(quoted) ? [`${block.name} ${path}: ${quoted}`] : [];
+    }),
+  };
+  const files = [];
+  const input = { ...plan, recent, paths, files, failure };
+  let packet = consultPacket(input, room);
+  if (!root || !packet) return packet;
+  for (const path of paths) {
+    if (!plan.live() || !packet || packet.remaining <= 0) break;
+    const absolute = projectPath(root, root.startsWith('/') ? path : path.replaceAll('/', '\\'));
+    try {
+      const before = await $.fs.stat(absolute, { resolve: true });
+      if (
+        before.isLink ||
+        before.realPath !== absolute ||
+        before.kind !== 'file' ||
+        !Number.isFinite(before.size) ||
+        before.size > packet.remaining
+      )
+        continue;
+      const text = await $.fs.read(absolute, { length: before.size });
+      const after = await $.fs.stat(absolute, { resolve: true });
+      if (
+        after.isLink ||
+        after.realPath !== absolute ||
+        after.size !== before.size ||
+        after.mtimeMs !== before.mtimeMs ||
+        !consultFileText(text)
+      )
+        continue;
+      files.push({ path, text });
+      packet = consultPacket(input, room);
+    } catch {}
+  }
+  return packet;
+}
+
+async function askConsultant($, router, cfg, plan) {
+  const { pair, trigger, sessionId, live, signal } = plan;
+  const profile = profileTag(cfg);
+  const resets = router.statsResets;
+  const at = Date.now();
+  const id = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const row = {
+    at,
+    id,
+    kind: 'consult',
+    outcome: 'failed:error',
+    trigger,
+    model: pair.toModel,
+    effort: pair.effort,
+    followup: /** @type {string|null} */ (null),
+    ms: 0,
+    usd: /** @type {number|null} */ (null),
+    estimate: /** @type {number|null} */ (null),
+    asked: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    avoidedUsd: 0,
+    mainModel: pair.fromModel,
+    credits: pair.adviser?.billing === 'credits',
+    profile,
+    ...(plan.turnId ? { turnId: plan.turnId } : {}),
+    ...(plan.problem ? { problem: plan.problem } : {}),
+  };
+  /** @param {ReturnType<typeof consultResult>|null} [result] @param {{asked: boolean, estimate: number, ms: number}|null} [call] */
+  const finish = async (outcome, result = null, avoidedUsd = 0, call = null) => {
+    const settled = { ...row, ...call, outcome };
+    if (result) {
+      settled.usd = result.usd;
+      settled.inputTokens = result.inputTokens;
+      settled.outputTokens = result.outputTokens;
+    }
+    if (outcome === 'advice') {
+      settled.followup = 'pending';
+      settled.avoidedUsd = avoidedUsd;
+    }
+    $.ui.log(
+      `router consult ${JSON.stringify({
+        trigger,
+        model: row.model,
+        effort: row.effort,
+        outcome,
+        ms: settled.ms,
+        usd: settled.usd,
+        avoidedUsd: settled.avoidedUsd,
+        contextTokens: plan.contextTokens,
+      })}`,
+      { to: 'debug' },
+    );
+    if (resets === router.statsResets && (await $.session.id()) === sessionId) {
+      if (
+        await addToLedger($, router, 'consults', (store, now) => recordConsult(store, settled, now), sessionId).catch(
+          () => false,
+        )
+      )
+        await updateView($, router, ledgerView(router, ['consults'])).catch(() => {});
+      await writeConsultDecision($, router, sessionId, settled).catch(() => {});
+    }
+    return {
+      sessionId,
+      row: settled,
+      advice: outcome === 'advice' && result ? result.advice : null,
+      text: result ? result.text : null,
+    };
+  };
+  await loadDecisionRecord($, router);
+  if (!live()) return null;
+  if (pair.unavailable || router.consultRunning || !(await canShowConsult($, router)))
+    return finish('skipped:unavailable');
+  const [ttl, { own }] = await Promise.all([cacheTtlOf($), ownRecord($, router, 'consults')]);
+  const replyTokens = consultReplyMedian(profile, own.record, router.ledgers.consults.others);
+  const budget = consultBudget(cfg, pair, { contextTokens: plan.contextTokens, now: at, ttl, replyTokens });
+  if (!live()) return null;
+  if ('skip' in budget) return finish(`skipped:${budget.skip}`);
+  const packet = await consultPacketOf($, router, cfg, plan, budget.room);
+  const price = packet && consultPrice(packet.text, budget);
+  if (!live()) return null;
+  if (!price) return finish('skipped:budget');
+  const recent = consultRows(router, sessionId);
+  if (
+    consultFrequent(cfg, cfg.consultant.switchWhen, recent, {
+      now: at,
+      ttl,
+      model: pair.fromModel,
+      switchUsd: budget.switchUsd,
+      consultUsd: price.consultUsd,
+    })
+  )
+    return finish('skipped:frequent');
+  const controller = new AbortController();
+  const display = { id, trigger, model: row.model, effort: row.effort, startedAt: Date.now() };
+  const running = { display, controller, skipped: false };
+  if (!live() || router.consultRunning) return null;
+  router.consultRunning = running;
+  router.controllers.add(controller);
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  let response;
+  let failure = 'failed:error';
+  try {
+    await updateView($, router, { consulting: display });
+    if (!live() || controller.signal.aborted) return null;
+    const answer = await $.model.complete(
+      {
+        system: CONSULT_SYSTEM,
+        prompt: packet.text,
+        model: pair.toModel,
+        ...(pair.effort ? { effort: pair.effort } : {}),
+        maxTokens: price.maxTokens,
+        timeoutMs: cfg.consultant.timeoutSeconds * 1000,
+      },
+      { signal: controller.signal },
+    );
+    response = consultResult(cfg, pair, answer, at);
+    failure = ['timeout', 'timed-out', 'deadline', 'aborted'].includes(answer?.reason)
+      ? 'failed:timeout'
+      : response.outcome;
+  } catch {
+  } finally {
+    signal.removeEventListener('abort', abort);
+    router.controllers.delete(controller);
+    if (router.consultRunning === running) {
+      router.consultRunning = null;
+      await updateView($, router, { consulting: null }).catch(() => {});
+    }
+  }
+  // biome-ignore lint/suspicious/noUnnecessaryConditions: the Skip handler updates this shared running call.
+  const status = running.skipped ? 'skipped:user' : live() && !signal.aborted ? failure : 'failed:error';
+  return finish(status, response, budget.switchUsd, {
+    asked: true,
+    estimate: price.consultUsd,
+    ms: Date.now() - display.startedAt,
+  });
+}
+
+async function canShowConsult($, router) {
+  const audience = router.audience;
+  if (audience?.isInteractive === false) return true;
+  return Boolean(audience?.surface && (await $.session.surfaces()).includes(audience.surface));
+}
+
+async function toggleConsultAdvice($, router, turnId) {
+  if (router.consultOpen.has(turnId)) router.consultOpen.delete(turnId);
+  else if ([...router.consultAdvice.values()].some((entry) => entry.turnId === turnId)) router.consultOpen.add(turnId);
+  else return;
+  await updateView($, router, { adviceOpen: [...router.consultOpen] });
+}
+
+function skipConsult(router, id) {
+  const running = router.consultRunning;
+  if (!running || running.display.id !== id) return;
+  running.skipped = true;
+  running.controller.abort();
+}
+
+// PostToolBatch can also run for agents, including while the main loop is waiting on a tool. Claim only the
+// exact batch whose streamed tool IDs we observed on a reply served by our main route.
+async function postConsultBatch($, router, e, next) {
+  const batch = router.consultBatch;
+  if (
+    !batch ||
+    e.agent_id ||
+    e.session_id !== batch.sessionId ||
+    router.mainTurnId !== batch.turnId ||
+    !e.tool_calls?.length ||
+    !e.tool_calls.every((call) => batch.ids.has(call.tool_use_id))
+  )
+    return next(e);
+  const failures = e.tool_calls.filter(
+    (call) =>
+      call.tool_name === 'Bash' &&
+      typeof call.tool_response === 'string' &&
+      call.tool_response.startsWith('Exit code '),
+  );
+  router.consultBatch = null;
+  const below = await next(e);
+  if (!failures.length || below?.block || below?.preventContinuation || next.signal.aborted) return below;
+  const advice = await consultOnFailure($, router, batch, failures, next).catch(() => null);
+  return advice && !next.signal.aborted
+    ? { ...below, additionalContext: [...(below?.additionalContext ?? []), advice] }
+    : below;
+}
+
+async function consultOnFailure($, router, batch, failures, next) {
+  const { cfg, sessionId, turnId, request, nativeModel, serial } = batch;
+  if (!consultEnabled(cfg, 'failure', router.view?.mode) || isProgressOrigin(router.turnOrigins.get(turnId)))
+    return null;
+  const { sessionEpoch, offSwitches, pinPresses } = router;
+  const live = () =>
+    !next.signal.aborted &&
+    router.sessionEpoch === sessionEpoch &&
+    router.mainTurnId === turnId &&
+    router.mainSerial === serial &&
+    router.offSwitches === offSwitches &&
+    router.pinPresses === pinPresses &&
+    router.config.consultant.enabled &&
+    router.view?.mode === 'auto';
+  const [view, settings, loaded, messages] = await Promise.all([
+    readView($, router),
+    $.settings.read(),
+    $.state.get({ ...LOOP, id: 'main' }),
+    transcript($),
+  ]);
+  const saved = loaded.value;
+  if (
+    !live() ||
+    pendingIntent(router, view).explicit ||
+    view.intentUnverified ||
+    !settings ||
+    !messages ||
+    saved?.turnId !== turnId ||
+    saved.suspended ||
+    !isSameModel(saved.decision?.model, request.model)
+  )
+    return null;
+  const loop = withHistoryCursor(saved, messages.length);
+  const context = await contextOf($, loop);
+  const facts = {
+    ...stepFacts(cfg, router, loop, request, messages, context, true),
+    midTurn: true,
+    planPressure: pressureAt(cfg, context, Date.now()),
+  };
+  const failure = facts.failure;
+  if (!failure || !failures.some((call) => call.tool_use_id === failure.toolId)) return null;
+  const evidence = consultFailureEvidence(messages, failure, cfg.context.maxTextChars);
+  if (!evidence) return null;
+  const now = Date.now();
+  const accountHolds = await routingHoldsOf($, cfg, router);
+  const input = {
+    facts,
+    nativeModel,
+    engineModel: loop.engineModel,
+    now,
+    advice: null,
+    pin: null,
+    accountHolds,
+    availableModels: settings.availableModels,
+    contextKnown: context.known,
+    held: heldIds(cfg, loop.held, accountHolds, now),
+    adviserHeld: heldIds(cfg, loop.held, router.accountHolds?.value ?? accountHolds, now),
+  };
+  const selected = cfg.routingEngine === 'auto' ? autoRoute(cfg, loop, input) : chooseRoute(cfg, loop, input);
+  const d = selected.decision;
+  const exhausted = d.reason === 'escalation-exhausted';
+  if (!d.escalated || !['escalation', 'escalation-unknown', 'escalation-exhausted'].includes(d.reason)) return null;
+  const pair = pairAt(cfg, loop, selected, input, request, exhausted);
+  if (!pair || !live()) return null;
+  const problem = historySignature([{ content: failure.signature }, { content: evidence.command }]);
+  await loadDecisionRecord($, router);
+  if (!live()) return null;
+  const prior = consultRows(router, sessionId).findLast((row) => row.problem === problem && row.turnId === turnId);
+  let job;
+  if (!prior) {
+    job = await askConsultant($, router, cfg, {
+      pair,
+      trigger: 'failure',
+      sessionId,
+      turnId,
+      messages,
+      prompt: router.consultPrompts.get(turnId) ?? router.prompts.get(turnId) ?? '',
+      images: facts.hasImages,
+      failure: evidence,
+      problem,
+      live,
+      signal: next.signal,
+      contextTokens: loop.lastRequest?.tokens ?? 0,
+    });
+  }
+  if (!live()) return null;
+  // biome-ignore lint/nursery/useAtomicUpdates: live() tests the current main request and session after the await.
+  router.consultContinuation = {
+    turnId,
+    generation: loop.generation,
+    toolId: failure.toolId,
+    input,
+    pair,
+    nativeModel,
+    choice: job?.advice ? 'keep' : 'move',
+    dispatch: true,
+  };
+  if (job?.advice) rememberConsultAdvice(router, job.row, job.text);
+  return job?.advice ?? null;
+}
+
+function consultBatchIds(router, cfg) {
+  if (!consultEnabled(cfg, 'failure', router.view?.mode)) return null;
+  router.consultBatch = null;
+  return new Set();
+}
+
+function observeConsultBatch(router, cfg, sessionId, nativeModel, request, response, loop, ids, serial) {
+  if (
+    ids?.size &&
+    response?.stopReason === 'tool_use' &&
+    isSameModel(request.model, response.usage?.model) &&
+    loop.decision.route &&
+    !loop.suspended &&
+    !servesOneTurn(loop.decision) &&
+    !loop.decision.effortOverride &&
+    !loop.decision.fallback &&
+    router.mainTurnId === request.turnId &&
+    router.mainSerial === serial
+  )
+    router.consultBatch = {
+      cfg,
+      sessionId,
+      nativeModel,
+      turnId: request.turnId,
+      request,
+      ids,
+      serial,
+    };
+}
+
+async function settleConsults($, router, e) {
+  router.consultEarly.delete(e.turnId);
+  router.consultPrompts.delete(e.turnId);
+  if (router.consultBatch?.turnId === e.turnId) router.consultBatch = null;
+  if (router.consultContinuation?.turnId === e.turnId) router.consultContinuation = null;
+  if (
+    e.isAborted ||
+    (!router.config.consultant.enabled &&
+      !router.consultAdvice.size &&
+      !router.decisionRecord?.record.rows.some((row) => row.kind === 'consult' && row.followup === 'pending'))
+  )
+    return;
+  const sessionId = await $.session.id();
+  await loadDecisionRecord($, router);
+  const pending = consultRows(router, sessionId).filter((row) => row.turnId === e.turnId && row.followup === 'pending');
+  if (!pending.length) return;
+  const reading = router.consultSent.get(e.turnId);
+  const loop = reading ? null : (await $.state.get({ ...LOOP, id: 'main' })).value;
+  for (const row of pending) {
+    const switched =
+      reading?.switched.has(row.id) ||
+      (loop?.turnId === e.turnId &&
+        !samePhysicalModel(router.config, row.mainModel, loop.decision?.model, loop.resolutions));
+    const update = { ...row, followup: switched ? 'switched' : 'held', avoidedUsd: switched ? 0 : row.avoidedUsd };
+    if (await writeConsultDecision($, router, sessionId, update)) {
+      if (await addToLedger($, router, 'consults', (store, now) => recordConsult(store, update, now, true), sessionId))
+        await updateView($, router, ledgerView(router, ['consults']));
+      const existing = router.consultAdvice.get(row.id);
+      if (existing) rememberConsultAdvice(router, update, existing.text);
+    }
+  }
+}
+
+function markConsultServed(router, request) {
+  const rows = [...router.consultAdvice.values()].filter((row) => row.turnId === request.turnId);
+  if (!rows.length) return;
+  const seen = router.consultSent.get(request.turnId) ?? { switched: new Set() };
+  for (const row of rows)
+    if (!samePhysicalModel(router.config, row.mainModel, request.model)) seen.switched.add(row.id);
+  router.consultSent.set(request.turnId, seen);
+}
+
 // The engine stamps each prompt with where it came from (PromptOrigin); turn.start does not carry it. An idle
 // submission starts its turn inside next(e), so the turn takes `submitting`; one queued behind a running turn starts
 // later, or is delivered into it, and waits in `origins` under the text that entered. Bookkeeping only: the prompt
 // passes on unchanged, and nothing here throws after next(e).
-async function submitPrompt(router, e, next) {
-  const entry = { kind: originKind(e.origin), started: false };
+async function submitPrompt($, router, e, next) {
+  const kind = originKind(e.origin);
+  const early = await earlyConsult($, router, e, next, kind).catch(() => null);
+  const advice = early?.job?.advice && early.live() ? early.job.advice : null;
+  const entry = { kind, started: false, early: early?.live() ? early : null, text: e.text };
   const outer = router.submitting;
   router.submitting = entry;
   try {
-    const result = await next(e);
-    // biome-ignore lint/suspicious/noUnnecessaryConditions: turn.start sets `started` through router.submitting, an alias Biome cannot follow
+    const result = await next(advice ? { ...e, context: [...(e.context ?? []), advice] } : e);
+    // biome-ignore lint/suspicious/noUnnecessaryConditions: turn.start sets started via router.submitting during next(e).
     if (!entry.started && typeof result?.text === 'string' && !result.drop)
       router.origins = queueOrigin(router.origins, { kind: entry.kind, text: result.text, at: Date.now() });
     return result;
@@ -3550,12 +4374,22 @@ function addDecision(router, turnId, row) {
 
 // The origin of a turn starting with `text`: the submission whose next(e) is running, once, else the oldest queued one
 // with that text, else 'unknown'.
-function originOfTurn(router, text) {
-  if (router.submitting && !router.submitting.started) {
-    router.submitting.started = true;
-    return router.submitting.kind;
+function originOfTurn($, router, e) {
+  const submitting = router.submitting;
+  if (submitting && !submitting.started) {
+    submitting.started = true;
+    if (submitting.early && submitting.text === e.text) {
+      const { job, ...early } = submitting.early;
+      router.consultEarly.set(e.turnId, { ...early, job });
+      if (job) {
+        const row = { ...job.row, turnId: e.turnId };
+        if (job.advice) rememberConsultAdvice(router, row, job.text);
+        $.clock.after(0, () => writeConsultDecision($, router, job.sessionId, row).catch(() => {}));
+      }
+    }
+    return submitting.kind;
   }
-  const taken = takeOrigin(router.origins, text, Date.now());
+  const taken = takeOrigin(router.origins, e.text, Date.now());
   router.origins = taken.queue;
   return taken.kind;
 }
@@ -3573,9 +4407,14 @@ async function placeRouteLine($, router, e, turn) {
     const previous = router.lastRoute;
     router.lastRoute = route;
     const mode = lineModeOf(await $.store.get(ROUTE_LINE).catch(() => undefined));
-    if (!showsLine(mode, previous, route)) return;
+    const sessionId = await $.session.id();
+    const consult = consultRows(router, sessionId).findLast((row) => row.turnId === e.turnId);
+    if (mode === 'off' || (!consult && !showsLine(mode, previous, route))) return;
     const id = lineId(e.turnId);
-    await $.state.set({ ...LINES, id }, lineOf(router.config, view, route));
+    await $.state.set(
+      { ...LINES, id },
+      { ...lineOf(router.config, view, route), ...(consult ? { consult, turnId: e.turnId } : {}) },
+    );
     const placed = await $.ui.place({ id });
     if (!placed.isPlaced) $.ui.log(`router route line not drawn: ${placed.reason}`, { to: 'debug' });
   } catch {}
@@ -3665,19 +4504,21 @@ async function loadDecisionRecord($, router) {
 // store: a store read waits behind every other store call of the router, and the pane would stay blank meanwhile. The
 // record is read as the session starts and as the pane opens (loadDecisionRecord).
 async function paneDecisionRows($, router) {
-  if (!['shadow', 'auto'].includes(router.config.routingEngine)) return [];
+  const table = router.config.routingEngine === 'table';
   const sessionId = await $.session.id();
   const record = router.decisionRecord?.sessionId === sessionId ? router.decisionRecord.record : readDecisions(null);
-  return [...decisionsAfterReset(record, router.resetAt).rows, ...[...router.turnDecisions.values()].flat()];
+  const rows = [...decisionsAfterReset(record, router.resetAt).rows, ...[...router.turnDecisions.values()].flat()];
+  return table ? rows.filter((row) => row.kind === 'consult') : rows;
 }
 
 async function reportText($, router) {
   const unavailable = 'Session report could not be read.';
   try {
     const sessionId = await $.session.id();
-    const [{ own: usage }, { own: metrics }] = await Promise.all([
+    const [{ own: usage }, { own: metrics }, { own: consults }] = await Promise.all([
       ownRecord($, router, 'usage'),
       ownRecord($, router, 'metrics'),
+      ownRecord($, router, 'consults'),
       loadDecisionRecord($, router),
     ]);
     const resetAt = await $.store.get(SAVINGS_RESET_KEY);
@@ -3697,6 +4538,7 @@ async function reportText($, router) {
       usage: usage.record,
       metrics: metrics.record,
       decisions: router.decisionRecord.record,
+      consults: consults.record,
       resetAt,
       pending,
     });
@@ -4104,7 +4946,14 @@ async function toggleBandDetail($, router, view) {
 }
 
 const EMPTY_PROJECT_PATCH = {};
-const EMPTY_ROUTING_DRAFT = { routeDraft: null, tuning: null, tuningBase: null };
+const CONSULT_DRAFT_KEYS = ['when', 'model', 'effort', 'switchWhen'];
+const EMPTY_ROUTING_DRAFT = {
+  routeDraft: null,
+  tuning: null,
+  tuningBase: null,
+  consultantDraft: null,
+  consultantBase: null,
+};
 
 // Rebasing is safe only across a change made here from the held revision. Never rebase an edit across an
 // unseen external write or a refresh: keep its original expected values for the next conflict check.
@@ -4124,6 +4973,8 @@ function rebaseProjectDraft(view, config) {
     routeDraft: edits.length ? { ...applyRoutingEdits(draft, edits), base: current } : null,
     tuning: Object.keys(tuning).length ? tuning : null,
     tuningBase: Object.keys(tuning).length ? base : null,
+    consultantDraft: view?.consultantDraft ?? null,
+    consultantBase: view?.consultantBase ?? null,
   };
 }
 
@@ -4234,7 +5085,10 @@ async function changeProjectPreference($, router, intent) {
     const ownRevision = project.preference.record?.revision === current.record?.revision;
     const rebased = ownRevision ? rebaseProjectDraft(drafts, config) : {};
     const committedDraft =
-      intent.draft && drafts?.routeDraft === intent.draft.routeDraft && drafts?.tuning === intent.draft.tuning;
+      intent.draft &&
+      drafts?.routeDraft === intent.draft.routeDraft &&
+      drafts?.tuning === intent.draft.tuning &&
+      drafts?.consultantDraft === intent.draft.consultantDraft;
     router.projectUndo = intent.undo || current.error ? null : { revision: record.revision, patch: before };
     return adoptProjectPreference(
       $,
@@ -4308,6 +5162,11 @@ function paneActions($, router, view) {
       await updateView($, router, { notice: typeof result === 'string' ? result : null });
     },
     routeDetails: () => updateView($, router, { routeDetails: !(router.view ?? view).routeDetails }),
+    consultantPower: () => {
+      const consultant = { ...router.config.consultant, enabled: !router.config.consultant.enabled };
+      return write('consultant', { consultant });
+    },
+    consultantAdvice: (turnId) => toggleConsultAdvice($, router, turnId),
     ...keyActions($, router, view),
     copyPath: async (press) => {
       await $.ui.copy({ text: router.config.nativePath, surface: press?.surface });
@@ -4336,8 +5195,13 @@ function paneActions($, router, view) {
         if (Object.hasOwn(current.tuning ?? {}, key)) after[path.slice('policy.'.length)] = current.tuning[key];
       }
       const { base: initial, ...edited } = draft;
-      const base = { ...initial, policy };
-      const edits = routingEdits(base, { ...edited, policy: after });
+      const consultant = current.consultantBase ?? router.config.consultant;
+      const base = { ...initial, policy, consultant };
+      const edits = routingEdits(base, {
+        ...edited,
+        policy: after,
+        consultant: { ...consultant, ...current.consultantDraft },
+      });
       if (!edits.length) return updateView($, router, { notice: 'No routing changes to save.' });
       return save({ label: 'routing changes', base, edits, draft: current });
     },
@@ -4401,6 +5265,8 @@ function paneActions($, router, view) {
       router.afterDown = null;
       router.turnUsage.clear();
       router.turnDecisions.clear();
+      router.consultAdvice.clear();
+      router.consultOpen.clear();
       router.speed = null;
       router.decisionRecord = null;
       for (const [id, agent] of router.agents) router.agents.set(id, flushedAgent(agent));
@@ -4448,13 +5314,24 @@ function paneActions($, router, view) {
     discardRouting: () => updateView($, router, { ...EMPTY_ROUTING_DRAFT, notice: null }),
     resetRoutes: () =>
       save({ label: 'cleared stored tier routes and start tier', clearFields: ['routes', 'baselineTier'] }),
-    tune: (key, value) =>
-      updateView($, router, {
+    tune: (key, value) => {
+      if (key.startsWith('consultant.')) {
+        const field = key.slice('consultant.'.length);
+        if (!CONSULT_DRAFT_KEYS.includes(field)) return undefined;
+        return updateView($, router, {
+          consultantDraft: { ...(router.view ?? view).consultantDraft, [field]: value },
+          consultantBase: (router.view ?? view).consultantBase ?? router.config.consultant,
+          notice: null,
+        });
+      }
+      return updateView($, router, {
         tuning: { ...(router.view ?? view).tuning, [key]: value },
         tuningBase: (router.view ?? view).tuningBase ?? tuningOf(router.config),
         notice: null,
-      }),
-    resetPolicy: () => save({ label: 'cleared stored policy overrides', clearFields: ['policy', 'modes'] }),
+      });
+    },
+    resetPolicy: () =>
+      save({ label: 'cleared stored policy overrides', clearFields: ['policy', 'modes', 'consultant'] }),
     classifier: (id) => {
       const { config } = router;
       if (!id || id === config.classifier || !Object.hasOwn(config.classifiers, id)) return undefined;
@@ -4497,6 +5374,7 @@ async function endSession($, router) {
   router.turnDecisions.clear();
   router.origins = [];
   router.submitting = null;
+  clearConsults(router);
   router.goal = null;
   router.decisionRecord = null;
   router.turnConfigs.clear();
@@ -4530,6 +5408,7 @@ async function endSession($, router) {
     savingsStore: router.view?.savingsStore ?? null,
     subagentStore: router.view?.subagentStore ?? null,
     usageStore: router.view?.usageStore ?? null,
+    consultStore: router.view?.consultStore ?? null,
     usagePeriod: router.view?.usagePeriod ?? 'session',
     health: healthOf(clientOf(router, router.config.classifier), router.config.classifier),
     configPath: router.config.nativePath,
@@ -4559,15 +5438,17 @@ function configurationError(error) {
 // A request's stream with the engine's own items kept in `withheld` until the first item of an answer, which passes
 // them on first. A failed request streams those items alone, and passing them on records its API error in the turn
 // (and opens Claude Code's usage-limit menu): one sent again leaves them out.
-async function* untilAnswered(stream, withheld) {
+/** @param {Set<string>|null} [ids] */
+async function* untilAnswered(stream, withheld, ids = null) {
   let answering = false;
   let item;
   try {
     item = await stream.next();
     while (!item.done) {
-      if (!answering && item.value.kind === 'engine') withheld.push(item.value);
+      if (ids && item.value.kind === 'tool') ids.add(item.value.id);
+      if (withheld && !answering && item.value.kind === 'engine') withheld.push(item.value);
       else {
-        if (!answering) yield* withheld.splice(0);
+        if (withheld && !answering) yield* withheld.splice(0);
         answering = true;
         yield item.value;
       }
@@ -4589,15 +5470,15 @@ function reportedResponse(config, response) {
 // A main request on its way to the API. A reply ends a hold on the account of its model; a request to an account whose
 // probe is due is that probe, and one that gets no reply (a failed request resolves empty) waits longer for the next.
 // With `withheld`, the failed request's engine items wait there for the caller (untilAnswered).
-/** @param {unknown[] | null} [withheld] */
-async function* sendMain($, router, request, next, cfg, withheld = null) {
+/** @param {unknown[] | null} [withheld] @param {Set<string>|null} [ids] */
+async function* sendMain($, router, request, next, cfg, withheld = null, ids = null) {
   const sentAt = Date.now();
   // Taken now: opening the pane before the reply drops the turn's reading (readHolds).
   const sentHolds = router.accountHolds?.value;
   const probe = dueProbeOf(router, cfg, request.model, sentAt);
   const response = reportedResponse(
     cfg,
-    withheld ? yield* untilAnswered(next(request), withheld) : yield* next(request),
+    withheld || ids ? yield* untilAnswered(next(request), withheld, ids) : yield* next(request),
   );
   if (response?.usage)
     await endAnsweredHold($, router, cfg, request.model, response.usage, { at: sentAt, holds: sentHolds });
@@ -4801,12 +5682,13 @@ async function writeMain($, loop, ifVersion) {
 async function saveReply($, router, next, observed, version, request, response) {
   const expected = next.wire?.authorized ? await next.wire.publication : version;
   const saved = expected != null && (await writeMain($, observed, expected)) != null;
-  if (!saved && (next.wire?.live() ?? (next.autoConfig && !next.signal.aborted && next.current())))
+  if (!saved && (next.wire ? next.wire.live() : next.autoConfig && !next.signal.aborted && next.current()))
     await showObservedReply($, router, request, response);
   return saved;
 }
 
 async function* forwardMain($, router, request, send, next) {
+  if (router.consultAdvice.size) markConsultServed(router, request);
   // This native request passed the exclusion guard, but neither its start nor
   // its reply may replace the unreadable evidence needed by the next dispatch.
   if (send.unverifiedFirst) {
@@ -4981,7 +5863,8 @@ async function* sendRouted($, router, e, next, step) {
   // Only a request on probation can be sent again, so only its failure's items are held back.
   const withheld = probation ? /** @type {unknown[]} */ ([]) : null;
   rememberDispatch(router, e.turnId, loop.decision.route ? request : null);
-  let response = yield* sendMain($, router, request, next, cfg, withheld);
+  const ids = consultBatchIds(router, cfg);
+  let response = yield* sendMain($, router, request, next, cfg, withheld, ids);
   const unanswered = response?.stopReason === null && response.usage === null;
   if (probation && unanswered && !next.signal.aborted && (await $.session.id()) === sessionId) {
     const failed = request.model;
@@ -5004,7 +5887,8 @@ async function* sendRouted($, router, e, next, step) {
         router.lastRequested = request.model;
         rememberDispatch(router, e.turnId, request);
         const published = announceStandIn($, router, e, { ...retry, decision: loop.decision });
-        response = yield* sendMain($, router, request, next, cfg);
+        ids?.clear();
+        response = yield* sendMain($, router, request, next, cfg, null, ids);
         await published;
       }
     }
@@ -5014,6 +5898,7 @@ async function* sendRouted($, router, e, next, step) {
   if (!next.signal.aborted && (await $.session.id()) === sessionId) {
     rememberServedEffort(router, e.turnId, request, response);
     await observeRouted($, router, next, { turnId: e.turnId, cfg, loop, loopVersion, request, response, nativeModel });
+    observeConsultBatch(router, cfg, sessionId, nativeModel, request, response, loop, ids, next.mainSerial);
   }
   // A traced request stopped before its reply is recorded as unanswered when the turn is written (settleTrace). One
   // stopped before it was traced, or answered under another session, leaves the trace short of what routing did.
@@ -5021,7 +5906,7 @@ async function* sendRouted($, router, e, next, step) {
   return response;
 }
 
-function resetEngine(router, cfg, configured, { model, turnId }, previous) {
+function resetEngine(router, cfg, configured, { model, turnId }, previous, preview = false) {
   let loop = previous;
   // Engine state is incompatible, but physical cache/usage observations remain valid across engine changes.
   const changed =
@@ -5074,9 +5959,11 @@ function resetEngine(router, cfg, configured, { model, turnId }, previous) {
     if (effortFirst(cfg)) loop.autoPolicy = cfg.autoPolicy;
     else delete loop.autoPolicy;
     delete loop.firstEffort;
-    for (const review of router.reviews.values()) review.controller.abort();
-    router.reviews.clear();
-    router.decisions.clear();
+    if (!preview) {
+      for (const review of router.reviews.values()) review.controller.abort();
+      router.reviews.clear();
+      router.decisions.clear();
+    }
   }
   return loop;
 }
@@ -5193,7 +6080,7 @@ async function* stepMain($, router, e, next) {
   if (!(await ensureInitialized($, router))) return yield* next(e);
   if (e.agentId) return yield* stepAgent($, router, e, next);
   if (!next.current()) return yield* next(e);
-  router.mainSerial++;
+  next.mainSerial = ++router.mainSerial;
   router.mainInFlight += 1;
   try {
     return yield* mainStep($, router, e, next);
@@ -5223,6 +6110,36 @@ async function rememberStepMode($, router, e, saved, sessionId, mode) {
 async function continueMain($, router, cfg, prior, e, context, nativeModel, availableModels, wire) {
   let loop = prior;
   const assessment = { alt: null, evidence: null, wire };
+  const consult = router.consultContinuation;
+  if (consult?.dispatch && consult.turnId === e.turnId && consult.generation === loop.generation) {
+    consult.dispatch = false;
+    const now = Date.now();
+    const accountHolds = await routingHoldsOf($, cfg, router);
+    const input = {
+      ...consult.input,
+      accountHolds,
+      availableModels,
+      nativeModel,
+      now,
+      contextTokens: context.tokens,
+      contextKnown: context.known,
+      effort: e.effort,
+      hasImages: consult.input.facts.hasImages,
+      held: heldIds(cfg, loop.held, accountHolds, now),
+    };
+    if (consult.choice === 'keep') {
+      const kept = holdWireEffort(keepConsultModel(cfg, loop, loop, consult.pair), wireHoldFor(router, cfg, e));
+      loop = continueRoute(cfg, kept, input);
+    } else {
+      loop =
+        cfg.routingEngine === 'auto'
+          ? rankAuto(cfg, loop, input, wire)
+          : holdStepEffort(router, cfg, e, chooseRoute(cfg, loop, input));
+    }
+    if (wire) wire.reassess = undefined;
+    await choiceView($, router, wire, { phase: 'routed', ...continuationView(cfg, loop.decision, context) });
+    return loop;
+  }
   // A review answer applies first, so tool calls made after its snapshot can still move the route up.
   if (!loop.decision.effortOverride) {
     loop = await reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, availableModels }, assessment);
@@ -5483,9 +6400,8 @@ async function initializeSession($, router) {
       ...projectRoutingView(project),
       projectReloadNeeded: false,
       confirmProjectClear: false,
-      tuning: null,
-      tuningBase: null,
-      routeDraft: null,
+      ...EMPTY_ROUTING_DRAFT,
+      consulting: null,
       lastWrite: null,
       bandDetail: (await $.store.get(BAND_DETAIL).catch(() => false)) === true,
       usagePeriod: await periodOf($),
@@ -5989,6 +6905,8 @@ async function completeTurn($, router, e) {
     router.prompts.delete(e.turnId);
     for (const key of router.decisions.keys()) if (key.includes(`:${e.turnId}:`)) router.decisions.delete(key);
     router.turnActivities.delete(e.turnId);
+    await settleConsults($, router, e).catch(() => {});
+    router.consultSent.delete(e.turnId);
     await placeRouteLine($, router, e, turn);
     if (turn) await recordFinishedTurn($, router, turn, e.isAborted).catch(() => {});
     if (router.turnUsage.has(e.turnId)) await flushUsage($, router, e.turnId, turn?.switched ?? null);
@@ -6009,6 +6927,7 @@ async function completeTurn($, router, e) {
 async function startSession($, router, e) {
   // Invalidate work before the first await: even an unreadable profile supersedes the old one.
   router.sessionEpoch += 1;
+  clearConsults(router);
   for (const controller of router.controllers) controller.abort();
   for (const review of router.reviews.values()) review.controller.abort();
   router.reviews.clear();
@@ -6130,7 +7049,8 @@ export function register(on, options) {
     return next(e);
   });
 
-  on('prompt.submit', (_$, e, next) => submitPrompt(router, e, next));
+  on('prompt.submit', ($, e, next) => submitPrompt($, router, e, next));
+  on('classic.PostToolBatch', ($, e, next) => postConsultBatch($, router, e, next));
 
   // A hook failure spawns the agent as Claude Code would; next(e) replays a spawn already made.
   on('agent.spawn', ($, e, next) => spawnAgent($, router, e, next)).catch((_$, e, next) => next(e));
@@ -6191,7 +7111,7 @@ export function register(on, options) {
     const result = await next(e);
     // Only the main conversation is routed, so an agent compaction changes nothing here.
     if (!result.skip && e.trigger !== 'precompute' && !e.agentId) {
-      // biome-ignore lint/suspicious/noUnnecessaryConditions: router.trace is set by helpers that take `router`, which Biome cannot follow
+      // biome-ignore lint/suspicious/noUnnecessaryConditions: trace is initialized by helpers that receive router.
       if (!router.trace) {
         router.traceFreshSession = null;
         router.traceClearSession = null;
@@ -6253,22 +7173,37 @@ export function register(on, options) {
     if (e.props.plugin !== $.plugin.name) return next(e);
     const { value: line } = await $.state.get({ ...LINES, id: e.props.id });
     if (!line) return next(e);
-    return renderRouteLine($.ui.resolve(e), router.config, line, {
-      columns: e.viewport?.columns,
-      surface: e.surface,
-      onFallback: logFallback($, 'route line'),
-    });
+    const advice = line.consult && router.consultAdvice.get(line.consult.id)?.text;
+    return renderRouteLine(
+      $.ui.resolve(e),
+      router.config,
+      {
+        ...line,
+        ...(line.consult
+          ? {
+              advice: advice ? { ...line.consult, text: advice } : null,
+              adviceOpen: router.consultOpen.has(line.turnId),
+            }
+          : {}),
+      },
+      {
+        columns: e.viewport?.columns,
+        surface: e.surface,
+        onFallback: logFallback($, 'route line'),
+        consultantAdvice: (turnId) => toggleConsultAdvice($, router, turnId),
+      },
+    );
   });
 
   on('ui.render', { component: ['AbovePrompt', 'Pane'] }, async ($, e, next) => {
     if (e.component === 'Pane' && e.requestId !== PANE) return next(e);
     const storedView = await readView($, router);
-    const view = { ...storedView, mode: await modeOf($, router, storedView.mode) };
+    const view = { ...storedView, ...consultView(router, storedView), mode: await modeOf($, router, storedView.mode) };
     const elements = $.ui.resolve(e);
     const { Box } = elements;
     const usage = await $.session.usage().catch(() => null);
     if (e.component === 'AbovePrompt') {
-      if (e.props.hasSurvey) return next(e);
+      if (e.props.hasSurvey && !view.consulting) return next(e);
       return Box({
         flexDirection: 'column',
         children: [
@@ -6302,6 +7237,7 @@ export function register(on, options) {
                 await updateView($, router, { keyHelp: keyHelpFor(router, router.config.classifier) });
               },
               toggleDetail: () => toggleBandDetail($, router, view),
+              consultantSkip: () => skipConsult(router, view.consulting?.id),
             },
           ),
         ],

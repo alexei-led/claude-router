@@ -8,7 +8,7 @@ import {
   consultPacket,
   consultPair,
   consultPrice,
-  consultReplyPrior,
+  consultReplyMedian,
   consultResult,
   consultSummary,
 } from '../lib/consultant.mjs';
@@ -82,7 +82,7 @@ test('a downward move, a same-model effort move and user choices do not consult'
     { route: { model: 'sonnet', effort: 'high' } },
     { pinned: true },
     { keyword: true },
-    { forced: true },
+    { reason: 'forced' },
   ])
     assert.equal(consultPair(config, { ...inputs, decision: { ...decision, ...changed } }), null);
 });
@@ -124,8 +124,21 @@ test('the cost frequency gate counts only attempted calls in this cache window',
 });
 
 test('observed outputs replace the Stage 4 prior with their median', () => {
-  assert.equal(consultReplyPrior([]), CONSULT_REPLY_PRIOR);
-  assert.equal(consultReplyPrior([0, 8, 5, 150_000, 9]), 9);
+  const profile = 'anthropic.123456ab';
+  const replies = {
+    days: {
+      '2026-12-20': {
+        'hard|opus@high': {
+          replies: {
+            [profile]: { 5: 1, 8: 1, 9: 1, 150000: 1 },
+            'anthropic.00000000': { 1: 50 },
+          },
+        },
+      },
+    },
+  };
+  assert.equal(consultReplyMedian(profile), CONSULT_REPLY_PRIOR);
+  assert.equal(consultReplyMedian(profile, replies), 9);
 });
 
 test('the bounded packet quotes just the newest usable evidence without secret or binary files', () => {
