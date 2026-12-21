@@ -433,6 +433,8 @@ Set `consultant` in the profile's `router.json`. See [Consultant design](archite
 | `switchWhen` | `"cost"` | `"cost"` compares recent advice costs with the extra cache cost of a move and return. `{ "count": N, "minutes": M }` uses a positive integer count and a positive duration in minutes. `"never"` removes only the frequency check. |
 | `timeoutSeconds` | `120` | Time limit for the completion call, including headless use. A positive number of seconds, in whole milliseconds, up to 2,147,483,647 ms. |
 
+The consultant compares models by `strength`. The built-in models have it. A provider profile that declares its own models must give each routed model a `strength`, or no move counts as a move to a stronger model and the consultant never runs.
+
 The pane saves overrides for the current directory, profile and provider. It does not rewrite the profile. `timeoutSeconds` is profile-only. Neither project file can set consultant keys. See the [user guide](user-guide.md#consultant) to change the pane controls.
 
 ## Activity routing
