@@ -428,7 +428,7 @@ Set `consultant` in the profile's `router.json`. See [Consultant design](archite
 | --- | --- | --- |
 | `enabled` | `false` | Boolean. `true` allows consultations. |
 | `when` | `["hard", "failure"]` | `"hard"`, `"failure"` or both, in an array without duplicates. See [what triggers a call](architecture.md#when-router-asks). |
-| `model` | `null` | `null` uses the model Router would move to. A key in `models` selects an explicit adviser. |
+| `model` | `null` | `null` uses the model Router would move to. A key in `models` selects an explicit adviser for upgrades; it must be stronger than the main model. |
 | `effort` | `null` | `null` uses the effort Router would give the destination for that rating. Or use `low`, `medium`, `high`, `xhigh` or `max`, capped by the consultant model. |
 | `switchWhen` | `"cost"` | `"cost"` compares recent advice costs with the extra cache cost of a move and return. `{ "count": N, "minutes": M }` uses a positive integer count and a positive duration in minutes. `"never"` removes only the frequency check. |
 | `timeoutSeconds` | `120` | Time limit for the completion call, including headless use. A positive number of seconds, in whole milliseconds, up to 2,147,483,647 ms. |

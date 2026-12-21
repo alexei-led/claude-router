@@ -444,7 +444,7 @@ The consultant is experimental and off by default. A consultation is one tool-le
 
 Routing and the trigger must be on in Table or Auto. Shadow does not consult. An eligible move is to a different physical model with a higher configured strength. Without `strength` on both models no move qualifies. Pins, keywords, effort overrides, forced moves, fallbacks and downgrades do not qualify. The adviser must be a different model from the main model. It must be allowed by Claude Code and not held.
 
-A named adviser can also run when the selected model stays the same and no stronger route is available. This covers a `high` classifier choice with no stronger allowed, unheld model, or a failure decision of `escalation-exhausted`. This exception avoids no switch and does not use the price gates. The custom count rule still applies.
+Router does not consult when no stronger route is available, even with a named adviser: there is no move for the advice to replace. A named `consultant.model` changes only who advises on an upgrade, and it must be stronger than the main model.
 
 | Trigger | Hook | Limit |
 | --- | --- | --- |
@@ -480,7 +480,7 @@ Router estimates the extra cache cost of a switch and return over a warm read. I
 | `automatic` | Uncached input price minus cache-read price for the lost read. |
 | `disabled` | Zero. There is no warm cache to lose. |
 
-Advice cost is estimated input plus expected output. Router estimates input from the profile's observed UTF-8 bytes per token. It starts at one byte per token. For output it uses the profile's median from past consultations or starts at 6,600 tokens from Stage 4. The request limit accounts for the host's thinking allowance, completion ceiling and the consultant's context window. For a normal move, the estimate must be strictly below the switch cost and leave enough room for the expected reply. A model with a lower output ceiling can still reject the call.
+Advice cost is estimated input plus expected output. Router estimates input from the profile's observed UTF-8 bytes per token. It starts at one byte per token. For output it uses the profile's median from past consultations or starts at 6,600 tokens from Stage 4. The request limit accounts for the host's thinking allowance, completion ceiling and the consultant's context window. The estimate must be strictly below the switch cost and leave enough room for the expected reply. A model with a lower output ceiling can still reject the call.
 
 With `switchWhen: "cost"`, Router adds the estimated next call to this session's recent call costs. It uses an estimate for a past call when usage is missing. If the total exceeds the switch cost, Router uses the normal route. The window uses the current model's cache lifetime. For an explicit cache it uses the observed lifetime or the configured five-minute entry. For an automatic cache it uses the configured lifetime less the warm margin. If no usable lifetime is known, the window starts at the last main-model move.
 
