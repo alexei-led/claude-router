@@ -4033,8 +4033,10 @@ async function earlyConsult($, router, e, next, kind) {
 }
 
 function projectConsultPath(root, path) {
-  const base = root.replaceAll('\\', '/').replace(/\/$/, '');
-  const absolute = path.replaceAll('\\', '/');
+  // As in projectPath, only a Windows root uses backslashes as separators. Never rewrite a POSIX filename.
+  const normalize = (name) => (root.startsWith('/') ? name : name.replaceAll('\\', '/'));
+  const base = normalize(root).replace(/\/$/, '');
+  const absolute = normalize(path);
   const relative = absolute.startsWith(`${base}/`) ? absolute.slice(base.length + 1) : absolute;
   return consultFilePath(relative) ? relative : null;
 }
@@ -4400,7 +4402,8 @@ async function consultOnFailure($, router, batch, failures, next) {
     sessionId,
     turnId,
     messages,
-    prompt: router.consultPrompts.get(turnId) ?? router.prompts.get(turnId) ?? '',
+    // The classifier's prompt cache may have clipped the text before masking it. Only full text is safe here.
+    prompt: router.consultPrompts.get(turnId) ?? '',
     images: facts.hasImages,
     failure: evidence,
     problem,

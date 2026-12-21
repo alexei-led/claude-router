@@ -181,7 +181,7 @@ for (const engine of ['table', 'auto']) {
   });
 }
 
-test('the packet contains only successful, bounded in-project file evidence under a symlinked root', async () => {
+test('file evidence cannot substitute a slash path for a successful POSIX backslash read', async () => {
   const { h, warm, main, messages, calls } = await setup({ symlinkedProject: true });
   await warm();
   const root = '/fixture/project/';
@@ -194,10 +194,13 @@ test('the packet contains only successful, bounded in-project file evidence unde
     [`${root}denied.mjs`]: 'denied-read fixture',
     [`${root}failed.mjs`]: 'failed-edit fixture',
     [`${root}pending.mjs`]: 'unanswered fixture',
+    [`${root}src\\literal.mjs`]: 'approved literal fixture',
+    [`${root}src/literal.mjs`]: 'unapproved namesake fixture',
     '/outside.mjs': 'outside this project',
   };
   for (const [path, contents] of Object.entries(files)) {
     h.files.set(path, contents);
+    if (path.endsWith('/src/literal.mjs')) continue;
     const failed = path.endsWith('failed.mjs');
     const denied = path.endsWith('denied.mjs');
     messages.push(tool(path, failed ? 'Edit' : 'Read', { file_path: path.replace(root, '/alias/project/') }));
@@ -228,7 +231,7 @@ test('the packet contains only successful, bounded in-project file evidence unde
   assert.ok(reads.some(([path, size]) => path === `${root}test.mjs` && size === 11));
   assert.ok(
     !reads.some(([path]) =>
-      ['.env.local', 'link.mjs', 'outside.mjs', 'denied.mjs', 'failed.mjs', 'pending.mjs'].some((name) =>
+      ['.env.local', 'link.mjs', 'outside.mjs', 'denied.mjs', 'failed.mjs', 'pending.mjs', 'literal.mjs'].some((name) =>
         path.endsWith(name),
       ),
     ),
@@ -703,7 +706,12 @@ function result(id, text, is_error = false) {
   return { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error, content: text }] };
 }
 
-async function repeatedFailureSetup({ diagnostic = 'Exit code 1\nFixture red.', ...options } = {}) {
+async function repeatedFailureSetup({
+  diagnostic = 'Exit code 1\nFixture red.',
+  prompt = 'Fix the test.',
+  startedManual = false,
+  ...options
+} = {}) {
   const fixture = await setup({ models: { sonnet: { efforts: ['high'] } }, ...options });
   const { h, messages, setTier } = fixture;
   const current = options.model ?? SONNET;
@@ -730,13 +738,26 @@ async function repeatedFailureSetup({ diagnostic = 'Exit code 1\nFixture red.', 
     messages.push(tool(id, 'Bash', { command: failedCommand }), result(id, diagnostic, true));
   const run = (turnId, index, id) =>
     drain(h.step({ ...routeStep(turnId, index), model: current, effort: 'high' }, id ? emit(id) : {}));
-  await h.event('turn.start', { turnId: 't1', text: 'Fix the test.' });
+  if (startedManual) await h.event('command.run', { command: 'router', args: 'off' });
+  messages.push(user(prompt));
+  await h.event('turn.start', { turnId: 't1', text: prompt });
+  if (startedManual) await h.event('command.run', { command: 'router', args: 'on' });
   await run('t1', 0, 'second');
   fail('first');
   messages.push(tool('edit', 'Edit', { file_path: '/fixture/project/src/example.js' }), result('edit', 'ok'));
   fail('second');
   return { ...fixture, batch, run, fail };
 }
+
+test('a failure turn that began in Manual never sends the clipped prompt fallback', async () => {
+  const password = 'synthetic-fruit-garden';
+  const tailLength = Math.floor((loadConfig().context.maxTextChars - ' […] '.length) / 2);
+  const prompt = `${'a'.repeat(700)}\nPASSWORD=${password}\n${'x'.repeat(tailLength - password.length - 1)}`;
+  const f = await repeatedFailureSetup({ prompt, startedManual: true });
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  assert.equal(f.calls.completions.length, 1);
+  assert.doesNotMatch(f.calls.completions[0].prompt, new RegExp(password));
+});
 
 test('failure evidence masks a password before taking the diagnostic tail', async () => {
   const secret = 'synthetic-fluffy-panda';
