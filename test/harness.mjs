@@ -117,6 +117,10 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
   };
   // Where `$.clock.after` callbacks wait, unrun, after `holdTimers`.
   let heldTimers = null;
+  const intervals = new Set();
+  let intervalClock = 0;
+  const subscriptions = new Set();
+  let renderReads = null;
   const $ = {
     plugin: { name: 'router', root: '/fixture/plugin' },
     env: { get: async (key) => env.get(key), set: async (key, value) => env.set(key, value) },
@@ -129,6 +133,7 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
     state: {
       get: async (ref) => {
         const key = keyOf(ref);
+        renderReads?.add(key);
         if (!snapshot.has(key)) snapshot.set(key, structuredClone(state.get(key) ?? { value: undefined, version: 0 }));
         return snapshot.get(key);
       },
@@ -138,6 +143,7 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
         if (options?.ifVersion !== undefined && options.ifVersion !== previous)
           return { isSet: false, version: previous };
         state.set(key, { value: structuredClone(value), version: previous + 1 });
+        for (const sub of subscriptions) if (sub.reads.has(key)) sub.dirty = true;
         return { isSet: true, version: previous + 1 };
       },
     },
@@ -197,6 +203,11 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
         if (heldTimers) heldTimers.push(fn);
         else timers.push(Promise.resolve(fn()));
         return { cancel: () => {} };
+      },
+      every: (ms, fn) => {
+        const interval = { ms, fn, due: intervalClock + ms };
+        intervals.add(interval);
+        return { cancel: () => intervals.delete(interval) };
       },
       sleep: (_ms, { signal }) =>
         new Promise((_resolve, reject) => {
@@ -258,6 +269,17 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
         return entry.onError($, e, next);
       }
     };
+  }
+  async function component(name, props = {}, { next = async (input) => input, surface, viewport } = {}) {
+    snapshot = new Map();
+    const event = {
+      component: name,
+      requestId: name,
+      props,
+      ...(surface ? { surface } : {}),
+      ...(viewport ? { viewport } : {}),
+    };
+    return handler('ui.render', { component: name })($, event, next);
   }
   const next = (input) => input;
   next.signal = new AbortController().signal;
@@ -341,16 +363,40 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
         async () => null,
       );
     },
-    component: async (component, props = {}, { next = async (input) => input, surface, viewport } = {}) => {
-      snapshot = new Map();
-      const event = {
-        component,
-        requestId: component,
-        props,
-        ...(surface ? { surface } : {}),
-        ...(viewport ? { viewport } : {}),
+    component,
+    // Like a mounted host render, reuse the tree until one of the state keys it read is written.
+    mountComponent: (...args) => {
+      const sub = { reads: new Set(), dirty: true };
+      subscriptions.add(sub);
+      let tree;
+      return async () => {
+        if (!sub.dirty) return tree;
+        sub.dirty = false;
+        sub.reads.clear();
+        const saved = renderReads;
+        renderReads = sub.reads;
+        try {
+          tree = await component(...args);
+          return tree;
+        } finally {
+          renderReads = saved;
+        }
       };
-      return handler('ui.render', { component })($, event, next);
+    },
+    // Drive only repeat timers explicitly. Tests control Date.now separately with the test clock.
+    advanceClock: async (ms) => {
+      const end = intervalClock + ms;
+      let fired = 0;
+      for (;;) {
+        const interval = [...intervals].filter((timer) => timer.due <= end).sort((a, b) => a.due - b.due)[0];
+        if (!interval) break;
+        intervalClock = interval.due;
+        interval.due += interval.ms;
+        fired++;
+        await interval.fn();
+      }
+      intervalClock = end;
+      return fired;
     },
     // A prompt.autocomplete dispatch: `engine` is what core's typeahead already holds. Returns the rows after the hook.
     autocomplete: async (input, engine = []) => {
@@ -410,13 +456,16 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
     },
     // A prompt.submit dispatch: `during(e)` runs inside core's next, where an idle submission starts its turn, and
     // `answer` is what core returns (default: the prompt entered). Returns the hook's answer.
-    submit: async (input, during = null, answer = null) => {
+    submit: async (input, during = null, answer = null, opts = {}) => {
       snapshot = new Map();
       const core = async (e) => {
         if (during) await during(e);
-        return answer ?? { text: e.text, origin: e.origin };
+        // The floor probe's next.result events (RUN/work/floor-probe/round3, 2.1.332 and 2.1.353)
+        // confirmed that core echoes context actually attached to the prompt, not merely text and origin.
+        return answer ?? { text: e.text, origin: e.origin, ...(e.context ? { context: e.context } : {}) };
       };
-      core.signal = new AbortController().signal;
+      core.signal = opts.signal ?? new AbortController().signal;
+      core.budget = opts.budget;
       return handler('prompt.submit', input)($, input, core);
     },
     clear: (id = 's2') => {

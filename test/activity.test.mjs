@@ -456,14 +456,14 @@ test('the decision marks a lateral move taken or refused, whatever refused it, a
   }
 });
 
-test('escalation keeps the failure for later when no tier above runs a stronger route', () => {
+test('a failure can escalate on a later turn when the activity offers a stronger route', () => {
   const failure = { signature: 'boom' };
   const flat = turn({ config: docsFlat, activity: 'docs', label: labelOf('docs'), failure });
-  assert.deepEqual([flat.decision.tier, flat.decision.reason], ['low', 'same-tier']);
-  assert.equal(flat.state.escalatedSignature, null);
-  const base = turn({ config: docsFlat, activity: 'docs', label: labelOf('uncertain'), failure });
+  const base = turn({ config: docsFlat, activity: 'docs', label: labelOf('uncertain'), failure, state: flat.state });
   assert.deepEqual([base.decision.tier, base.decision.reason], ['medium', 'escalation']);
   assert.equal(base.state.escalatedSignature, 'boom');
+  assert.deepEqual([flat.decision.tier, flat.decision.reason], ['low', 'same-tier']);
+  assert.equal(flat.state.escalatedSignature, null);
 });
 
 test('a decision says whether a failure asked for an escalation, also when the cash gate held it', () => {
@@ -478,7 +478,7 @@ test('a decision says whether a failure asked for an escalation, also when the c
     ],
     ['no failure', { activity: 'code', label: labelOf('code') }, ['same-tier', false]],
     [
-      'no tier above helps',
+      'no tier above helps below the top tier',
       { config: docsFlat, activity: 'docs', label: labelOf('docs'), failure },
       ['same-tier', false],
     ],

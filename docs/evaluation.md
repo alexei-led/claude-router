@@ -13,6 +13,7 @@ The [coding agent routing report](reports/routing-benchmark.md) compares costs a
 | Would Auto choose differently from Table?   | [Shadow rows](#shadow-agreement) and [replay](#traces-and-replay)            | One-step disagreement, conditional price ranges    | Quality, savings, a real Auto session              |
 | Does a provider accept the routed requests? | [Provider checks](#provider-checks) and the [evidence index](../experiments/mod-router/README.md) | Request shapes and usage counters on small synthetic prompts | Cache hit rate, repository quality, savings |
 | Do subagent moves pay off?                  | [Subagent routing](#subagent-routing) counts in the pane                     | Counts and list-price comparisons                  | Quality. No result over time exists                |
+| Does advice help without a model switch? | [Stage 4 consultant experiment](reports/consultant-stage4.md) | Pass counts and list-price equivalents on one scenario | The quality of Router's tool-less consultant or general savings |
 | Which routes passed the hard tasks? | [Go ledger experiments](reports/routing-benchmark.md#stage-4-hard-tasks-in-a-long-session) | Results for two hard tasks and the cost of each session | A general quality advantage or measured savings |
 | Is Auto as good as Table?                   | Nothing. A [harness](#benchmark-harness) and a [plan](plans/paired-benchmark.md) exist | Nothing                                            | The plan has not run and is not authorized         |
 | Did the first gateway save money?           | [Historical gateway experiment](#historical-gateway-experiment)              | One developer, 26 sessions, list prices            | Anything about the native Mod                      |
@@ -31,10 +32,11 @@ Method, per main reply that routing chose:
 | Yours    | The same tokens on the model `/model` selected, at the session effort, with a simulated cache that never switched     |
 | Parts    | Model price (cheaper or stronger than yours) plus the cache cost of switches. They sum to the difference              |
 | Subagent | Its own tokens on the routed model, and on the model Claude Code would have used                                      |
+| Consultant | Reported usage on the adviser model. The unrouted side has no consultant request. |
 
 Rules:
 
-- A session that stays on your model shows exactly $0.00.
+- A session that stays on your model and effort has no main-reply savings. Consultant calls can still add to the routed total.
 - Prices come from `ratesAt`, so a model with a long-context multiplier is priced with it on a long prompt.
 - Cache writes use the lifetime Claude Code gives the main conversation. [Cache and cost](architecture.md#cache-and-cost) lists the rules in order.
 - Each turn uses the routing settings frozen for it, including [project settings](configuration.md#project-routing-settings). A pane save changes later turns only.
@@ -247,7 +249,7 @@ flowchart TD
 
 1. Start a fresh conversation, then run `/router engine shadow`. Enabling Shadow mid-history gives an incomplete trace.
 2. Run the turns you want included.
-3. Run `/router trace export`. It writes or updates `router-traces.json` beside the selected profile's router config. Table turns record no trace, but export still works on stored traces.
+3. Run `/router trace export`. It writes or updates `router-traces.json` beside the selected profile's router config. It skips and counts unreadable trace records without deleting them. Table turns record no trace, but export still works on stored traces.
 4. Keep every `router-traces-*.json` rollover file. A new dated file takes the snapshot when the main file would pass 3 MiB.
 5. From a source checkout, replay all export files:
 
@@ -337,6 +339,12 @@ Limits that always apply:
 - Replay cannot predict a provider's fallback for a different request.
 - The report has no session IDs, prompts, tool text, model identifiers or paths. Input errors name the numbered file, not its path.
 - Replay cannot find omitted exports or prove where a file came from.
+
+#### Consultant in the session report
+
+The `Consultant:` line in `/router report` shows this session's calls, advice, holds, switches, failures and costs. It lists consultant cost separately from estimated main-reply cost. `Consultant skipped:` lists skip counts by reason. The report does not print prompt or advice text.
+
+In Usage, consultant cost counts in the routed total and in the difference against unrouted. The **Consultant** section shows calls, outcomes, cost and duration. A `held` outcome means no main request to a stronger model ran after the advice in that turn. It does not establish task success. See [consultation outcomes](architecture.md#outcomes-and-records) for the other counts.
 
 ## Benchmark harness
 

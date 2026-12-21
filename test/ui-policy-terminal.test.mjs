@@ -98,7 +98,13 @@ for (const [columns, boxed] of [
   });
 
 test('the Mode and Start rows carry the labels the Policy model gives them', () => {
-  const { mode, baseline } = policyOf({ config: DEFAULTS, view: VIEW, actions: recorder().actions, now: NOW });
+  const { mode, baseline } = policyOf({
+    config: DEFAULTS,
+    view: VIEW,
+    actions: recorder().actions,
+    now: NOW,
+    modelOptions: Object.keys(DEFAULTS.models),
+  });
   const lines = screen(policy(80));
   for (const { label } of [mode, baseline])
     assert.ok(

@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 629" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 876" role="img" aria-labelledby="title desc">
   <title id="title">Router pane, Now tab</title>
-  <desc id="desc">CURRENT ROUTE: the tier meter, model, billing, activity and the reason with classifier support and switch cost. NEXT TURN: effort controls and a tier pin. PLAN: the 5-hour and 7-day windows with their resets. SESSION: the total of the main thread and one running subagent as a configured-rate API estimate, the difference against unrouted, the main thread and the subagents as bars on one scale, and a strip of every reply colored by tier with the replies per tier. CONTEXT: the window fill and the cache reuse.</desc>
+  <desc id="desc">CURRENT ROUTE: the tier meter, model, billing, activity and the reason with classifier support and switch cost. NEXT TURN: effort controls and a tier pin. RECENT DECISIONS: consultation outcomes and an open, unchecked advice panel. PLAN: the 5-hour and 7-day windows with their resets. SESSION: the total of the main thread, subagents and consultant as a configured-rate API estimate, the difference against unrouted, the main thread, subagents and advice as bars on one scale, and a strip of every reply colored by tier with the replies per tier. CONTEXT: the window fill and the cache reuse.</desc>
   <style>
     text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; }
     .cap { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12px; fill: #9a988f; }
   </style>
-  <rect width="922" height="629" rx="8" fill="#1c1c1c"/>
-<rect x="10" y="10" width="902" height="609" rx="6" fill="none" stroke="#3f5f8f"/>
+  <rect width="922" height="876" rx="8" fill="#1c1c1c"/>
+<rect x="10" y="10" width="902" height="856" rx="6" fill="none" stroke="#3f5f8f"/>
 <text x="24.0" y="34" fill="#5fafd7" font-weight="700" xml:space="preserve">ROUTER</text>
 <rect x="86.4" y="20" width="62.4" height="18" rx="4" fill="#87afff"/>
 <text x="86.4" y="34" fill="#0d1016" font-weight="700" xml:space="preserve">[ ◉ on ]</text>
@@ -67,134 +67,189 @@
 <path d="M27.9 229V238H893.7V229" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 267V257H893.7V267" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 267V286" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="281" fill="#5fafd7" font-weight="700" xml:space="preserve">PLAN</text>
-<text x="70.8" y="281" fill="#7c7c7c" xml:space="preserve">  Claude plan usage</text>
+<text x="39.6" y="281" fill="#5fafd7" font-weight="700" xml:space="preserve">RECENT DECISIONS</text>
 <path d="M893.7 267V286" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 286V305" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="300" fill="#d0d0d0" xml:space="preserve">  5h    </text>
-<text x="102.0" y="300" fill="#87d787" xml:space="preserve">▰▰▰▰▰▰▰▰▰▰</text>
-<text x="180.0" y="300" fill="#7c7c7c" xml:space="preserve">▱▱▱▱▱▱▱▱▱▱</text>
-<text x="258.0" y="300" fill="#87d787" xml:space="preserve">  48%</text>
-<text x="297.0" y="300" fill="#7c7c7c" xml:space="preserve">   resets 18:00</text>
+<text x="39.6" y="300" fill="#7c7c7c" xml:space="preserve">15:19        </text>
+<text x="141.0" y="300" fill="#d7af5f" xml:space="preserve">◆</text>
+<text x="156.6" y="300" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · repeated failure · xhigh · 68 s · ≈$0.40 · switched after a…</text>
+<rect x="804.0" y="286" width="78.0" height="18" rx="4" fill="#2e3340"/>
+<text x="804.0" y="300" fill="#d0d0d0" xml:space="preserve">[ Advice ]</text>
 <path d="M893.7 286V305" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 305V324" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="319" fill="#d0d0d0" xml:space="preserve">  7d    </text>
-<text x="102.0" y="319" fill="#87d787" xml:space="preserve">▰▰▰▰▰▰▰▰▰</text>
-<text x="172.2" y="319" fill="#7c7c7c" xml:space="preserve">▱▱▱▱▱▱▱▱▱▱▱</text>
-<text x="258.0" y="319" fill="#87d787" xml:space="preserve">  43%</text>
-<text x="297.0" y="319" fill="#7c7c7c" xml:space="preserve">   resets Fri 16:00</text>
+<text x="39.6" y="319" fill="#7c7c7c" xml:space="preserve">15:32        </text>
+<text x="141.0" y="319" fill="#7c7c7c" xml:space="preserve">◆</text>
+<text x="156.6" y="319" fill="#7c7c7c" xml:space="preserve">skipped Opus 5.5 · hard prompt · xhigh · switch cheaper than advice</text>
 <path d="M893.7 305V324" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 324V333H893.7V324" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 362V352H893.7V362" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 324V343" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="338" fill="#7c7c7c" xml:space="preserve">15:41        </text>
+<text x="141.0" y="338" fill="#d7af5f" xml:space="preserve">◆</text>
+<text x="156.6" y="338" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 18 s · consultation stopped while waiting</text>
+<path d="M893.7 324V343" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 343V362" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="357" fill="#7c7c7c" xml:space="preserve">15:48        </text>
+<text x="141.0" y="357" fill="#d7af5f" xml:space="preserve">◆</text>
+<text x="156.6" y="357" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 71 s · ≈$0.34 · advice did not reach the prompt</text>
+<path d="M893.7 343V362" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 362V381" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="376" fill="#5fafd7" font-weight="700" xml:space="preserve">SESSION</text>
-<text x="94.2" y="376" fill="#7c7c7c" xml:space="preserve">  since 14:18 · 86 replies · 6 agents · 9 switches</text>
-<text x="484.2" y="376" fill="#d7af5f" xml:space="preserve">  ● 1 running</text>
-<rect x="601.2" y="362" width="124.8" height="18" rx="4" fill="#2e3340"/>
-<text x="601.2" y="376" fill="#d0d0d0" xml:space="preserve">[ band: 2 rows ]</text>
+<text x="39.6" y="376" fill="#7c7c7c" xml:space="preserve">15:52        </text>
+<text x="141.0" y="376" fill="#87d787" xml:space="preserve">◆</text>
+<text x="156.6" y="376" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 71 s · ≈$0.34 · no stronger model ran</text>
 <path d="M893.7 362V381" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 381V400" fill="none" stroke="#7c7c7c"/>
-<text x="55.2" y="395" fill="#d0d0d0" font-weight="700" xml:space="preserve">≈$8.97</text>
-<text x="102.0" y="395" fill="#7c7c7c" xml:space="preserve">  API estimate · plan quota, not a charge  </text>
-<rect x="437.4" y="381" width="70.2" height="18" rx="4" fill="#2e3340"/>
-<text x="437.4" y="395" fill="#d0d0d0" xml:space="preserve">[ Usage ]</text>
+<text x="39.6" y="395" fill="#7c7c7c" xml:space="preserve">every row: /router decisions</text>
 <path d="M893.7 381V400" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 400V419" fill="none" stroke="#7c7c7c"/>
-<text x="55.2" y="414" fill="#87d787" font-weight="700" xml:space="preserve">−$4.09 (−31%)</text>
-<text x="156.6" y="414" fill="#d0d0d0" xml:space="preserve"> vs unrouted</text>
-<text x="250.2" y="414" fill="#7c7c7c" xml:space="preserve"> ≈$13.06</text>
+<text x="39.6" y="414" fill="#5fafd7" font-weight="700" xml:space="preserve">ADVICE</text>
+<text x="86.4" y="414" fill="#7c7c7c" xml:space="preserve"> · Opus 5.5 · 15:52 · unchecked  </text>
+<rect x="343.8" y="400" width="70.2" height="18" rx="4" fill="#2e3340"/>
+<text x="343.8" y="414" fill="#d0d0d0" xml:space="preserve">[ Close ]</text>
 <path d="M893.7 400V419" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 419V438" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="433" fill="#d0d0d0" xml:space="preserve">  main  </text>
-<text x="102.0" y="433" fill="#d0d0d0" xml:space="preserve"> ≈$6.45</text>
-<text x="172.2" y="433" fill="#5fafd7" xml:space="preserve">████████████████</text>
-<text x="312.6" y="433" fill="#87d787" xml:space="preserve">−$4.17</text>
-<text x="359.4" y="433" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.5 · xhigh</text>
+<text x="39.6" y="433" fill="#d0d0d0" xml:space="preserve">Cache the result for each month. Clear that entry on import or edit.</text>
 <path d="M893.7 419V438" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 438V457" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="452" fill="#d0d0d0" xml:space="preserve">  agents</text>
-<text x="102.0" y="452" fill="#d0d0d0" xml:space="preserve"> ≈$2.52</text>
-<text x="172.2" y="452" fill="#5fafd7" xml:space="preserve">██████</text>
-<text x="219.0" y="452" fill="#7c7c7c" xml:space="preserve">░░░░░░░░░░</text>
-<text x="312.6" y="452" fill="#d7af5f" xml:space="preserve">+$0.08</text>
-<text x="359.4" y="452" fill="#7c7c7c" xml:space="preserve"> vs their picks</text>
+<text x="39.6" y="452" fill="#d0d0d0" xml:space="preserve">Check that an import and an edit both change the next result.</text>
 <path d="M893.7 438V457" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 457V476" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="471" fill="#7c7c7c" xml:space="preserve">  tiers </text>
-<text x="102.0" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="109.8" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="117.6" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="125.4" y="471" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
-<text x="133.2" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="141.0" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="148.8" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="156.6" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="164.4" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="172.2" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="180.0" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="187.8" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="195.6" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="203.4" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="211.2" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="219.0" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="226.8" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="234.6" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="242.4" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="250.2" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="258.0" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="265.8" y="471" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
-<text x="273.6" y="471" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
-<text x="281.4" y="471" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
-<text x="289.2" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="297.0" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="304.8" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="312.6" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="320.4" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="328.2" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="336.0" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="343.8" y="471" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
-<text x="351.6" y="471" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
-<text x="359.4" y="471" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
-<text x="367.2" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="375.0" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="382.8" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="390.6" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="398.4" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="406.2" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="414.0" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="421.8" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="429.6" y="471" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
-<text x="437.4" y="471" fill="#7c7c7c" xml:space="preserve">  2 replies per cell</text>
-<path d="M893.7 457V476" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 476V495" fill="none" stroke="#7c7c7c"/>
-<text x="102.0" y="490" fill="#5f9fe0" xml:space="preserve">▂▄</text>
-<text x="117.6" y="490" fill="#7c7c7c" xml:space="preserve"> 41   </text>
-<text x="164.4" y="490" fill="#d7af5f" xml:space="preserve">▂▄▆</text>
-<text x="187.8" y="490" fill="#7c7c7c" xml:space="preserve"> 12   </text>
-<text x="234.6" y="490" fill="#e0708a" xml:space="preserve">▂▄▆█</text>
-<text x="265.8" y="490" fill="#7c7c7c" xml:space="preserve"> 33   </text>
-<path d="M893.7 476V495" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 495V504H893.7V495" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 533V523H893.7V533" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 457V466H893.7V457" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 495V485H893.7V495" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 495V514" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="509" fill="#5fafd7" font-weight="700" xml:space="preserve">PLAN</text>
+<text x="70.8" y="509" fill="#7c7c7c" xml:space="preserve">  Claude plan usage</text>
+<path d="M893.7 495V514" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 514V533" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="528" fill="#d0d0d0" xml:space="preserve">  5h    </text>
+<text x="102.0" y="528" fill="#87d787" xml:space="preserve">▰▰▰▰▰▰▰▰▰▰</text>
+<text x="180.0" y="528" fill="#7c7c7c" xml:space="preserve">▱▱▱▱▱▱▱▱▱▱</text>
+<text x="258.0" y="528" fill="#87d787" xml:space="preserve">  48%</text>
+<text x="297.0" y="528" fill="#7c7c7c" xml:space="preserve">   resets 18:00</text>
+<path d="M893.7 514V533" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 533V552" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="547" fill="#5fafd7" font-weight="700" xml:space="preserve">CONTEXT</text>
+<text x="39.6" y="547" fill="#d0d0d0" xml:space="preserve">  7d    </text>
+<text x="102.0" y="547" fill="#87d787" xml:space="preserve">▰▰▰▰▰▰▰▰▰</text>
+<text x="172.2" y="547" fill="#7c7c7c" xml:space="preserve">▱▱▱▱▱▱▱▱▱▱▱</text>
+<text x="258.0" y="547" fill="#87d787" xml:space="preserve">  43%</text>
+<text x="297.0" y="547" fill="#7c7c7c" xml:space="preserve">   resets Fri 16:00</text>
 <path d="M893.7 533V552" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 552V571" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="566" fill="#d0d0d0" xml:space="preserve">  ctx    </text>
-<text x="109.8" y="566" fill="#87d787" xml:space="preserve">▰▰▰▰▰▰▰▰</text>
-<text x="172.2" y="566" fill="#7c7c7c" xml:space="preserve">▱▱▱▱▱▱▱▱▱▱▱▱</text>
-<text x="265.8" y="566" fill="#d0d0d0" xml:space="preserve">  40%</text>
-<text x="304.8" y="566" fill="#7c7c7c" xml:space="preserve">   ~402.9K / 1.00M</text>
-<path d="M893.7 552V571" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 571V590" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="585" fill="#d0d0d0" xml:space="preserve">  cache  </text>
-<text x="109.8" y="585" fill="#87d787" xml:space="preserve">100%</text>
-<text x="141.0" y="585" fill="#7c7c7c" xml:space="preserve"> last reply</text>
-<text x="226.8" y="585" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="250.2" y="585" fill="#d0d0d0" xml:space="preserve">90%</text>
-<text x="273.6" y="585" fill="#7c7c7c" xml:space="preserve"> session</text>
-<rect x="359.4" y="571" width="85.8" height="18" rx="4" fill="#2e3340"/>
-<text x="359.4" y="585" fill="#d0d0d0" xml:space="preserve">[ details ]</text>
-<path d="M893.7 571V590" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 590V599H893.7V590" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 552V561H893.7V552" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 590V580H893.7V590" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 590V609" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="604" fill="#5fafd7" font-weight="700" xml:space="preserve">SESSION</text>
+<text x="94.2" y="604" fill="#7c7c7c" xml:space="preserve">  since 14:18 · 86 replies · 6 agents · 9 switches</text>
+<text x="484.2" y="604" fill="#d7af5f" xml:space="preserve">  ● 1 running</text>
+<rect x="601.2" y="590" width="124.8" height="18" rx="4" fill="#2e3340"/>
+<text x="601.2" y="604" fill="#d0d0d0" xml:space="preserve">[ band: 2 rows ]</text>
+<path d="M893.7 590V609" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 609V628" fill="none" stroke="#7c7c7c"/>
+<text x="55.2" y="623" fill="#d0d0d0" font-weight="700" xml:space="preserve">≈$10.05</text>
+<text x="109.8" y="623" fill="#7c7c7c" xml:space="preserve">  API estimate · plan quota, not a charge  </text>
+<rect x="445.2" y="609" width="70.2" height="18" rx="4" fill="#2e3340"/>
+<text x="445.2" y="623" fill="#d0d0d0" xml:space="preserve">[ Usage ]</text>
+<path d="M893.7 609V628" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 628V647" fill="none" stroke="#7c7c7c"/>
+<text x="55.2" y="642" fill="#87d787" font-weight="700" xml:space="preserve">−$3.01 (−23%)</text>
+<text x="156.6" y="642" fill="#d0d0d0" xml:space="preserve"> vs unrouted</text>
+<text x="250.2" y="642" fill="#7c7c7c" xml:space="preserve"> ≈$13.06</text>
+<path d="M893.7 628V647" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 647V666" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="661" fill="#d0d0d0" xml:space="preserve">  main  </text>
+<text x="102.0" y="661" fill="#d0d0d0" xml:space="preserve"> ≈$6.45</text>
+<text x="172.2" y="661" fill="#5fafd7" xml:space="preserve">████████████████</text>
+<text x="312.6" y="661" fill="#87d787" xml:space="preserve">−$4.17</text>
+<text x="359.4" y="661" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.5 · xhigh</text>
+<path d="M893.7 647V666" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 666V685" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="680" fill="#d0d0d0" xml:space="preserve">  agents</text>
+<text x="102.0" y="680" fill="#d0d0d0" xml:space="preserve"> ≈$2.52</text>
+<text x="172.2" y="680" fill="#5fafd7" xml:space="preserve">██████</text>
+<text x="219.0" y="680" fill="#7c7c7c" xml:space="preserve">░░░░░░░░░░</text>
+<text x="312.6" y="680" fill="#d7af5f" xml:space="preserve">+$0.08</text>
+<text x="359.4" y="680" fill="#7c7c7c" xml:space="preserve"> vs their picks</text>
+<path d="M893.7 666V685" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 685V704" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="699" fill="#d0d0d0" xml:space="preserve">  advice</text>
+<text x="102.0" y="699" fill="#d0d0d0" xml:space="preserve"> ≈$1.08</text>
+<text x="172.2" y="699" fill="#5fafd7" xml:space="preserve">███</text>
+<text x="195.6" y="699" fill="#7c7c7c" xml:space="preserve">░░░░░░░░░░░░░</text>
+<text x="312.6" y="699" fill="#d7af5f" xml:space="preserve">+$1.08</text>
+<text x="359.4" y="699" fill="#7c7c7c" xml:space="preserve"> vs unrouted</text>
+<path d="M893.7 685V704" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 704V723" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="718" fill="#7c7c7c" xml:space="preserve">  tiers </text>
+<text x="102.0" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="109.8" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="117.6" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="125.4" y="718" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
+<text x="133.2" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="141.0" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="148.8" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="156.6" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="164.4" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="172.2" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="180.0" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="187.8" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="195.6" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="203.4" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="211.2" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="219.0" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="226.8" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="234.6" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="242.4" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="250.2" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="258.0" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="265.8" y="718" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
+<text x="273.6" y="718" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
+<text x="281.4" y="718" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
+<text x="289.2" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="297.0" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="304.8" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="312.6" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="320.4" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="328.2" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="336.0" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="343.8" y="718" fill="#5f9fe0" font-weight="700" xml:space="preserve">█</text>
+<text x="351.6" y="718" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
+<text x="359.4" y="718" fill="#d7af5f" font-weight="700" xml:space="preserve">█</text>
+<text x="367.2" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="375.0" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="382.8" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="390.6" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="398.4" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="406.2" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="414.0" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="421.8" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="429.6" y="718" fill="#e0708a" font-weight="700" xml:space="preserve">█</text>
+<text x="437.4" y="718" fill="#7c7c7c" xml:space="preserve">  2 replies per cell</text>
+<path d="M893.7 704V723" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 723V742" fill="none" stroke="#7c7c7c"/>
+<text x="102.0" y="737" fill="#5f9fe0" xml:space="preserve">▂▄</text>
+<text x="117.6" y="737" fill="#7c7c7c" xml:space="preserve"> 41   </text>
+<text x="164.4" y="737" fill="#d7af5f" xml:space="preserve">▂▄▆</text>
+<text x="187.8" y="737" fill="#7c7c7c" xml:space="preserve"> 12   </text>
+<text x="234.6" y="737" fill="#e0708a" xml:space="preserve">▂▄▆█</text>
+<text x="265.8" y="737" fill="#7c7c7c" xml:space="preserve"> 33   </text>
+<path d="M893.7 723V742" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 742V751H893.7V742" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 780V770H893.7V780" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 780V799" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="794" fill="#5fafd7" font-weight="700" xml:space="preserve">CONTEXT</text>
+<path d="M893.7 780V799" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 799V818" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="813" fill="#d0d0d0" xml:space="preserve">  ctx    </text>
+<text x="109.8" y="813" fill="#87d787" xml:space="preserve">▰▰▰▰▰▰▰▰</text>
+<text x="172.2" y="813" fill="#7c7c7c" xml:space="preserve">▱▱▱▱▱▱▱▱▱▱▱▱</text>
+<text x="265.8" y="813" fill="#d0d0d0" xml:space="preserve">  40%</text>
+<text x="304.8" y="813" fill="#7c7c7c" xml:space="preserve">   ~402.9K / 1.00M</text>
+<path d="M893.7 799V818" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 818V837" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="832" fill="#d0d0d0" xml:space="preserve">  cache  </text>
+<text x="109.8" y="832" fill="#87d787" xml:space="preserve">100%</text>
+<text x="141.0" y="832" fill="#7c7c7c" xml:space="preserve"> last reply</text>
+<text x="226.8" y="832" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="250.2" y="832" fill="#d0d0d0" xml:space="preserve">90%</text>
+<text x="273.6" y="832" fill="#7c7c7c" xml:space="preserve"> session</text>
+<rect x="359.4" y="818" width="85.8" height="18" rx="4" fill="#2e3340"/>
+<text x="359.4" y="832" fill="#d0d0d0" xml:space="preserve">[ details ]</text>
+<path d="M893.7 818V837" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 837V846H893.7V837" fill="none" stroke="#7c7c7c"/>
 </svg>

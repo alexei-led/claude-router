@@ -193,7 +193,7 @@ pictures.set(
   'router-band.svg',
   svg({
     title: 'The Router band above the Claude Code prompt',
-    desc: 'Eight band states drawn by the router code: routed to high, two rows on a Claude plan with the hover controls shown, two rows on an API key, a pending pin, a missing classifier key, routing off, an activity move with activity routing on, and cost mode set for the session.',
+    desc: 'Band states drawn by the router code: routed to high, two rows on a Claude plan with the hover controls shown, two rows on an API key, a pending pin, a missing classifier key, routing off, an activity move with activity routing on, cost mode set for the session, and the consultant waiting with Skip.',
     body: parts.join('\n'),
     w: Math.ceil(COLUMNS * CW + 48),
     h: y - 14,
@@ -224,7 +224,7 @@ pane(
 pane(
   paneViews.policy,
   'Router pane, Policy tab',
-  'Each policy control inside the sentence it completes: the start tier, votes and payback horizon for going down, the support needed to go up, the activity threshold and the credits cap, with the default shown beside a changed value, the project scope and read-only profile path, and the unsaved change with Save and Discard.',
+  'Each policy control inside the sentence it completes: the start tier, votes and payback horizon for going down, the support needed to go up, the activity threshold, the credits cap and the Consultant controls and current model pair, with the default shown beside a changed value, the project scope and read-only profile path, and the unsaved change with Save and Discard.',
   'router-pane-policy.svg',
 );
 pane(
@@ -238,7 +238,7 @@ pane(
 pane(
   paneViews.now,
   'Router pane, Now tab',
-  'CURRENT ROUTE: the tier meter, model, billing, activity and the reason with classifier support and switch cost. NEXT TURN: effort controls and a tier pin. PLAN: the 5-hour and 7-day windows with their resets. SESSION: the total of the main thread and one running subagent as a configured-rate API estimate, the difference against unrouted, the main thread and the subagents as bars on one scale, and a strip of every reply colored by tier with the replies per tier. CONTEXT: the window fill and the cache reuse.',
+  'CURRENT ROUTE: the tier meter, model, billing, activity and the reason with classifier support and switch cost. NEXT TURN: effort controls and a tier pin. RECENT DECISIONS: consultation outcomes and an open, unchecked advice panel. PLAN: the 5-hour and 7-day windows with their resets. SESSION: the total of the main thread, subagents and consultant as a configured-rate API estimate, the difference against unrouted, the main thread, subagents and advice as bars on one scale, and a strip of every reply colored by tier with the replies per tier. CONTEXT: the window fill and the cache reuse.',
   'router-pane-now.svg',
 );
 pane(
@@ -251,7 +251,7 @@ pane(
 pane(
   paneViews.usage,
   'Router pane, Usage tab',
-  'The last 7 days across sessions: the period row, the difference against unrouted first, then a cost table whose rows add up (the main thread with its cheaper-model saving and cache rebuilds, the subagents, the total) with each row against unrouted, the replies and tokens, the cost by activity with code opened to its routes and cost parts, the cost by day, what is worth a look with a link to Routes, subagents, and Delete history.',
+  'The last 7 days across sessions: the period row, the difference against unrouted first, then a cost table whose rows add up (the main thread with its cheaper-model saving and cache rebuilds, the subagents, the consultant, the total) with each row against unrouted, the replies and tokens, the cost by activity with code opened to its routes and cost parts, the cost by day, what is worth a look with a link to Routes, subagent and consultant summaries, and Delete history.',
   'router-pane-usage.svg',
   config,
   null,

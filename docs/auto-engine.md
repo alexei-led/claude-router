@@ -136,7 +136,9 @@ A target reason says what narrowed the choice:
 
 #### Unrated routes on an escalation
 
-An escalation never takes an unrated route that is a step down: one whose model has a lower `strength`, or one at a lower effort on any model. Without a rating, nothing shows that a stronger model at a lower effort is stronger than the current route. A missing `strength` or effort rules nothing out.
+An escalation never takes an unrated destination whose model has a lower `strength` or whose effort is lower. Without a rating, nothing shows that a stronger model at a lower effort is stronger than the current route.
+
+From an unrated route, a rated destination must meet the demand. It cannot have lower `strength` on a different model or lower effort on the same model. A rated route on a stronger model can still use a lower effort. A missing `strength` or effort rules nothing out.
 
 ### Effort first
 
@@ -240,6 +242,12 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.
 
 If `autoUse` also excludes that native request, the step returns `No eligible model: this routing mode excludes the requested model.` and sends nothing.
+
+### Consultant on escalation
+
+The [consultant](architecture.md#consultant) runs after Auto chooses a route. At prompt submission, a move to a stronger model can qualify. At the repeated-failure threshold, a move to a stronger model for `escalation` or `escalation-unknown` can qualify. An effort increase alone or a forced move does not qualify.
+
+The consultant does not change Auto's demand or vote rules. See the [consultation outcomes](architecture.md#outcomes-and-records) for what happens when advice is not used.
 
 ### Pins, keywords and later steps
 

@@ -188,7 +188,7 @@ SESSION  since 14:18 · 86 replies · 6 agents · 9 switches  ● 1 running  [ b
         ▂▄ 41   ▂▄▆ 12   ▂▄▆█ 33
 ```
 
-- **main** compares the main thread with your model. **agents** compares subagents with Claude Code's picks. The two differences add up to the total difference.
+- **main** compares the main thread with your model. **agents** compares subagents with Claude Code's picks. The total difference also includes any [consultant cost](#consultant).
 - **tiers** shows one cell per reply, up to 48. Past that, cells merge in pairs. A dot marks a reply that routing did not serve.
 - Before the tenth main reply a line says `3 replies so far: one model switch can still move this a lot`.
 - `▲ switches cost more than they saved` means cache rebuilds cost more than the cheaper models saved. **Policy** raises the bar for a switch.
@@ -225,7 +225,7 @@ Select a cell with the pointer or Tab and Enter. Cells read `model·effort`, suc
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-policy-dark.png">
-  <img src="images/desktop-pane-policy-light.png" alt="The Policy tab: cards for routing mode and start tier, switching down, switching up, activities and credits, each with a control and one line of help, the profile settings file path, and an unsaved change with Discard and Save." width="560">
+  <img src="images/desktop-pane-policy-light.png" alt="The Policy tab: cards for routing mode and start tier, switching down, switching up, activities, credits and Consultant, with controls and short help, the profile settings file path, and an unsaved change with Discard and Save." width="560">
 </picture>
 
 | Control | Values | Effect |
@@ -267,10 +267,10 @@ See [Choose the classifier](#choose-the-classifier) to switch.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-usage-dark.png">
-  <img src="images/desktop-pane-usage-light.png" alt="The Usage tab over 7 days: period buttons, a summary table of cost against unrouted, a cost trend, a breakdown by activity, a worth-a-look note with a Routes button, a subagents section and Delete history." width="560">
+  <img src="images/desktop-pane-usage-light.png" alt="The Usage tab over 7 days: period buttons, a summary table of cost against unrouted, a cost trend, a breakdown by activity, a worth-a-look note with a Routes button, Subagents and Consultant sections, and Delete history." width="560">
 </picture>
 
-The tab reads top down: period, summary, trend, breakdown, worth a look, cache writes, subagents, about these numbers, **Delete history**. In a terminal **Delete history** is under the period, so a short pane still shows it. See [Compare routing with no routing](#compare-routing-with-no-routing).
+The tab reads top down: period, summary, trend, breakdown, worth a look, cache writes, subagents, [consultant](#consultant), about these numbers, **Delete history**. In a terminal **Delete history** is under the period, so a short pane still shows it. See [Compare routing with no routing](#compare-routing-with-no-routing).
 
 ### Save and undo changes
 
@@ -376,6 +376,21 @@ Other controls:
 
 A mode moves each tier's route one step toward cost or quality. A pin and a `micro` turn do not move. The band shows the mode and where it comes from, such as `cost (session)`. When a mode keeps the model and changes only effort, the band adds `effort only`. For what each mode does, see [Modes](routing.md#modes).
 
+### Consultant
+
+The consultant is experimental and off by default. It gives the main model advice instead of taking over the turn. Before you turn it on, read [what Router sends](architecture.md#context-and-delivery). A call can send prompt text and recent file contents to the consultant model.
+
+| Where | What you can do |
+| --- | --- |
+| **Policy**, after Credits | Set **Consultant** to **On** or **Off**. It saves at once with **Undo**. Change **Ask on**, **Ask**, **Effort** and **Switch when** with **Save**. A muted line previews the pair on a move to high, such as `on a move to high: Sonnet 5.5 asks Opus 5.5 at the route's effort`; with **Effort** set, it names that effort. A custom count and interval show as `from the file`. |
+| Status band | While Router waits, `◆ consulting` shows the model, effort, trigger and elapsed time as space allows. Select **Skip** to continue without advice on the normal route. Esc stops the turn or prompt. |
+| **Now** and the route line | A ◆ marks a consultation. To read its unchecked advice, select **Advice** in Now or **◆ advice** on the route line. The button needs a copy still in memory. After a reload, the outcome can remain without the button. |
+| **Usage** | The cost table lists `consultant · N` when calls ran. The **Consultant** section (**CONSULTANT** in the terminal) shows outcomes, costs, duration and a breakdown by trigger for the selected period. |
+
+For headless use, enable the consultant in the [profile](configuration.md#consultant). The completion timeout limits the wait when **Skip** is unavailable. Use `/router report` to [read the session totals](evaluation.md#consultant-in-the-session-report).
+
+A call that **Skip**, Esc or a newer prompt stops records no cost: Claude Code reports no usage for a stopped completion. The consultant model can still bill for the part it produced before the stop.
+
 ### Move one turn with a prompt keyword
 
 Start a prompt with a keyword to move that turn and its tool continuations, without a pin:
@@ -411,7 +426,7 @@ If Opus replied at `high`, `/router effort up` requests Opus at `xhigh` for the 
 
 After a routed turn the router can add one dim row to the transcript in the band's words: `▂▄▆█ Sonnet 5.5 · high  ↓ cheaper fits  code`. A narrow window drops classifier support, then activity, then reason.
 
-- `/router line moves` (default) adds the row when the model or effort changed, and on the first routed turn.
+- `/router line moves` (default) adds the row on the first routed turn, after a model or effort change, or when a [consultation](#consultant) was recorded for the turn.
 - `/router line all` adds it after every routed turn. `off` never.
 
 No row appears for an interrupted turn, a subagent turn or a turn with routing off. The model never reads the row. `claude --resume` does not bring it back. The setting has no pane control and persists across sessions.
@@ -420,13 +435,13 @@ No row appears for an interrupted turn, a subagent turn or a turn with routing o
 
 `/router report` prints a local summary you can paste into an issue. It contains counts and cost estimates, not prompts, file names, model names or error messages. **Delete history** resets the counts.
 
-The estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. No priced replies means the cost is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
+The main estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. The report lists [consultant counts and costs](evaluation.md#consultant-in-the-session-report) separately. Without priced main replies, the main estimate is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
 
-`/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. It holds no prompt, tool or file text.
+`/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares when available, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. It holds no prompt, tool or file text. Rows based on tool activity do not show `asked`, because they did not ask the classifier.
 
 For a held tier or activity move the row shows the mass and the bar it compared: `(upgrade-pending 52% vs bar 79%)`. A held move waits for a second vote or a checkpoint. A review that changes nothing joins the row before it: `3 checks until 19:18:12`.
 
-Each session keeps its newest 60 rows. A turn keeps at most 10. **Delete history** removes them all. For `auto`, rows show demand, target, outcome and a conditional cost estimate, not measured savings. For the reasons and moves, see [Every decision](routing.md#every-decision) and [Changes during a task](routing.md#changes-during-a-task).
+Each session keeps its newest 60 rows. A turn keeps at most 10 and drops unchanged-route reviews and tool-based checks before route switches. **Delete history** removes them all. For `auto`, rows show demand, target, outcome and a conditional cost estimate, not measured savings. For the reasons and moves, see [Every decision](routing.md#every-decision) and [Changes during a task](routing.md#changes-during-a-task).
 
 The router checks the route again while a task runs. Prompts that continue a task, tool edits and background reviews can move it. The band then shows the move, such as `↑ code`, or what it waits for, such as `… cheaper after a check`.
 
@@ -495,9 +510,10 @@ agents · 15                 ≈$5.60         −$0.51      ≈$6.11
 | stronger models | Extra cost of replies on stronger models. Shown only when not zero |
 | cache rebuilds | Cost of rewriting the cache after a model switch, and its share of the saving |
 | agents | Subagents against the same tokens on Claude Code's pick |
+| consultant | [Consultant calls](#consultant) against zero unrouted cost |
 | total | The period's cost, difference and unrouted cost |
 
-Each row reads across: cost minus unrouted equals the difference. Down the table, main and agents make the total, and the three main parts make main's difference. A profile that mixes plan and credits models adds `credits estimate` under the total.
+Each row reads across: cost minus unrouted equals the difference. Down the table, main, agents and consultant calls make the total. The three main parts make the difference for the main replies. A profile that mixes plan and credits models adds `credits estimate` under the total.
 
 When replies have no comparison, the tab says `3 of 20 replies have no comparison: no saving is shown.` and shows cost alone. This is common with automatic provider caches. **What if** stays unavailable then. An effort-only profile says `Effort routing on one model: no saving is estimated`.
 
@@ -530,6 +546,8 @@ The router finds plan billing from the plan windows Claude Code reports. Without
 These figures hold tokens and output length the same, although another model can write more or less. A route that changes only effort costs the same per token and shows only its cache writes. For the method, see [Routing vs no routing](evaluation.md#routing-vs-no-routing).
 
 ## When a model fails
+
+The [consultant](#consultant) can advise after a [repeated command failure](architecture.md#when-router-asks). It does not replace the holds and retries for API errors below.
 
 When a turn ends on an API error that is the model's fault, the router holds something out of routing and runs another model. A toast says so once: `Opus 5.5 held out of routing: overloaded, 5 min`.
 

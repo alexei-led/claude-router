@@ -16,8 +16,8 @@ const CLASSES = ['main', 'subagent', 'workflow', 'auxiliary', 'compaction'];
 const SIDE_CLASSES = new Set(['auxiliary', 'compaction']);
 // Reasons that reuse the route of the turn: no policy call, no state change.
 const REUSED_ROUTE = new Set(['tool-continuation', 'retry']);
-// Reasons whose cause is not in the trace (failure signature, pin, forced tier) or that rewrite the policy reason.
-const UNREPLAYABLE = new Set(['escalation', 'pinned', 'forced', 'context-fit']);
+// Other reasons whose cause is not in the trace (pin, forced tier) or that rewrite the policy reason.
+const UNREPLAYABLE = new Set(['pinned', 'forced', 'context-fit']);
 const COMPACTION_SHRINK = 0.8;
 const ROUND = 1e6;
 
@@ -286,7 +286,7 @@ export function replaySession(rows, baseConfig) {
     else if (kind === 'historyBreak') {
       sim.legacyModels = {};
       sim.nativeModels = {};
-      sim.state = { ...sim.state, votes: [], holdUntilTurn: 0, escalatedSignature: null };
+      sim.state = { ...initialState(), turn: sim.state.turn };
     } else if (kind === 'decision') {
       const cls = classOf(row);
       if (SIDE_CLASSES.has(cls) || row.reason === 'auxiliary' || row.reason === 'error') continue;
@@ -300,9 +300,10 @@ export function replaySession(rows, baseConfig) {
       noteRoute(sim, row.tier, row.model, row.effort);
       const config = configFor(sim);
       const advised = cls === 'main' && Boolean(row.advice);
-      if (row.reason === 'escalation') {
+      if (row.reason === 'escalation' || row.reason === 'escalation-exhausted') {
         const next = { ...sim.state, turn: sim.state.turn + 1, votes: [] };
         next.holdUntilTurn = next.turn + config.policy.escalationHoldTurns;
+        next.holdExhausted = row.reason === 'escalation-exhausted';
         sim.state = next;
         if (advised) bump(skipped, 'failure-facts-unavailable');
         sim.lastRoute = row.tier;
@@ -591,7 +592,7 @@ export function evaluate(rows, teamIds, malformed = 0) {
       'decisions.jsonl lacks uncached and cache-creation token counts, so the native cache prefix (cache read + creation) cannot be replayed exactly. Native decisions run at both bounds of the prefix (cache read only, and the full request); only decisions identical at both bounds count as prefix-robust.',
       'The logged ttl is 1h only when 1h creation tokens were seen and 5m otherwise, so 5m is a default, not evidence. The legacy arm uses it as logged; the native arm ignores TTL by contract.',
       'Both arms run on one current default config with recorded model IDs substituted per tier, so config drift over the trace window (prices, routes, efforts) cancels between arms but not against the recorded decisions. Legacy parity is reported to show how far the reconstruction holds.',
-      'Escalation, hold-after-escalation and pinned decisions depend on failure signatures and pins that are not in the trace. Recorded escalations are applied to the state chain and excluded from comparison.',
+      'Escalation, hold-after-escalation and pinned decisions depend on failure signatures and pins that are not in the trace. Recorded escalation attempts restore the hold whether or not they changed tier, and are excluded from comparison.',
       'The state chain follows the legacy policy on the trace inputs and is shared by both arms; it is not re-run per arm, so state divergence after a differing decision is not modeled.',
       'Subagent, workflow, auxiliary, compaction and unclassified rows are excluded from comparison. Subagent and workflow rows still advance the shared session state, as in the gateway.',
       'The trace is a small sample of advised decisions (most main rows are tool continuations or have no advice); counts, not rates, carry the meaning.',

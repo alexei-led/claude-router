@@ -4,7 +4,7 @@ Router works without a settings file. To change a default, write only the keys y
 
 ## Files and precedence
 
-Your settings live in one profile file. The directory is `CLAUDE_CONFIG_DIR` when set, else `~/.claude`.
+Your settings live in one profile file. The directory is `CLAUDE_CONFIG_DIR` when set, else `~/.claude`. If `HOME` is empty or unset, Router uses `USERPROFILE` as the home directory (as on Windows).
 
 | Provider | Profile file | If the file is missing |
 | --- | --- | --- |
@@ -60,6 +60,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `mode` | `cost`, `balanced`, `quality` | `balanced` | [Policy and modes](#policy-and-modes) |
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
 | `policy` | 16 keys | See section | [Policy and modes](#policy-and-modes) |
+| `consultant` | 6 keys | See section | [Consultant](#consultant) |
 | `baselineTier` | `micro`, `low`, `medium`, `high` | `low` | [Built-in defaults](#built-in-defaults) |
 | `routes` | One route per tier | See section | [Built-in defaults](#built-in-defaults) |
 | `activityRouting` | `on`, `off` | `on` | [Activity routing](#activity-routing) |
@@ -84,7 +85,7 @@ A project can change routing without touching your profile. It cannot add models
 | --- | --- | --- |
 | `.claude/router.json` | `mode` only | Everyone who uses the repository |
 | `.claude/router.local.json` (Anthropic) or `.claude/<provider>-router.local.json` | The keys below | Every profile of that provider in this directory |
-| Stored overrides from the pane, `/router engine` and `/router activities` | The same keys and `classifier` | This directory, profile and provider |
+| Stored overrides from the pane, `/router engine` and `/router activities` | The same keys, `classifier` and [consultant controls](#consultant) | This directory, profile and provider |
 
 The local file accepts `mode`, `routingEngine`, `activityRouting`, `baselineTier`, `routes`, `activities`, `policy`, `modes.<mode>.policy` and `classifiers.<id>.timeoutMs`:
 
@@ -108,6 +109,8 @@ The local file accepts `mode`, `routingEngine`, `activityRouting`, `baselineTier
 To save, undo or clear stored overrides, see [Edit routes and policy](user-guide.md#edit-routes-and-policy).
 
 ## Built-in defaults
+
+See [Consultant](#consultant) for its opt-in defaults.
 
 A **route** is a model alias and an effort. Each tier has one:
 
@@ -416,6 +419,23 @@ Support is the classifier's total probability for the tiers in that direction. B
   "modes": { "cost": { "policy": { "downgradeVotes": 2 } } }
 }
 ```
+
+## Consultant
+
+Set `consultant` in the profile's `router.json`. See [Consultant design](architecture.md#consultant) for what it sends and how it checks costs.
+
+| Key | Default | Accepted values and effect |
+| --- | --- | --- |
+| `enabled` | `false` | Boolean. `true` allows consultations. |
+| `when` | `["hard", "failure"]` | `"hard"`, `"failure"` or both, in an array without duplicates. See [what triggers a call](architecture.md#when-router-asks). |
+| `model` | `null` | `null` uses the model Router would move to. A key in `models` selects an explicit adviser for upgrades; it must be stronger than the main model. |
+| `effort` | `null` | `null` uses the effort Router would give the destination for that rating. Or use `low`, `medium`, `high`, `xhigh` or `max`, capped by the consultant model. |
+| `switchWhen` | `"cost"` | `"cost"` compares recent advice costs with the extra cache cost of a move and return. `{ "count": N, "minutes": M }` uses a positive integer count and a positive duration in minutes. `"never"` removes only the frequency check. |
+| `timeoutSeconds` | `120` | Time limit for the completion call, including headless use. A positive number of seconds, in whole milliseconds, up to 2,147,483,647 ms. |
+
+The consultant compares the two models of a move by `strength`. The built-in models have it. A provider profile that declares its own models needs `strength` on each routed model: a move to or from a model without it never counts as a move to a stronger model, so the consultant skips it.
+
+The pane saves overrides for the current directory, profile and provider. It does not rewrite the profile. `timeoutSeconds` is profile-only. Neither project file can set consultant keys. See the [user guide](user-guide.md#consultant) to change the pane controls.
 
 ## Activity routing
 
