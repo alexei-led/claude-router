@@ -548,7 +548,7 @@ test('the Policy tab puts each control in its sentence and names the default bes
     '             else a new task runs its tier’s model; a continuation keeps it',
     'Credits      cap one cold cache write at 2 ▾',
     '             no model in router.json bills credits, so this has no effect',
-    '',
+    'Consultant   [ ○ on ] [ ◉ off ]  saved at once',
   ]);
   const changed = unboxed(
     screen(

@@ -196,6 +196,7 @@ for (const surface of SURFACES) {
       'Breakdown',
       'Worth a look',
       'Subagents',
+      'Consultant',
       'About these numbers',
     ]);
     const column = kids(body(tree))[0];

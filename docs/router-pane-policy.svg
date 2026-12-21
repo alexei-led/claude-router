@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 572" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 922 743" role="img" aria-labelledby="title desc">
   <title id="title">Router pane, Policy tab</title>
-  <desc id="desc">Each policy control inside the sentence it completes: the start tier, votes and payback horizon for going down, the support needed to go up, the activity threshold and the credits cap, with the default shown beside a changed value, the project scope and read-only profile path, and the unsaved change with Save and Discard.</desc>
+  <desc id="desc">Each policy control inside the sentence it completes: the start tier, votes and payback horizon for going down, the support needed to go up, the activity threshold, the credits cap and the Consultant controls and current model pair, with the default shown beside a changed value, the project scope and read-only profile path, and the unsaved change with Save and Discard.</desc>
   <style>
     text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; }
     .cap { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12px; fill: #9a988f; }
   </style>
-  <rect width="922" height="572" rx="8" fill="#1c1c1c"/>
-<rect x="10" y="10" width="902" height="552" rx="6" fill="none" stroke="#3f5f8f"/>
+  <rect width="922" height="743" rx="8" fill="#1c1c1c"/>
+<rect x="10" y="10" width="902" height="723" rx="6" fill="none" stroke="#3f5f8f"/>
 <text x="24.0" y="34" fill="#5fafd7" font-weight="700" xml:space="preserve">ROUTER</text>
 <rect x="86.4" y="20" width="62.4" height="18" rx="4" fill="#87afff"/>
 <text x="86.4" y="34" fill="#0d1016" font-weight="700" xml:space="preserve">[ ◉ on ]</text>
@@ -90,23 +90,57 @@
 <text x="141.0" y="357" fill="#7c7c7c" xml:space="preserve">no model in router.json bills credits, so this has no effect</text>
 <path d="M893.7 343V362" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 362V381" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="376" fill="#d0d0d0" font-weight="700" xml:space="preserve">Consultant</text>
+<rect x="141.0" y="362" width="62.4" height="18" rx="4" fill="#87afff"/>
+<text x="141.0" y="376" fill="#0d1016" font-weight="700" xml:space="preserve">[ ◉ on ]</text>
+<rect x="211.2" y="362" width="70.2" height="18" rx="4" fill="#2e3340"/>
+<text x="211.2" y="376" fill="#d0d0d0" xml:space="preserve">[ ○ off ]</text>
+<text x="281.4" y="376" fill="#7c7c7c" xml:space="preserve">  saved at once</text>
 <path d="M893.7 362V381" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 381V400" fill="none" stroke="#7c7c7c"/>
-<rect x="39.6" y="381" width="140.4" height="18" rx="4" fill="#2e3340"/>
-<text x="39.6" y="395" fill="#d0d0d0" xml:space="preserve">[ Inherit policy ]</text>
+<text x="141.0" y="395" fill="#7c7c7c" xml:space="preserve">ask for advice instead of changing the model</text>
 <path d="M893.7 381V400" fill="none" stroke="#7c7c7c"/>
-<path d="M27.9 400V409H893.7V400" fill="none" stroke="#7c7c7c"/>
-<text x="24.0" y="433" fill="#5fafd7" font-weight="700" xml:space="preserve">FILE</text>
-<text x="55.2" y="433" fill="#d0d0d0" xml:space="preserve">  ~/.claude/router.json  </text>
-<rect x="250.2" y="419" width="62.4" height="18" rx="4" fill="#2e3340"/>
-<text x="250.2" y="433" fill="#d0d0d0" xml:space="preserve">[ copy ]</text>
-<text x="24.0" y="452" fill="#7c7c7c" xml:space="preserve">Subagents: on. Agents that pin no model get one at spawn, kept for every step.</text>
-<text x="24.0" y="490" fill="#7c7c7c" xml:space="preserve">Project routing changes:</text>
-<text x="24.0" y="509" fill="#e06c6c" xml:space="preserve">- policy.downgradeVotes          2</text>
-<text x="24.0" y="528" fill="#87d787" xml:space="preserve">+ policy.downgradeVotes          3</text>
-<text x="24.0" y="547" fill="#d7af5f" xml:space="preserve">● 1 unsaved routing change  </text>
-<rect x="242.4" y="533" width="62.4" height="18" rx="4" fill="#87afff"/>
-<text x="242.4" y="547" fill="#0d1016" font-weight="700" xml:space="preserve">[ Save ]</text>
-<rect x="312.6" y="533" width="85.8" height="18" rx="4" fill="#2e3340"/>
-<text x="312.6" y="547" fill="#d0d0d0" xml:space="preserve">[ Discard ]</text>
+<path d="M27.9 400V419" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="414" fill="#d0d0d0" font-weight="700" xml:space="preserve">Ask on</text>
+<text x="141.0" y="414" fill="#d0d0d0" xml:space="preserve">hard prompts ▾</text>
+<text x="250.2" y="414" fill="#d7af5f" xml:space="preserve">●</text>
+<path d="M893.7 400V419" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 419V438" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="433" fill="#d0d0d0" font-weight="700" xml:space="preserve">Ask</text>
+<text x="141.0" y="433" fill="#d0d0d0" xml:space="preserve">the model Router would move to ▾</text>
+<text x="390.6" y="433" fill="#d0d0d0" xml:space="preserve"> at </text>
+<text x="421.8" y="433" fill="#d0d0d0" xml:space="preserve">its effort ▾</text>
+<path d="M893.7 419V438" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 438V457" fill="none" stroke="#7c7c7c"/>
+<text x="141.0" y="452" fill="#7c7c7c" xml:space="preserve">now: Sonnet 5.5 asks Opus 5.5 · xhigh</text>
+<path d="M893.7 438V457" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 457V476" fill="none" stroke="#7c7c7c"/>
+<text x="39.6" y="471" fill="#d0d0d0" font-weight="700" xml:space="preserve">Switch when</text>
+<text x="141.0" y="471" fill="#d0d0d0" xml:space="preserve">advice costs more than a switch ▾</text>
+<path d="M893.7 457V476" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 476V495" fill="none" stroke="#7c7c7c"/>
+<text x="141.0" y="490" fill="#7c7c7c" xml:space="preserve">counts advice within the cache lifetime</text>
+<path d="M893.7 476V495" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 495V514" fill="none" stroke="#7c7c7c"/>
+<path d="M893.7 495V514" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 514V533" fill="none" stroke="#7c7c7c"/>
+<rect x="39.6" y="514" width="140.4" height="18" rx="4" fill="#2e3340"/>
+<text x="39.6" y="528" fill="#d0d0d0" xml:space="preserve">[ Inherit policy ]</text>
+<path d="M893.7 514V533" fill="none" stroke="#7c7c7c"/>
+<path d="M27.9 533V542H893.7V533" fill="none" stroke="#7c7c7c"/>
+<text x="24.0" y="566" fill="#5fafd7" font-weight="700" xml:space="preserve">FILE</text>
+<text x="55.2" y="566" fill="#d0d0d0" xml:space="preserve">  ~/.claude/router.json  </text>
+<rect x="250.2" y="552" width="62.4" height="18" rx="4" fill="#2e3340"/>
+<text x="250.2" y="566" fill="#d0d0d0" xml:space="preserve">[ copy ]</text>
+<text x="24.0" y="585" fill="#7c7c7c" xml:space="preserve">Subagents: on. Agents that pin no model get one at spawn, kept for every step.</text>
+<text x="24.0" y="623" fill="#7c7c7c" xml:space="preserve">Project routing changes:</text>
+<text x="24.0" y="642" fill="#e06c6c" xml:space="preserve">- policy.downgradeVotes          2</text>
+<text x="24.0" y="661" fill="#87d787" xml:space="preserve">+ policy.downgradeVotes          3</text>
+<text x="24.0" y="680" fill="#e06c6c" xml:space="preserve">- consultant.when                hard prompts and repeated failures</text>
+<text x="24.0" y="699" fill="#87d787" xml:space="preserve">+ consultant.when                hard prompts</text>
+<text x="24.0" y="718" fill="#d7af5f" xml:space="preserve">● 2 unsaved routing changes  </text>
+<rect x="250.2" y="704" width="62.4" height="18" rx="4" fill="#87afff"/>
+<text x="250.2" y="718" fill="#0d1016" font-weight="700" xml:space="preserve">[ Save ]</text>
+<rect x="320.4" y="704" width="85.8" height="18" rx="4" fill="#2e3340"/>
+<text x="320.4" y="718" fill="#d0d0d0" xml:space="preserve">[ Discard ]</text>
 </svg>
