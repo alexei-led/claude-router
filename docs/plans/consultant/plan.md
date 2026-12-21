@@ -6,7 +6,7 @@ Status: approved by the owner on 2026-12-21, in work for 2.1.0. Delete this plan
 
 When Router would move the main conversation to a stronger model, it asks that model once for advice instead. The main model stays, at a higher effort, so the conversation's prompt cache stays warm. A move writes the whole conversation to the cache twice: once on the stronger model, and again on the way back. A consultation reads only what Router sends it.
 
-Evidence, Stage 4, whole 60-turn sessions with hidden tests (see [the evidence report](stage4-evidence.md)):
+Evidence, Stage 4, whole 60-turn sessions with hidden tests (see [the evidence report](../../reports/consultant-stage4.md)):
 
 | Arm, 3 sessions each | Steps passed | List price per session |
 | --- | --- | --- |
@@ -14,7 +14,9 @@ Evidence, Stage 4, whole 60-turn sessions with hidden tests (see [the evidence r
 | Sonnet 5.5 with an Opus 5.5 xhigh consultant before hard turns | 12 of 12 | $8.22 |
 | Opus 5.5 xhigh on hard turns, as Auto does now | 11 of 12 | $12.75 |
 
-The tested consultant was a read-only agent with tools. Hook budgets rule that out (see Floor below). This design sends a packet to a tool-less `$.model.complete` call. The live test in M5 checks that this keeps the quality.
+The whole-session consultant was a read-only agent with tools. Hook budgets rule out waiting for that agent (see Floor below). This design uses a tool-less `$.model.complete` call instead.
+
+The earlier branched test already used tool-less advice. Its driver (`work/live2/run.py`, `packet()`, `--tools ''`) sent the task, `SPEC.md`, `ISSUES.md` and every non-test Go source file in the ledger package. The advice arm passed 6 of 6 adjusted grades at about 320K tokens of main context. That is the closest tested form of this design. Router's planned packet uses files the session read or changed instead of every source file. The live test in M5 checks the full design.
 
 ## Settings
 
@@ -86,7 +88,7 @@ Outcomes: `advice` (the model was kept), then a follow-up of `held` (the turn fi
 - Ledger `consults:v1:<session>`, by local day, registered in `LEDGERS` (`lib/ledgers.mjs`) so that folds, Delete history and retention work as for `usage`. Cells are keyed `trigger|model@effort` with sums of asked, advice, switched, failed, usd, input tokens, output tokens, ms and avoidedUsd, plus skips by reason.
 - Rows of kind `consult` in `decisions:v1` show the trigger, model, effort, outcome, follow-up, USD, timing, token counts and avoided cost. The consultation ledger keeps pending follow-ups and the frequency window independently of the bounded decision list, so a resume or a busy turn does not erase them.
 - One debug log line per consultation: `router consult {trigger, model, effort, outcome, ms, usd, avoidedUsd, contextTokens}`. No prompt, advice or file name.
-- The advice text stays in session memory only. Now and the route line read it from there.
+- Claude Code stores advice attached to the prompt or tool batch in its transcript, like any context. Router keeps its own copy for Now and the route line in session memory only. Router writes no advice text to its store, log or report.
 - Cost: the consultant is a row of its own in Usage. It counts in the total and in "vs unrouted", because without Router there would be no consultation. `avoidedUsd` is shown as an estimate.
 - `/router report`: counts and costs only, as for other decisions.
 

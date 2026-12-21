@@ -60,6 +60,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `mode` | `cost`, `balanced`, `quality` | `balanced` | [Policy and modes](#policy-and-modes) |
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
 | `policy` | 16 keys | See section | [Policy and modes](#policy-and-modes) |
+| `consultant` (planned) | 6 keys | See section | [Consultant](#consultant) |
 | `baselineTier` | `micro`, `low`, `medium`, `high` | `low` | [Built-in defaults](#built-in-defaults) |
 | `routes` | One route per tier | See section | [Built-in defaults](#built-in-defaults) |
 | `activityRouting` | `on`, `off` | `on` | [Activity routing](#activity-routing) |
@@ -108,6 +109,8 @@ The local file accepts `mode`, `routingEngine`, `activityRouting`, `baselineTier
 To save, undo or clear stored overrides, see [Edit routes and policy](user-guide.md#edit-routes-and-policy).
 
 ## Built-in defaults
+
+See [Consultant](#consultant) for the planned opt-in defaults.
 
 A **route** is a model alias and an effort. Each tier has one:
 
@@ -416,6 +419,21 @@ Support is the classifier's total probability for the tiers in that direction. B
   "modes": { "cost": { "policy": { "downgradeVotes": 2 } } }
 }
 ```
+
+## Consultant
+
+This table documents the planned `consultant` object in the profile's `router.json`. See [Consultant design](architecture.md#consultant) for the context sent and the price rules.
+
+| Key | Default | Accepted values and effect |
+| --- | --- | --- |
+| `enabled` | `false` | Boolean. `true` allows consultations. |
+| `when` | `["hard", "failure"]` | Array of triggers. `"hard"` covers hard prompts and `"failure"` covers repeated failures. |
+| `model` | `null` | `null` uses the model Router would move to. An alias in `models` selects another allowed model that is not held. |
+| `effort` | `null` | `null` uses the effort Router would give the destination for that rating. Or use `low`, `medium`, `high`, `xhigh` or `max`, capped by the consultant model. |
+| `switchWhen` | `"cost"` | `"cost"` compares recent advice costs with the cache writes of a move. `{ "count": N, "minutes": M }` limits calls in a time window. `"never"` removes the frequency check, not the rule that one call must cost less than a move. |
+| `timeoutSeconds` | `120` | Maximum wait for one consultation, including headless use. |
+
+The pane uses [stored project overrides](#project-routing-settings). It does not rewrite the profile. See the [user guide](user-guide.md#consultant) to change the controls.
 
 ## Activity routing
 
