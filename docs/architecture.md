@@ -442,7 +442,7 @@ A consultation is one tool-less request for advice from another model. When Rout
 
 ### When Router asks
 
-Routing and the trigger must be on in Table or Auto. Shadow does not consult. An eligible move is to a different physical model with a higher configured strength. Pins, keywords, effort overrides, forced moves, fallbacks and downgrades do not qualify. The adviser must be a different model from the main model. It must be allowed by Claude Code and not held.
+Routing and the trigger must be on in Table or Auto. Shadow does not consult. An eligible move is to a different physical model with a higher configured strength. Without `strength` on both models no move qualifies. Pins, keywords, effort overrides, forced moves, fallbacks and downgrades do not qualify. The adviser must be a different model from the main model. It must be allowed by Claude Code and not held.
 
 A named adviser can also run when the selected model stays the same and no stronger route is available. This covers a `high` classifier choice with no stronger allowed, unheld model, or a failure decision of `escalation-exhausted`. This exception avoids no switch and does not use the price gates. The custom count rule still applies.
 
@@ -488,7 +488,7 @@ The count rule uses its own time window. It counts calls that started, including
 
 ### Context and delivery
 
-Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
+Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. A failure in a turn that began with routing off sends no current prompt: Router kept only a clipped copy of it, and a clipped copy cannot be masked safely. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
 
 Router always masks the current and recent prompts, command and output with the classifier's secret patterns. It rejects secret-like paths, binary files and file text that matches those patterns. It checks that each file is inside the project root and that its resolved path, size and modification time still match after the read. It rejects symbolic links. Edits with secret-like text are omitted.
 
@@ -502,11 +502,13 @@ Router checks the remaining hook budget before calling. In the [floor probes](re
 
 | Outcome | Meaning |
 | --- | --- |
-| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays, `switched` if it moves anyway, or `unseen` if Router saw no request after the advice (the prompt stopped before its first request, or the session ended or was not resumed before the outcome was known). |
-| `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. `skipped:user` covers **Skip** and a newer prompt that supersedes the consultation. |
+| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays, `switched` if it moves anyway, or `unseen` if Router could not tell: no request followed the advice, or the follow-up ended before the outcome was known. Failure advice stays `pending` across turns while the advised failure is still in the failure window. |
+| `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. `skipped:user` covers **Skip** and a newer prompt that stops a running consultation. |
 | `failed:timeout\|error\|empty` | No usable reply came back. Router follows the normal decision. |
 | `failed:stopped` | The host stopped the request while the adviser was running, for example Esc or a compaction. |
-| `failed:unattached` | The adviser answered, but Router could not attach the advice. For example, another prompt hook removed the context or dropped the prompt. |
+| `failed:unattached` | The adviser answered, but Router could not attach the advice. For example, another prompt hook removed the context or dropped the prompt, or a newer prompt arrived while Router was recording the answer. |
+
+A newer prompt that arrives before the adviser call starts cancels the consultation without an outcome: nothing was sent and nothing is billed.
 
 Router keeps its copy of the advice for the pane and route line in session memory. Consultation records and logs contain no prompts, advice or file names. The ledger groups daily counts, costs, tokens and duration by trigger, model and effort. It also keeps recent calls for the frequency check and pending follow-ups, independent of the bounded decision list.
 
