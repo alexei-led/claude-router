@@ -38,6 +38,7 @@ async function setup({
   activities,
   autoPolicy,
   version,
+  policy = {},
 } = {}) {
   const h = harness(JEV_KEY, preferences, state);
   h.model(model);
@@ -51,7 +52,7 @@ async function setup({
   const cfg = {
     routingEngine: engine,
     ...(autoPolicy ? { autoPolicy } : {}),
-    policy: { upgradeVotes: 1, upgradeBase: 0.5, upgradeSlope: 0, reviewEveryRequests },
+    policy: { upgradeVotes: 1, upgradeBase: 0.5, upgradeSlope: 0, reviewEveryRequests, ...policy },
     consultant: { enabled, switchWhen: rule, timeoutSeconds: 7, ...consultant },
     ...(models ? { models } : {}),
     ...(activities ? { activities } : {}),
@@ -365,6 +366,65 @@ test('Auto does not send a packet to an explicitly forbidden adviser', async () 
   assert.equal(rows(h).at(-1).outcome, 'skipped:unavailable');
 });
 
+test('Policy excludes an adviser banned by the session Auto mode', async () => {
+  const { h, warm } = await setup({
+    engine: 'auto',
+    consultant: { model: 'fable' },
+    models: { fable: { autoUse: { cost: 'never' } } },
+  });
+  await warm();
+  await press(h, 'tab-policy');
+  assert.match(texts(await h.render()).join(' '), /asks Fable/);
+  await h.event('command.run', { command: 'router', args: 'mode cost' });
+  assert.doesNotMatch(texts(await h.render()).join(' '), /asks Fable/);
+});
+
+test('Auto can consult at the ceiling when every stronger model is excluded', async () => {
+  const { h, warm, main, calls, setTier } = await setup({
+    engine: 'auto',
+    model: OPUS,
+    consultant: { model: 'sonnet' },
+    models: { fable: { autoUse: { balanced: 'never' } } },
+  });
+  setTier('high');
+  await warm();
+  assert.equal(h.requests.at(-1).model, OPUS);
+  await main();
+  assert.equal(calls.completions.at(-1)?.model, SONNET);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
+test('Auto never consults to install an incumbent effort above the cash cap', async () => {
+  const { h, warm, main, calls } = await setup({
+    engine: 'auto',
+    policy: { cashCapUsd: 0.1 },
+    models: { sonnet: { billing: 'credits', cache: { effortScope: 'separate' } } },
+  });
+  h.settings({ availableModels: ['sonnet', 'opus'] });
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await warm();
+  assert.equal(h.requests.at(-1).effort, 'low');
+  await h.event('command.run', { command: 'router', args: 'on' });
+  await main();
+  assert.equal(calls.completions.length, 0);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
+test('a temporary Table hold stand-in is not the conversation incumbent', async () => {
+  const { h, warm, main, calls, setTier } = await setup({ model: OPUS, models: { opus: { account: 'opus-fixture' } } });
+  setTier('high');
+  await warm();
+  h.preferences.set('holds/opus-fixture', heldAccount());
+  await main('stand-in');
+  assert.equal(h.loop().decision.reason, 'model-held');
+  assert.notEqual(h.requests.at(-1).model, OPUS);
+  await h.event('turn.complete', { turnId: 'stand-in', isAborted: false });
+  h.preferences.delete('holds/opus-fixture');
+  await main('after-hold');
+  assert.equal(calls.completions.length, 0);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
 test('valid long main and adviser IDs survive a resume', async () => {
   const model = `fixture/sonnet-${'s'.repeat(85)}`;
   const adviser = `fixture/opus-${'o'.repeat(85)}`;
@@ -379,6 +439,25 @@ test('valid long main and adviser IDs survive a resume', async () => {
   assert.equal(row.model, adviser);
   assert.equal(row.mainModel, model);
   assert.equal(row.followup, 'held');
+});
+
+test('a disabled-cache incumbent retains older attempts after a ledger write', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 21) });
+  const { h, warm, main, calls } = await setup({
+    rule: 'cost',
+    tokens: 70_000,
+    models: { sonnet: { cache: { mode: 'disabled' } } },
+  });
+  await warm();
+  await main();
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  t.mock.timers.tick(3_700_000);
+  await main('second');
+  assert.equal(calls.completions.length, 2);
+  await h.event('turn.complete', { turnId: 'second', isAborted: false });
+  await main('third');
+  assert.equal(calls.completions.length, 2);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:frequent');
 });
 
 test('a disabled-cache incumbent counts advice since the last move, not an inherited TTL', async (t) => {
@@ -413,6 +492,62 @@ test('a disabled consultant with no history cannot break the main session report
   const report = await h.event('command.run', { command: 'router', args: 'report' });
   assert.match(report.text, /Priced replies:/);
   assert.equal(attempted, 0);
+});
+
+test('Delete history in another session clears cached disabled consultation totals', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  await first.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  const { h } = await setup({ enabled: false, preferences: first.h.preferences });
+  assert.equal(consultSummary(h.view().consultStore).asked, 1);
+  h.preferences.set('savings:reset:v1', Date.now() + 100);
+  for (const key of h.preferences.keys()) if (key.startsWith('consults:v1:')) h.preferences.delete(key);
+  await h.event('command.run', { command: 'router', args: '' });
+  assert.equal(consultSummary(h.view().consultStore).asked, 0);
+  assert.equal(consultSummary(h.view().consultSession).asked, 0);
+});
+
+test('a disabled resume report reads its consultation history before the startup refresh', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  await first.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  first.h.preferences.delete('decisions:v1:s1');
+  const resumed = harness(JEV_KEY, first.h.preferences);
+  resumed.files.set(CONFIG, '{"consultant":{"enabled":false}}');
+  resumed.holdTimers();
+  await resumed.event('session.start', START);
+  const result = await resumed.event('command.run', { command: 'router', args: 'report' });
+  assert.match(result.text, /Consultant: 1 asked · 1 advice/);
+});
+
+test('a later Manual reply cannot settle a pending consultation from a different turn', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  const memory = first.h.state.get('loops:main').value;
+  // The original dispatch evidence was lost, but the older turn decision and the pending ledger survive.
+  delete memory.lastRequest.turnId;
+  memory.lastRequest.at = rows(first.h).at(-1).at - 1;
+  const { h } = await setup({ preferences: first.h.preferences, state: new Map(first.h.state) });
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await h.event('turn.start', { turnId: 'manual-new', text: 'Unrelated manual turn' });
+  await drain(h.step({ ...routeStep('manual-new'), model: OPUS }));
+  await h.event('turn.complete', { turnId: 'manual-new', isAborted: false });
+  assert.equal(rows(h).at(-1).followup, 'unseen');
+  assert.equal(h.loop().lastRequest.turnId, 'manual-new');
+});
+
+test('an observed hard turn is still held after an unrelated Manual reply', async () => {
+  const { h, warm, main } = await setup();
+  await warm();
+  await main();
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await h.event('turn.start', { turnId: 'other-manual', text: 'Other manual work' });
+  await drain(h.step({ ...routeStep('other-manual'), model: OPUS }));
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(h).at(-1).followup, 'held');
 });
 
 test('a failed optional consultation ledger read does not fail the main report', async () => {
@@ -801,6 +936,65 @@ test('a queued composer prompt cancels a failure consultation before advice can 
   assert.equal((await batch).additionalContext, undefined);
   assert.equal(rows(f.h).at(-1).outcome, 'skipped:user');
 });
+
+for (const phase of ['preflight', 'persistence']) {
+  test(`a newer prompt during failure consultation ${phase} prevents advice attachment`, async () => {
+    const f = await repeatedFailureSetup();
+    const queued = () => f.h.submit({ text: 'New task', turnId: 't1', origin: { kind: 'composer' } });
+    let intervened = false;
+    if (phase === 'preflight') {
+      f.h.messages(async () => {
+        if (!intervened) {
+          intervened = true;
+          await queued();
+        }
+        return f.messages;
+      });
+    } else {
+      const set = f.h.$.store.set;
+      f.h.$.store.set = async (key, value) => {
+        const written = await set(key, value);
+        if (!intervened && key === 'consults:v1:s1' && value?.pending?.length) {
+          intervened = true;
+          await queued();
+        }
+        return written;
+      };
+    }
+    assert.equal((await f.batch('second')).additionalContext, undefined);
+    assert.ok(intervened);
+    assert.equal(f.calls.completions.length, phase === 'preflight' ? 0 : 1);
+    assert.ok(!f.h.loop().consultedFailures?.some((mark) => mark.advised));
+  });
+}
+
+for (const mode of ['disabled', 'pinned']) {
+  test(`a repeat from a ${mode} turn still settles a later normal escalation`, async () => {
+    const f = await repeatedFailureSetup();
+    assert.ok((await f.batch('second')).additionalContext);
+    await f.run('t1', 1);
+    await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+    if (mode === 'disabled') {
+      await press(f.h, 'tab-policy');
+      await press(f.h, 'consultant-power');
+      await new Promise(setImmediate);
+    } else await f.h.event('command.run', { command: 'router', args: 'pin low' });
+    f.messages.push(user('Continue fixing the test.'));
+    await f.h.event('turn.start', { turnId: 't2', text: 'Continue fixing the test.' });
+    await f.run('t2', 0, 'third');
+    assert.equal(f.h.requests.at(-1).model, SONNET);
+    f.fail('third');
+    assert.equal((await f.batch('third')).additionalContext, undefined);
+    await f.h.event('turn.complete', { turnId: 't2', isAborted: false });
+    f.messages.push(user('Finish the fix.'));
+    await f.h.event('turn.start', { turnId: 't3', text: 'Finish the fix.' });
+    await f.run('t3', 0);
+    assert.equal(f.h.requests.at(-1).model, OPUS);
+    await f.h.event('turn.complete', { turnId: 't3', isAborted: false });
+    assert.equal(rows(f.h).find((row) => row.outcome === 'advice')?.followup, 'switched');
+    assert.equal(f.calls.completions.length, 1);
+  });
+}
 
 test('a retry with the same diagnostic and a cosmetic command change does not consult again', async () => {
   const f = await repeatedFailureSetup();

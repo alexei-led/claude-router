@@ -1597,7 +1597,7 @@ async function readLedgers($, router) {
   // A read another session started (before a /clear or a resume) counts that session's records as others.
   const sessionId = await $.session.id();
   if (router.ledgerRead?.sessionId !== sessionId) {
-    const read = readLedgersNow($, router).finally(() => {
+    const read = readLedgersNow($, router, sessionId).finally(() => {
       if (router.ledgerRead?.read === read) router.ledgerRead = null;
     });
     router.ledgerRead = { sessionId, read };
@@ -1617,8 +1617,10 @@ function refreshLedgersLater($, router) {
 }
 
 /** @returns {Promise<{ patch: object, read: LedgerRead[] }>} */
-async function readLedgersNow($, router) {
+async function readLedgersNow($, router, sessionId) {
   const resets = router.statsResets;
+  const consults = router.ledgers.consults.own;
+  const consultRecord = consults?.record;
   /** @type {LedgerRead[]} */
   const read = [];
   try {
@@ -1628,8 +1630,18 @@ async function readLedgersNow($, router) {
         kind === 'consults' &&
         !router.config.consultant.enabled &&
         !keys.some((key) => key.startsWith(LEDGERS.consults.prefix))
-      )
+      ) {
+        // The listing confirms even the last historical record was removed. Clear the cached totals, but
+        // preserve an own record a live consultation wrote after the listing started.
+        const held = router.ledgers.consults;
+        if (router.statsResets === resets && router.ledgerRead?.sessionId === sessionId) {
+          if (held.own === consults && held.own?.record === consultRecord)
+            held.own = heldRecord(LEDGERS.consults, sessionId, undefined);
+          held.others = LEDGERS.consults.empty();
+          held.othersResetAt = router.resetAt;
+        }
         continue;
+      }
       try {
         const { own, resetAt } = await ownRecord($, router, kind);
         const { entries, absorbed } = await readOthers($, router, kind, { sessionId: own.sessionId, resetAt, keys });
@@ -2380,6 +2392,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     const cfg = auto ? turn.config : router.config;
     const ttl = await cacheTtlOf($);
     let observed = observeAndLearn(router, cfg, loop, {
+      turnId: e.turnId,
       usage: response.usage,
       requestedModel: e.model,
       effort: observedRequest.effort ?? null,
@@ -3243,6 +3256,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
   const ttl = await cacheTtlOf($);
   const consulted = observeConsultedFailure(cfg, loop, response.usage?.model);
   let observed = observeAndLearn(router, cfg, consulted, {
+    turnId,
     episodeStep:
       episodePolicy(cfg) && !loop.decision.pinned && !loop.decision.keyword && !loop.decision.effortOverride
         ? {
@@ -3365,11 +3379,10 @@ function observeAndLearn(router, cfg, loop, reply) {
   const last = observed.lastRequest;
   if (
     last !== loop.lastRequest &&
-    loop.turnId &&
     (consultEnabled(cfg, 'hard', 'auto') ||
-      router.ledgers.consults.own?.record.pending?.some((row) => row.turnId === loop.turnId))
+      router.ledgers.consults.own?.record.pending?.some((row) => row.turnId === reply.turnId))
   )
-    return { ...observed, lastRequest: { ...last, turnId: loop.turnId } };
+    return { ...observed, lastRequest: { ...last, turnId: reply.turnId } };
   return observed;
 }
 
@@ -3607,7 +3620,8 @@ function askTurnClassifier($, router, cfg, credentials, asked, signal, goal) {
 }
 
 function currentConsultRoute(cfg, loop, e) {
-  if (servesOneTurn(loop.decision) || loop.decision?.effortOverride) {
+  const heldStandIn = cfg.routingEngine === 'table' && loop.decision?.reason === 'model-held';
+  if (heldStandIn || servesOneTurn(loop.decision) || loop.decision?.effortOverride) {
     const persisted =
       cfg.routingEngine === 'auto'
         ? restoreSavedPin(loop).auto?.incumbent
@@ -3624,6 +3638,10 @@ function currentConsultRoute(cfg, loop, e) {
 function pairAt(cfg, loop, selected, input, e, exhausted = false, hardAtCeiling = false) {
   const current = currentConsultRoute(cfg, loop, e);
   const held = input.adviserHeld ?? input.held;
+  const candidates =
+    cfg.routingEngine === 'auto' && current.model
+      ? consultationCandidates(cfg, loop, selected, input, current, held)
+      : null;
   const pair = consultPair(cfg, {
     current,
     decision: selected.decision,
@@ -3633,8 +3651,16 @@ function pairAt(cfg, loop, selected, input, e, exhausted = false, hardAtCeiling 
     resolutions: loop.resolutions,
     exhausted,
     hardAtCeiling,
+    autoCandidates: candidates,
   });
   if (!pair || held.some((id) => samePhysicalModel(cfg, id, pair.fromModel, loop.resolutions))) return null;
+  if (candidates)
+    return candidates.some(
+      (candidate) =>
+        candidate.eligible && candidate.route.model === current.model && candidate.route.effort === pair.mainEffort,
+    )
+      ? pair
+      : null;
   const incumbent = { ...loop, decision: { ...loop.decision, route: current, model: pair.fromModel } };
   if (
     !canTakeOver(cfg, incumbent, pair.fromModel, {
@@ -3644,12 +3670,20 @@ function pairAt(cfg, loop, selected, input, e, exhausted = false, hardAtCeiling 
     })
   )
     return null;
-  if (
-    cfg.routingEngine === 'auto' &&
-    !autoModelAllowed(cfg, pair.fromModel, cfg.routingMode?.mode ?? cfg.mode, false, pair.mainEffort)
-  )
-    return null;
   return pair;
+}
+
+function consultationCandidates(cfg, loop, selected, input, incumbent, held) {
+  const config = economicConfig(cfg, loop);
+  return assessCandidates({
+    ...input,
+    config,
+    facts: liveEvidence(config, loop, input).facts,
+    held: heldAsSeen(held, loop.resolutions),
+    incumbent,
+    activity: selected.decision.activity,
+    state: selected.auto?.state ?? loop.auto?.state ?? null,
+  });
 }
 
 // Use the proposal computed at submit when the live inputs still agree. Refresh the history markers with the
@@ -3821,7 +3855,11 @@ function clearConsults(router) {
 function consultView(router, view, allowed, loop) {
   const configured = router.config;
   const cfg =
-    configured.routingEngine === 'auto' || !view.routingMode ? configured : applyMode(configured, view.routingMode);
+    configured.routingEngine === 'auto'
+      ? { ...configured, routingMode: view.routingMode }
+      : !view.routingMode
+        ? configured
+        : applyMode(configured, view.routingMode);
   const { enabled, when, model, effort, switchWhen } = cfg.consultant;
   const from = view.actualModel ?? view.selectedModel ?? view.nativeModel;
   const resolutions = loop?.resolutions ?? {};
@@ -3895,7 +3933,7 @@ async function earlyConsult($, router, e, next, kind) {
     router.consultRunning
   )
     return null;
-  const serial = ++router.consultSerial;
+  const serial = router.consultSerial;
   const { sessionEpoch, mainSerial, goalEpoch, offSwitches, pinPresses } = router;
   const live = () =>
     !next.signal.aborted &&
@@ -4308,13 +4346,14 @@ async function postConsultBatch($, router, e, next) {
       call.tool_response.startsWith('Exit code '),
   );
   router.consultBatch = null;
+  const promptSerial = router.consultSerial;
   const below = await next(e);
   if (!failures.length || below?.block || below?.preventContinuation || next.signal.aborted) return below;
-  const advice = await consultOnFailure($, router, batch, failures, next).catch(() => null);
+  const advice = await consultOnFailure($, router, batch, failures, next, promptSerial).catch(() => null);
   return advice ? { ...below, additionalContext: [...(below?.additionalContext ?? []), advice] } : below;
 }
 
-async function consultOnFailure($, router, batch, failures, next) {
+async function consultOnFailure($, router, batch, failures, next, promptSerial) {
   const spentBudget = consultTimeGuard(next);
   const { cfg, sessionId, turnId, request, nativeModel, serial } = batch;
   if (!consultEnabled(cfg, 'failure', router.view?.mode) || isProgressOrigin(router.turnOrigins.get(turnId)))
@@ -4322,6 +4361,7 @@ async function consultOnFailure($, router, batch, failures, next) {
   const { sessionEpoch, offSwitches, pinPresses } = router;
   const live = () =>
     !next.signal.aborted &&
+    router.consultSerial === promptSerial &&
     router.sessionEpoch === sessionEpoch &&
     router.mainTurnId === turnId &&
     router.mainSerial === serial &&
@@ -4360,18 +4400,7 @@ async function consultOnFailure($, router, batch, failures, next) {
   if (!evidence || !live()) return null;
   const problem = failure.signature;
   const consulted = (loop.consultedFailures ?? []).filter((one) => failure.index - one.index <= FAILURE_WINDOW);
-  const previous = consulted.find((one) => one.signature === problem);
-  if (previous) {
-    if (previous.advised && previous.toolId !== failure.toolId && previous.repeatToolId !== failure.toolId) {
-      const occurrences = consulted.map((one) => (one === previous ? { ...one, repeatToolId: failure.toolId } : one));
-      await $.state.set(
-        { ...LOOP, id: 'main' },
-        { ...saved, consultedFailures: occurrences },
-        { ifVersion: loaded.version },
-      );
-    }
-    return null;
-  }
+  if (consulted.some((one) => one.signature === problem)) return null;
   const now = Date.now();
   const accountHolds = await routingHoldsOf($, cfg, router);
   const input = {
@@ -4386,11 +4415,9 @@ async function consultOnFailure($, router, batch, failures, next) {
     contextKnown: context.known,
     held: heldIds(cfg, loop.held, accountHolds, now),
     adviserHeld: heldIds(cfg, loop.held, router.accountHolds?.value ?? accountHolds, now),
+    wireHold: wireHoldFor(router, cfg, { ...request, index: request.index + 1 }),
   };
-  const selected =
-    cfg.routingEngine === 'auto'
-      ? autoRoute(cfg, loop, { ...input, wireHold: wireHoldFor(router, cfg, { ...request, index: request.index + 1 }) })
-      : chooseRoute(cfg, loop, input);
+  const selected = cfg.routingEngine === 'auto' ? autoRoute(cfg, loop, input) : chooseRoute(cfg, loop, input);
   const d = selected.decision;
   const exhausted = d.reason === 'escalation-exhausted';
   if (!d.escalated || !['escalation', 'escalation-unknown', 'escalation-exhausted'].includes(d.reason)) return null;
@@ -4516,16 +4543,13 @@ async function expireOwnConsults($, router, sessionId) {
 
 function hardFollowup(router, loop, row) {
   const seen = router.consultSent.get(row.turnId);
-  const sameTurn = Boolean(row.turnId && loop?.turnId === row.turnId);
-  const model = sameTurn ? (loop?.lastRequest?.model ?? loop?.decision?.model) : null;
-  const dispatched = Boolean(
-    seen || (sameTurn && loop.lastRequest?.turnId === row.turnId && loop.lastRequest.at >= row.at),
-  );
-  if (!dispatched) return { followup: 'unseen', kept: false };
+  const reply = loop?.lastRequest;
+  const observed = row.turnId && reply?.turnId === row.turnId && reply.at >= row.at;
+  if (!seen && !observed) return { followup: 'unseen', kept: false };
   const switched =
     seen?.switched.has(row.id) ||
-    (sameTurn && model && !samePhysicalModel(router.config, row.mainModel, model, loop.resolutions));
-  return { followup: switched ? 'switched' : 'held', kept: dispatched };
+    (observed && !samePhysicalModel(router.config, row.mainModel, reply.model, loop.resolutions));
+  return { followup: switched ? 'switched' : 'held', kept: true };
 }
 
 function failureFollowup(loop, messages, row) {
@@ -4578,8 +4602,11 @@ function markConsultServed(router, request) {
 // a consultation and enters with its advice in context; other prompts pass through unchanged.
 async function submitPrompt($, router, e, next) {
   const kind = originKind(e.origin);
-  const waiting = router.consultRunning;
-  if (waiting && userPrompt(e, kind)) skipConsult(router, waiting.display.id);
+  if (userPrompt(e, kind)) {
+    router.consultSerial++;
+    const waiting = router.consultRunning;
+    if (waiting) skipConsult(router, waiting.display.id);
+  }
   const early = await earlyConsult($, router, e, next, kind).catch(() => null);
   const ready = early?.live() ? early : null;
   const job = early?.job;
@@ -4782,7 +4809,8 @@ async function reportText($, router) {
     const loaded = router.ledgers.consults.own;
     const readConsultant =
       router.config.consultant.enabled ||
-      (loaded?.sessionId === sessionId && loaded.stored) ||
+      loaded?.sessionId !== sessionId ||
+      loaded.stored ||
       consultRows(router, sessionId).length > 0;
     const consults = readConsultant ? await ownRecord($, router, 'consults').catch(() => null) : null;
     const resetAt = await $.store.get(SAVINGS_RESET_KEY);
