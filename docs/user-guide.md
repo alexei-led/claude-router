@@ -389,6 +389,8 @@ A consultant gives the main model advice instead of taking over the turn. Before
 
 For headless use, enable the consultant in the [profile](configuration.md#consultant). The completion timeout limits the wait when **Skip** is unavailable. Use `/router report` to [read the session totals](evaluation.md#consultant-in-the-session-report).
 
+A call that **Skip**, Esc or a newer prompt stops records no cost: Claude Code reports no usage for a stopped completion. The consultant model can still bill for the part it produced before the stop.
+
 ### Move one turn with a prompt keyword
 
 Start a prompt with a keyword to move that turn and its tool continuations, without a pin:
