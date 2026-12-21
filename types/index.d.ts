@@ -202,7 +202,6 @@ declare module 'claude-code' {
     ms: number;
     outcome: string;
     followup: 'pending' | 'held' | 'switched' | 'unseen' | null;
-    avoidedUsd: number;
     at: number;
   }
   interface RouterConsultCell {
@@ -216,7 +215,6 @@ declare module 'claude-code' {
     skipped: Record<string, number>;
     usd: number;
     creditsUsd: number;
-    avoidedUsd: number;
     ms: number;
     inputTokens: number;
     outputTokens: number;
@@ -230,7 +228,15 @@ declare module 'claude-code' {
     // Only a session's own record has the active window and unfinished follow-ups; archives keep aggregates only.
     recent?: { at: number; asked: true; usd: number | null; estimate: number | null }[];
     keepRecentUntil?: number | null;
-    pending?: Omit<RouterConsultAdvice, 'text'>[];
+    pending?: (Omit<RouterConsultAdvice, 'text'> & {
+      turnId: string;
+      fromModel: string;
+      fromStrength: number | null;
+      dispatched: boolean;
+      unratedDispatch?: boolean;
+      strongest?: string;
+      strongestStrength?: number | null;
+    })[];
   }
   interface RouterView {
     consultant?: RouterConsultant & {
@@ -354,7 +360,6 @@ declare module 'claude-code' {
     models: Record<string, { lastAt: number; prefixTokens: number }>;
     resolutions: Record<string, string>;
     lastRequest: {
-      turnId?: string;
       model: string;
       // The request's effort, null when unknown; absent in loops an earlier release saved.
       effort?: string | number | null;
@@ -364,8 +369,6 @@ declare module 'claude-code' {
       cacheWriteTokens: number;
       at: number;
     } | null;
-    // Observed dispatch by pending hard consultation ID; true when the served model moved.
-    consultDispatches?: Record<string, boolean>;
     lastMessageCount: number | null;
     historyMeasured?: boolean;
     generation: number;

@@ -92,9 +92,9 @@ test('a downward move, a same-model effort move and user choices do not consult'
 });
 
 test('a named adviser is capped and obeys the host allowlist and model holds', () => {
-  const override = { ...config, consultant: { ...config.consultant, model: 'haiku', effort: 'max' } };
-  const id = config.models.haiku.id;
-  assert.equal(consultPair(override, inputs).effort, config.models.haiku.efforts.at(-1));
+  const override = { ...config, consultant: { ...config.consultant, model: 'fable', effort: 'max' } };
+  const id = config.models.fable.id;
+  assert.equal(consultPair(override, inputs).effort, config.models.fable.efforts.at(-1));
   assert.equal(consultPair(override, { ...inputs, held: [id] }).unavailable, true);
   assert.equal(consultPair(override, { ...inputs, allowed: ['sonnet', 'opus'] }).unavailable, true);
 });
@@ -227,7 +227,7 @@ test('the Usage summary includes both triggers and filters by calendar period', 
   const today = consultSummary(store, { from: '2026-12-21', to: '2026-12-21' });
   assert.equal(today.asked, 1);
   assert.deepEqual(today.skipped, { cheaper: 2 });
-  assert.equal(today.byTrigger.hard.avoidedUsd, 2);
+  assert.equal(Object.hasOwn(today.byTrigger.hard, 'avoidedUsd'), false);
   assert.equal(consultSummary(store).asked, 2);
   assert.equal(consultSummary().asked, 0);
 });

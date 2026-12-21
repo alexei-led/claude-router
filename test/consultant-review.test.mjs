@@ -46,23 +46,6 @@ test('automatic caches use the assumed lifetime, or attempts since the last mode
   assert.equal(consultant.consultFrequent(withCache(undefined), 'cost', recent, { ...input, lastMoveAt: now }), false);
 });
 
-test('an exhausted route with an explicit consultant has no dollar gate or avoided write', () => {
-  const cfg = { ...config, consultant: { ...config.consultant, model: 'sonnet' } };
-  const exhausted = consultant.consultPair(cfg, {
-    current: { model: 'opus', effort: 'xhigh' },
-    decision: { route: { model: 'opus', effort: 'xhigh' }, tier: 'high', reason: 'escalation-exhausted' },
-    nativeModel: opus.id,
-    exhausted: true,
-  });
-  const budget = consultant.consultBudget(cfg, exhausted, { ...request, contextTokens: 20 });
-  assert.equal(budget.switchUsd, 0);
-  assert.ok(consultant.consultPrice('tiny context', budget).consultUsd > 0);
-  const recent = [{ at: now - 150, asked: true, usd: 0.8 }];
-  const input = { now, model: opus.id, ttl: '1h', switchUsd: 0, consultUsd: 0.4, exhausted: true };
-  assert.equal(consultant.consultFrequent(cfg, 'cost', recent, input), false);
-  assert.equal(consultant.consultFrequent(cfg, { count: 1, minutes: 1 }, recent, input), true);
-});
-
 test('unpriced or unknown advisers skip as unavailable, not cheaper', () => {
   for (const key of ['contextWindow', 'output']) {
     const budget = consultant.consultBudget(config, { ...pair, adviser: { ...opus, [key]: undefined } }, request);
@@ -227,7 +210,7 @@ test('expired pending rows settle as unseen during folding, including old unknow
     turnId: 'abandoned',
     trigger: 'failure',
     model: opus.id,
-    mainModel: sonnet.id,
+    fromModel: sonnet.id,
     followup: 'pending',
     outcome: 'advice',
     asked: true,
@@ -256,7 +239,8 @@ test('expired pending rows settle as unseen during folding, including old unknow
   const summary = consultant.consultSummary(archived);
   assert.equal(summary.unseen, FOLD_MIN);
   assert.equal(summary.byTrigger.failure.unseen, FOLD_MIN);
-  assert.equal(summary.held + summary.switched + summary.avoidedUsd, 0);
+  assert.equal(summary.held + summary.switched, 0);
+  assert.ok(!Object.hasOwn(summary, 'avoidedUsd'));
 });
 
 test('a pending follow-up resides with consultation totals rather than bounded display rows', () => {
@@ -267,7 +251,7 @@ test('a pending follow-up resides with consultation totals rather than bounded d
     at: now,
     trigger: 'hard',
     model: opus.id,
-    mainModel: sonnet.id,
+    fromModel: sonnet.id,
     effort: 'high',
     asked: true,
     outcome: 'advice',
