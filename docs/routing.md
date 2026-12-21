@@ -96,7 +96,7 @@ The mode comes from the first of these that sets one: the session (`/router mode
 
 The route each mode gives a session's first turn, for each classifier answer. The data is the router's real decision path. Here `ops` means an accepted bounded `execute` phase. The `uncertain` row is a fresh session on the `low` baseline.
 
-`npm run docs:modes` generates the tables. `test/mode-matrix.test.mjs` fails when they are stale.
+`npm run docs:modes` generates the tables. `test/mode-matrix.test.mjs` fails when they are stale. The planned [consultant](architecture.md#consultant) changes how an eligible move is served, not the default route matrix.
 
 <!-- mode-matrix:start -->
 **Built-in routes**
@@ -200,6 +200,8 @@ A failed check blocks every shortcut. A check piped into another command, follow
 While a move waits, the band says why: `… cheaper after a check`, or `= fits` for an activity that stays. A move up shows as `↑ code`, a move down as `↓ ops`.
 
 A pinned turn does not move. The next turn starts from the route the last turn ended on. These thresholds are not tuned on data.
+
+The planned [consultant](architecture.md#when-router-asks) can replace a move to a stronger model with advice. It runs only at the eligible prompt or failure boundary, not on a background review.
 
 ## Why these defaults
 

@@ -107,7 +107,7 @@ The [user guide](docs/user-guide.md#change-routing) lists every control.
 
 ## Classifiers and privacy
 
-Only the classifier you select receives prompt text.
+For classification, Router sends text only to the classifier you select. The planned opt-in [consultant](docs/user-guide.md#consultant) asks a stronger model for advice instead of making some model switches.
 
 | Classifier                                            | Credential                          | Prompt text goes to     |
 | ----------------------------------------------------- | ----------------------------------- | ----------------------- |

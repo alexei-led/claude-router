@@ -376,6 +376,19 @@ Other controls:
 
 A mode moves each tier's route one step toward cost or quality. A pin and a `micro` turn do not move. The band shows the mode and where it comes from, such as `cost (session)`. When a mode keeps the model and changes only effort, the band adds `effort only`. For what each mode does, see [Modes](routing.md#modes).
 
+### Consultant
+
+This section describes planned controls. A consultant gives the main model advice instead of taking over the turn. Before you enable it, read [what Router sends](architecture.md#context-and-delivery). A call can send prompt text and recent file contents to the consultant model.
+
+| Where | What you can do |
+| --- | --- |
+| **Policy**, after Credits | Enable or disable **Consultant**. On/off saves at once with **Undo**. Choose the triggers, model, effort and frequency rule, then select **Save**. The current pair shows which model asks which. A custom count and interval from the file show as `from the file`. |
+| Status band | While Router waits, read the model, trigger and elapsed time. Select **Skip** to use the normal route without advice. Esc stops the prompt. |
+| **Now** and the route line | A ◆ marks a consultation. Select **Advice** in Now or expand the route line to read the advice, when available. |
+| **Usage** | See the consultant cost in the cost table and the outcomes in **CONSULTANT** for the selected period. See [how to read the numbers](evaluation.md#read-the-report). |
+
+For a session without a pane, use the [profile settings](configuration.md#consultant) and `/router report`. The timeout limits the wait when you cannot select Skip.
+
 ### Move one turn with a prompt keyword
 
 Start a prompt with a keyword to move that turn and its tool continuations, without a pin:
@@ -530,6 +543,8 @@ The router finds plan billing from the plan windows Claude Code reports. Without
 These figures hold tokens and output length the same, although another model can write more or less. A route that changes only effort costs the same per token and shows only its cache writes. For the method, see [Routing vs no routing](evaluation.md#routing-vs-no-routing).
 
 ## When a model fails
+
+The planned [consultant](#consultant) can advise before a move after repeated tool failures. It does not replace the holds and retries for API errors below.
 
 When a turn ends on an API error that is the model's fault, the router holds something out of routing and runs another model. A toast says so once: `Opus 5.5 held out of routing: overloaded, 5 min`.
 
