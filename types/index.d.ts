@@ -364,6 +364,8 @@ declare module 'claude-code' {
       cacheWriteTokens: number;
       at: number;
     } | null;
+    // Observed dispatch by pending hard consultation ID; true when the served model moved.
+    consultDispatches?: Record<string, boolean>;
     lastMessageCount: number | null;
     historyMeasured?: boolean;
     generation: number;

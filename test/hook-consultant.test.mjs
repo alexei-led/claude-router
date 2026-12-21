@@ -410,6 +410,36 @@ test('Auto never consults to install an incumbent effort above the cash cap', as
   assert.equal(h.requests.at(-1).model, OPUS);
 });
 
+test('Table never consults to install an incumbent effort above the cash cap', async () => {
+  const { h, warm, main, calls } = await setup({
+    policy: { cashCapUsd: 0.1 },
+    models: { sonnet: { billing: 'credits', cache: { effortScope: 'separate' } } },
+  });
+  h.settings({ availableModels: ['sonnet', 'opus'] });
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await warm();
+  assert.equal(h.requests.at(-1).effort, 'low');
+  await h.event('command.run', { command: 'router', args: 'on' });
+  await main();
+  assert.equal(calls.completions.length, 0);
+  assert.equal(h.requests.at(-1).model, OPUS);
+});
+
+test('an enabled profile with no comparable strengths explains the unavailable consultation once', async () => {
+  const { h, warm, main, calls } = await setup({
+    model: 'fixture-sonnet',
+    models: { sonnet: { id: 'fixture-sonnet' }, opus: { id: 'fixture-opus' } },
+  });
+  assert.match(h.view().notice ?? '', /strength/);
+  await warm();
+  await main();
+  assert.equal(calls.completions.length, 0);
+  const skips = calls.logs.filter((line) => line.startsWith('router consult ') && line.includes('missing-strength'));
+  assert.equal(skips.length, 1);
+  assert.match(skips[0], /skipped:unavailable/);
+  assert.doesNotMatch(skips[0], /fixture-prompt-canary/);
+});
+
 test('a temporary Table hold stand-in is not the conversation incumbent', async () => {
   const { h, warm, main, calls, setTier } = await setup({ model: OPUS, models: { opus: { account: 'opus-fixture' } } });
   setTier('high');
@@ -529,6 +559,7 @@ test('a later Manual reply cannot settle a pending consultation from a different
   const memory = first.h.state.get('loops:main').value;
   // The original dispatch evidence was lost, but the older turn decision and the pending ledger survive.
   delete memory.lastRequest.turnId;
+  delete memory.consultDispatches;
   memory.lastRequest.at = rows(first.h).at(-1).at - 1;
   const { h } = await setup({ preferences: first.h.preferences, state: new Map(first.h.state) });
   await h.event('command.run', { command: 'router', args: 'off' });
@@ -548,6 +579,21 @@ test('an observed hard turn is still held after an unrelated Manual reply', asyn
   await drain(h.step({ ...routeStep('other-manual'), model: OPUS }));
   await h.event('turn.complete', { turnId: 't1', isAborted: false });
   assert.equal(rows(h).at(-1).followup, 'held');
+});
+
+test('an observed consultation survives reload followed by an unrelated reply', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  assert.equal(first.h.loop().lastRequest.turnId, 't1');
+  const { h } = await setup({ preferences: first.h.preferences, state: new Map(first.h.state) });
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await h.event('turn.start', { turnId: 'later-manual', text: 'Unrelated work' });
+  await drain(h.step({ ...routeStep('later-manual'), model: OPUS }));
+  assert.equal(h.loop().lastRequest.turnId, 'later-manual');
+  await h.event('turn.complete', { turnId: 'later-manual', isAborted: false });
+  assert.equal(rows(h).at(-1).followup, 'held');
+  assert.ok(totals(h).avoidedUsd > 0);
 });
 
 test('a failed optional consultation ledger read does not fail the main report', async () => {
@@ -576,6 +622,20 @@ test('a counted consultation fills the configured window; the next hard prompt s
   await main();
   await h.event('turn.complete', { turnId: 't1', isAborted: false });
   assert.equal((await main('t2')).context, undefined);
+  assert.equal(h.requests.at(-1).model, OPUS);
+  assert.equal(calls.completions.length, 1);
+  assert.equal(rows(h).at(-1).outcome, 'skipped:frequent');
+});
+
+test('Auto still considers stronger routing on the next hard prompt after advice', async () => {
+  const { h, warm, main, calls } = await setup({ engine: 'auto', rule: { count: 1, minutes: 5 } });
+  h.settings({ availableModels: ['sonnet', 'opus'] });
+  await warm();
+  await main();
+  assert.equal(h.requests.at(-1).model, SONNET);
+  assert.equal(calls.completions.length, 1);
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  await main('next-hard');
   assert.equal(h.requests.at(-1).model, OPUS);
   assert.equal(calls.completions.length, 1);
   assert.equal(rows(h).at(-1).outcome, 'skipped:frequent');
@@ -845,6 +905,7 @@ async function repeatedFailureSetup({
   diagnostic = 'Exit code 1\nFixture red.',
   prompt = 'Fix the test.',
   startedManual = false,
+  primeCredits = false,
   ...options
 } = {}) {
   const fixture = await setup({ models: { sonnet: { efforts: ['high'] } }, ...options });
@@ -863,9 +924,9 @@ async function repeatedFailureSetup({
     chunks: [{ kind: 'tool', id, name: 'Bash', input: { command } }],
     usage: {
       model: current,
-      input_tokens: 150_000,
+      input_tokens: primeCredits ? 100 : 150_000,
       output_tokens: 200,
-      cache_read_input_tokens: 0,
+      cache_read_input_tokens: primeCredits ? 149_900 : 0,
       cache_creation_input_tokens: 0,
     },
   });
@@ -873,11 +934,33 @@ async function repeatedFailureSetup({
     messages.push(tool(id, 'Bash', { command: failedCommand }), result(id, diagnostic, true));
   const run = (turnId, index, id) =>
     drain(h.step({ ...routeStep(turnId, index), model: current, effort: 'high' }, id ? emit(id) : {}));
+  if (primeCredits) {
+    h.settings({ availableModels: ['sonnet'] });
+    await h.event('command.run', { command: 'router', args: 'off' });
+    await h.event('turn.start', { turnId: 'prime-credits', text: 'Prime the warm effort cache.' });
+    await drain(
+      h.step(
+        { ...routeStep('prime-credits'), effort: 'high' },
+        {
+          usage: {
+            model: SONNET,
+            input_tokens: 100,
+            output_tokens: 200,
+            cache_read_input_tokens: 149_900,
+            cache_creation_input_tokens: 0,
+          },
+        },
+      ),
+    );
+    await h.event('turn.complete', { turnId: 'prime-credits', isAborted: false });
+    await h.event('command.run', { command: 'router', args: 'on' });
+  }
   if (startedManual) await h.event('command.run', { command: 'router', args: 'off' });
   messages.push(user(prompt));
   await h.event('turn.start', { turnId: 't1', text: prompt });
   if (startedManual) await h.event('command.run', { command: 'router', args: 'on' });
   await run('t1', 0, 'second');
+  if (primeCredits) h.settings({ availableModels: ['sonnet', 'opus'] });
   fail('first');
   messages.push(tool('edit', 'Edit', { file_path: '/fixture/project/src/example.js' }), result('edit', 'ok'));
   fail('second');
@@ -908,6 +991,70 @@ test('a failure consultation at the ceiling does not claim the engine would esca
   assert.equal(f.h.requests[0].model, OPUS);
   assert.ok((await f.batch('second')).additionalContext?.length);
   assert.match(JSON.parse(f.calls.completions[0].prompt).note, /no stronger route is available/i);
+});
+
+test('an Auto failure continuation rechecks the cash cap after cache expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 21) });
+  const f = await repeatedFailureSetup({
+    engine: 'auto',
+    primeCredits: true,
+    policy: { cashCapUsd: 0.1 },
+    models: { sonnet: { billing: 'credits', efforts: ['high'] } },
+    result: () => {
+      t.mock.timers.tick(310_000);
+      return READY;
+    },
+  });
+  assert.equal(f.h.requests.at(-1).model, SONNET);
+  assert.ok((await f.batch('second')).additionalContext);
+  assert.equal(f.calls.completions.length, 1);
+  await f.run('t1', 1);
+  assert.equal(f.h.requests.at(-1).model, OPUS);
+});
+
+test('a superseded paid failure attempt cannot be bought again for the same diagnostic', async (t) => {
+  const started = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  let asked = 0;
+  t.after(() => answer.resolve(READY));
+  const f = await repeatedFailureSetup({
+    result: (_req, { signal }) => {
+      if (asked++) return READY;
+      signal.addEventListener('abort', () => answer.resolve({ isAnswered: false, reason: 'aborted' }), { once: true });
+      started.resolve();
+      return answer.promise;
+    },
+  });
+  const first = f.batch('second');
+  await Promise.race([started.promise, first.then(() => assert.fail('consultation never started'))]);
+  await f.h.submit({ text: 'New work', turnId: 't1', origin: { kind: 'composer' } });
+  assert.equal((await first).additionalContext, undefined);
+  assert.equal(rows(f.h).at(-1).outcome, 'skipped:user');
+  await f.run('t1', 1, 'third');
+  f.fail('third');
+  await f.batch('third');
+  assert.equal(f.calls.completions.length, 1);
+});
+
+test('a matching diagnostic beyond the failure window does not settle old advice as switched', async () => {
+  const f = await repeatedFailureSetup();
+  assert.ok((await f.batch('second')).additionalContext);
+  await f.run('t1', 1);
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'pending');
+  f.messages.push(...Array.from({ length: 42 }, (_, i) => user(`Later message ${i}`)));
+  f.fail('fresh-first');
+  f.messages.push(
+    tool('fresh-edit', 'Edit', { file_path: '/fixture/project/src/example.js' }),
+    result('fresh-edit', 'ok'),
+  );
+  f.fail('fresh-repeat');
+  f.messages.push(user('Fix the newly repeated failure.'));
+  await f.h.event('turn.start', { turnId: 't2', text: 'Fix the newly repeated failure.' });
+  await f.run('t2', 0);
+  assert.equal(f.h.requests.at(-1).model, OPUS);
+  await f.h.event('turn.complete', { turnId: 't2', isAborted: false });
+  assert.equal(rows(f.h).at(-1).followup, 'held');
 });
 
 test('a queued composer prompt cancels a failure consultation before advice can attach', async (t) => {

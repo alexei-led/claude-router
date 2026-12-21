@@ -121,9 +121,9 @@ import {
   consultFailurePresent,
   consultHistory,
   currentStepText,
-  FAILURE_WINDOW,
   hasImages,
   historySignature,
+  inFailureWindow,
   observedActivity,
   observedActivityBoundary,
   progressEvidence,
@@ -166,7 +166,7 @@ import {
 import { addTurn, checkDue, checkedHeld, heldRecord, historyKeys, LEDGER_KINDS, LEDGERS } from '../lib/ledgers.mjs';
 import { applyMode, modeLabel, readProjectMode, resolveRoutingMode } from '../lib/modes.mjs';
 import { renderPanel } from '../lib/panel.mjs';
-import { adviceOutage, CLASSIFIER_OUTAGE, sameTaskOf } from '../lib/policy.mjs';
+import { adviceOutage, CLASSIFIER_OUTAGE, cashGate, sameTaskOf } from '../lib/policy.mjs';
 import {
   applyRoutingEdits,
   applyRoutingPatch,
@@ -359,6 +359,7 @@ function createRouter(options) {
     consultAdvice: new Map(),
     consultContinuation: null,
     consultSerial: 0,
+    consultStrengthNoticed: false,
     consultOpen: new Set(),
     consultSent: new Map(),
     consultPrompts: new Map(),
@@ -1684,7 +1685,11 @@ async function refreshAfterStart($, router) {
 // status bar. The pane shows from what the router holds, and the press returns: the holds, the decision record and
 // the counts kept across sessions are read again from a timer (refreshPane), as they take a store read per record.
 async function openPane($, router) {
-  await updateView($, router, { notice: null, confirmDelete: false, confirmProjectClear: false });
+  await updateView($, router, {
+    notice: consultantStrengthNotice(router.config),
+    confirmDelete: false,
+    confirmProjectClear: false,
+  });
   const opened = await $.ui.open({ id: PANE, title: PANE_TITLE, focus: true, closeOnEscape: true });
   // The pane is open but undrawn, as where no surface places panes or the terminal is too narrow for it; saying why beats
   // a press that shows nothing.
@@ -2392,6 +2397,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     const cfg = auto ? turn.config : router.config;
     const ttl = await cacheTtlOf($);
     let observed = observeAndLearn(router, cfg, loop, {
+      sessionId,
       turnId: e.turnId,
       usage: response.usage,
       requestedModel: e.model,
@@ -3256,6 +3262,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
   const ttl = await cacheTtlOf($);
   const consulted = observeConsultedFailure(cfg, loop, response.usage?.model);
   let observed = observeAndLearn(router, cfg, consulted, {
+    sessionId: next.sessionId,
     turnId,
     episodeStep:
       episodePolicy(cfg) && !loop.decision.pinned && !loop.decision.keyword && !loop.decision.effortOverride
@@ -3382,8 +3389,43 @@ function observeAndLearn(router, cfg, loop, reply) {
     (consultEnabled(cfg, 'hard', 'auto') ||
       router.ledgers.consults.own?.record.pending?.some((row) => row.turnId === reply.turnId))
   )
-    return { ...observed, lastRequest: { ...last, turnId: reply.turnId } };
-  return observed;
+    return preserveConsultDispatches(
+      router,
+      cfg,
+      loop,
+      { ...observed, lastRequest: { ...last, turnId: reply.turnId } },
+      reply.sessionId,
+    );
+  return preserveConsultDispatches(router, cfg, loop, observed, reply.sessionId);
+}
+
+// Keep each pending consultation's reply evidence in the same state write as the observed request. A later reply
+// replaces lastRequest, and a reload loses the in-memory dispatch map, but neither can erase this proof.
+function preserveConsultDispatches(router, cfg, prior, observed, sessionId) {
+  const own = router.ledgers.consults.own;
+  const pending = own?.sessionId === sessionId ? (own.record.pending ?? []) : null;
+  const rows = new Map();
+  for (const row of pending ?? []) if (row.trigger === 'hard') rows.set(row.id, row);
+  for (const row of router.consultAdvice.values())
+    if (row.trigger === 'hard' && row.followup === 'pending') rows.set(row.id, row);
+  const submitting = router.submitting;
+  if (submitting?.turnId && submitting.early?.job?.advice) {
+    const { row } = submitting.early.job;
+    rows.set(row.id, { ...row, turnId: submitting.turnId });
+  }
+  if (!rows.size && !observed.consultDispatches) return observed;
+  const saved = Object.fromEntries(
+    Object.entries(observed.consultDispatches ?? {}).filter(([id]) => pending === null || rows.has(id)),
+  );
+  for (const row of rows.values()) {
+    for (const reply of [prior.lastRequest, observed.lastRequest]) {
+      if (row.turnId && reply?.turnId === row.turnId && reply.at >= row.at) {
+        const moved = !samePhysicalModel(cfg, row.mainModel, reply.model, observed.resolutions);
+        saved[row.id] = saved[row.id] === true || moved;
+      }
+    }
+  }
+  return { ...observed, consultDispatches: saved };
 }
 
 const LEARNED_KEY = 'cache:learned:v1';
@@ -3654,14 +3696,17 @@ function pairAt(cfg, loop, selected, input, e, exhausted = false, hardAtCeiling 
     autoCandidates: candidates,
   });
   if (!pair || held.some((id) => samePhysicalModel(cfg, id, pair.fromModel, loop.resolutions))) return null;
+  return canRetainConsult(cfg, loop, pair, pair.mainEffort, input, candidates) ? pair : null;
+}
+
+function canRetainConsult(cfg, loop, pair, effort, input, candidates) {
+  const route = { model: pair.fromAlias, effort };
   if (candidates)
     return candidates.some(
       (candidate) =>
-        candidate.eligible && candidate.route.model === current.model && candidate.route.effort === pair.mainEffort,
-    )
-      ? pair
-      : null;
-  const incumbent = { ...loop, decision: { ...loop.decision, route: current, model: pair.fromModel } };
+        candidate.eligible && candidate.route.model === route.model && candidate.route.effort === route.effort,
+    );
+  const incumbent = { ...loop, decision: { ...loop.decision, route, model: pair.fromModel } };
   if (
     !canTakeOver(cfg, incumbent, pair.fromModel, {
       ...input,
@@ -3669,8 +3714,8 @@ function pairAt(cfg, loop, selected, input, e, exhausted = false, hardAtCeiling 
       hasImages: input.facts.hasImages,
     })
   )
-    return null;
-  return pair;
+    return false;
+  return !cashGate(cfg, route, input.facts, input.now).blocked;
 }
 
 function consultationCandidates(cfg, loop, selected, input, incumbent, held) {
@@ -3771,7 +3816,7 @@ function sameConsultDemand(cfg, loop, selected, facts) {
 // demand still belongs to this turn. Auto's next decision has the same incumbent as the actual request.
 function keepConsultModel(cfg, prior, selected, pair) {
   const cell = cellForModel(cfg, pair.fromModel);
-  const route = { model: modelAlias(cfg, pair.fromModel), effort: pair.mainEffort };
+  const route = { model: pair.fromAlias, effort: pair.mainEffort };
   const decision = {
     ...selected.decision,
     tier: cell?.tier ?? prior.lastRoute ?? selected.decision.tier,
@@ -3798,6 +3843,8 @@ function keepConsultModel(cfg, prior, selected, pair) {
             incumbentId: pair.fromModel,
             state: {
               ...selected.auto.state,
+              routedDemand: prior.auto?.state?.routedDemand ?? TIERS.indexOf(prior.lastRoute ?? cfg.baselineTier),
+              routeCause: prior.auto?.state?.routeCause ?? 'classifier',
               escalatedSignature: prior.auto?.state?.escalatedSignature ?? null,
               escalatedIndex: prior.auto?.state?.escalatedIndex ?? null,
             },
@@ -4359,12 +4406,12 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   if (!consultEnabled(cfg, 'failure', router.view?.mode) || isProgressOrigin(router.turnOrigins.get(turnId)))
     return null;
   const { sessionEpoch, offSwitches, pinPresses } = router;
+  const ownsBatch = () =>
+    router.sessionEpoch === sessionEpoch && router.mainTurnId === turnId && router.mainSerial === serial;
   const live = () =>
     !next.signal.aborted &&
     router.consultSerial === promptSerial &&
-    router.sessionEpoch === sessionEpoch &&
-    router.mainTurnId === turnId &&
-    router.mainSerial === serial &&
+    ownsBatch() &&
     router.offSwitches === offSwitches &&
     router.pinPresses === pinPresses &&
     router.config.consultant.enabled &&
@@ -4399,7 +4446,7 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   const evidence = consultFailureEvidence(messages, failure, cfg.context.maxTextChars);
   if (!evidence || !live()) return null;
   const problem = failure.signature;
-  const consulted = (loop.consultedFailures ?? []).filter((one) => failure.index - one.index <= FAILURE_WINDOW);
+  const consulted = (loop.consultedFailures ?? []).filter((one) => inFailureWindow(failure.index, one.index));
   if (consulted.some((one) => one.signature === problem)) return null;
   const now = Date.now();
   const accountHolds = await routingHoldsOf($, cfg, router);
@@ -4442,40 +4489,31 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
     spentBudget,
   });
   if (!job) return null;
-  if (!job.row.asked || !live()) {
-    await persistConsult($, router, job, false).catch(() => {});
-    return null;
-  }
-  const mayAttach = Boolean(job.advice);
+  const mayAttach = Boolean(job.advice && live());
   await persistConsult($, router, job, mayAttach, !mayAttach).catch(() => {});
-  if (!live()) {
-    if (mayAttach) await rollbackConsult($, router, job, saved, undefined);
-    return null;
-  }
-  // Publish the marker last, after bookkeeping. It must survive an immediate turn end, but cannot outrun delivery.
-  const marked = await $.state
-    .set(
-      { ...LOOP, id: 'main' },
-      {
-        ...saved,
-        consultedFailures: [
-          ...consulted,
-          {
-            signature: failure.signature,
-            toolId: failure.toolId,
-            index: failure.index,
-            problem,
-            advised: Boolean(job.advice),
-            fromModel: pair.fromModel,
-          },
-        ],
-      },
-      { ifVersion: loaded.version },
-    )
-    .catch(() => null);
+  if (!job.row.asked) return null;
+
+  // A paid attempt belongs to the owned failure even if a newer prompt prevents delivery. Only advice that
+  // can still enter the old turn may suppress that tool occurrence.
+  const attempt = {
+    signature: failure.signature,
+    toolId: failure.toolId,
+    index: failure.index,
+    problem,
+    advised: false,
+    fromModel: pair.fromModel,
+  };
+  const unadvised = { ...saved, consultedFailures: [...consulted, attempt] };
+  const attaches = mayAttach && live();
+  const proposed = attaches
+    ? { ...unadvised, consultedFailures: [...consulted, { ...attempt, advised: true }] }
+    : unadvised;
+  const marked = ownsBatch()
+    ? await $.state.set({ ...LOOP, id: 'main' }, proposed, { ifVersion: loaded.version }).catch(() => null)
+    : null;
   if (!mayAttach) return null;
-  if (!marked?.isSet || !live()) {
-    await rollbackConsult($, router, job, saved, marked?.isSet ? marked.version : undefined);
+  if (!attaches || !marked?.isSet || !live()) {
+    await rollbackConsult($, router, job, unadvised, attaches && marked?.isSet ? marked.version : undefined);
     return null;
   }
   try {
@@ -4545,8 +4583,10 @@ function hardFollowup(router, loop, row) {
   const seen = router.consultSent.get(row.turnId);
   const reply = loop?.lastRequest;
   const observed = row.turnId && reply?.turnId === row.turnId && reply.at >= row.at;
-  if (!seen && !observed) return { followup: 'unseen', kept: false };
+  const dispatched = loop?.consultDispatches?.[row.id];
+  if (!seen && !observed && dispatched === undefined) return { followup: 'unseen', kept: false };
   const switched =
+    dispatched === true ||
     seen?.switched.has(row.id) ||
     (observed && !samePhysicalModel(router.config, row.mainModel, reply.model, loop.resolutions));
   return { followup: switched ? 'switched' : 'held', kept: true };
@@ -4554,7 +4594,7 @@ function hardFollowup(router, loop, row) {
 
 function failureFollowup(loop, messages, row) {
   const mark = loop?.consultedFailures?.find((one) => one.toolId === row.failureToolId);
-  if (mark?.switched) return { followup: 'switched', kept: false };
+  if (mark?.switched && inFailureWindow(mark.repeatIndex, mark.index)) return { followup: 'switched', kept: false };
   if (!row.failureToolId || !messages || consultFailurePresent(messages, row.failureToolId)) return null;
   return { followup: 'held', kept: Boolean(mark?.kept) };
 }
@@ -5270,6 +5310,35 @@ function rebaseProjectDraft(view, config) {
   };
 }
 
+const CONSULT_STRENGTH_NOTICE = 'Consultant cannot compare routes without models.*.strength.';
+
+function consultantStrengthNotice(config) {
+  if (!config.consultant.enabled || config.routingEngine === 'shadow') return null;
+  const aliases =
+    config.routingEngine === 'auto'
+      ? Object.keys(config.models)
+      : [
+          ...Object.values(config.routes).map((route) => route.model),
+          ...(config.activityRouting === 'on'
+            ? Object.values(config.activities).flatMap((tiers) => Object.values(tiers).map((route) => route?.model))
+            : []),
+        ];
+  const models = [...new Set(aliases)].flatMap((alias) => (config.models[alias] ? [config.models[alias]] : []));
+  const hasPair = new Set(models.map((model) => model.id)).size > 1 || Boolean(config.consultant.model);
+  return hasPair && models.some((model) => !Number.isFinite(model.strength)) ? CONSULT_STRENGTH_NOTICE : null;
+}
+
+function noteConsultantStrength($, router) {
+  const notice = consultantStrengthNotice(router.config);
+  if (!notice || router.consultStrengthNoticed) return notice;
+  router.consultStrengthNoticed = true;
+  try {
+    $.ui.log('router consult {"outcome":"skipped:unavailable","reason":"missing-strength"}', { to: 'debug' });
+    if (router.audience?.isInteractive && router.audience.surface) $.ui.toast(notice);
+  } catch {}
+  return notice;
+}
+
 async function adoptProjectPreference($, router, project, preference, patch) {
   const loaded = preference.config;
   const switched = loaded.classifier !== router.config.classifier;
@@ -5277,6 +5346,7 @@ async function adoptProjectPreference($, router, project, preference, patch) {
   traceConfigAdopted(router, loaded);
   project.preference = preference;
   router.config = loaded;
+  noteConsultantStrength($, router);
   const routingMode = await routingModeOf($, router);
   return updateView($, router, {
     ...(switched
@@ -6422,17 +6492,34 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
       availableModels,
       nativeModel,
       now,
+      facts: {
+        ...consult.input.facts,
+        contextTokens: context.tokens,
+        effort: e.effort ?? null,
+        models: loop.models,
+        lastRequest: loop.lastRequest,
+        requests: loop.requests,
+        learned: router.learned,
+        historyMeasured: loop.historyMeasured !== false,
+      },
       contextTokens: context.tokens,
       contextKnown: context.known,
       effort: e.effort,
       hasImages: consult.input.facts.hasImages,
       held: heldIds(cfg, loop.held, accountHolds, now),
+      wireHold: wireHoldFor(router, cfg, e),
     };
-    const kept = holdWireEffort(keepConsultModel(cfg, loop, loop, consult.pair), wireHoldFor(router, cfg, e));
-    loop = continueRoute(cfg, kept, input);
-    if (wire) wire.reassess = undefined;
-    await choiceView($, router, wire, { phase: 'routed', ...continuationView(cfg, loop.decision, context) });
-    return loop;
+    const kept = holdWireEffort(keepConsultModel(cfg, loop, loop, consult.pair), input.wireHold);
+    const candidates =
+      cfg.routingEngine === 'auto'
+        ? consultationCandidates(cfg, loop, kept, input, loop.auto?.incumbent ?? kept.decision.route, input.held)
+        : null;
+    if (canRetainConsult(cfg, loop, consult.pair, kept.decision.effort, input, candidates)) {
+      loop = continueRoute(cfg, kept, input);
+      if (wire) wire.reassess = undefined;
+      await choiceView($, router, wire, { phase: 'routed', ...continuationView(cfg, loop.decision, context) });
+      return loop;
+    }
   }
   // A review answer applies first, so tool calls made after its snapshot can still move the route up.
   if (!loop.decision.effortOverride) {
@@ -6676,8 +6763,10 @@ async function initializeSession($, router) {
       ['jev-router', 'jev-router[1m]'].includes(model) ||
       model === 'router' ||
       Boolean(base?.includes('127.0.0.1:43170') || base?.includes('localhost:43170'));
+    const consultNotice = supported && !gateway ? noteConsultantStrength($, router) : null;
     await updateView($, router, {
       nativeModel: model,
+      ...(consultNotice || existing.notice === CONSULT_STRENGTH_NOTICE ? { notice: consultNotice } : {}),
       ...(existing.activityContract !== ACTIVITY_CONTRACT
         ? { activityContract: ACTIVITY_CONTRACT, activityStats: null }
         : {}),
@@ -7248,6 +7337,7 @@ async function startSession($, router, e) {
   router.capabilityNoticed = false;
   router.pressureNoticed = false;
   router.projectNoticed = false;
+  router.consultStrengthNoticed = false;
   router.audience = e;
   // A clear queued by a previous session's agent says nothing about this session's holds.
   router.agentClears.clear();
