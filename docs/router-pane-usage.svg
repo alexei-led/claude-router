@@ -192,8 +192,8 @@
 <text x="390.6" y="984" fill="#7c7c7c" xml:space="preserve">  its agent file sets it</text>
 <text x="24.0" y="1022" fill="#7c7c7c" xml:space="preserve">  ■ moved by the router · □ Claude Code’s pick · color: the model</text>
 <text x="24.0" y="1041" fill="#7c7c7c" xml:space="preserve">  vs CC: the same tokens on Claude Code’s pick, at configured API rates</text>
-<text x="24.0" y="1079" fill="#5fafd7" font-weight="700" xml:space="preserve">CONSULTANT</text>
-<text x="102.0" y="1079" fill="#7c7c7c" xml:space="preserve"> · 7 days</text>
+<text x="24.0" y="1079" fill="#5fafd7" font-weight="700" xml:space="preserve">CONSULTANT (experimental)</text>
+<text x="219.0" y="1079" fill="#7c7c7c" xml:space="preserve"> · 7 days</text>
 <text x="24.0" y="1098" fill="#7c7c7c" xml:space="preserve">consultant on · asks Opus 5.5 · xhigh</text>
 <text x="24.0" y="1117" fill="#d0d0d0" xml:space="preserve">4 asked</text>
 <text x="78.6" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
@@ -205,13 +205,9 @@
 <text x="515.4" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="538.8" y="1117" fill="#d0d0d0" xml:space="preserve">1 skipped</text>
 <text x="24.0" y="1136" fill="#d0d0d0" xml:space="preserve">advice ≈$1.08</text>
-<text x="125.4" y="1136" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="148.8" y="1136" fill="#d0d0d0" xml:space="preserve">switch writes avoided ≈$2.52 (estimate)</text>
-<text x="453.0" y="1136" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="476.4" y="1136" fill="#87d787" xml:space="preserve">net −$1.44</text>
-<text x="24.0" y="1155" fill="#7c7c7c" xml:space="preserve">                   asked  kept  switched    advice   avoided</text>
-<text x="24.0" y="1174" fill="#d0d0d0" xml:space="preserve">Hard prompt            3     1         0    ≈$0.68    ≈$2.52</text>
-<text x="24.0" y="1193" fill="#d0d0d0" xml:space="preserve">Repeated failure       1     0         1    ≈$0.40         —</text>
+<text x="24.0" y="1155" fill="#7c7c7c" xml:space="preserve">                   asked  kept  switched      cost</text>
+<text x="24.0" y="1174" fill="#d0d0d0" xml:space="preserve">Hard prompt            3     1         0    ≈$0.68</text>
+<text x="24.0" y="1193" fill="#d0d0d0" xml:space="preserve">Repeated failure       1     0         1    ≈$0.40</text>
 <text x="24.0" y="1212" fill="#7c7c7c" xml:space="preserve">skipped: switch cheaper than advice 1</text>
 <text x="24.0" y="1231" fill="#7c7c7c" xml:space="preserve">failed: consultation stopped while waiting 1 · advice did not reach the prompt 1</text>
 <text x="24.0" y="1250" fill="#7c7c7c" xml:space="preserve">avg 57 s · advice is unchecked; answer quality is not measured</text>
