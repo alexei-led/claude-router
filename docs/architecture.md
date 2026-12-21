@@ -502,10 +502,10 @@ Router checks the remaining hook budget before calling. In the [floor probes](re
 
 | Outcome | Meaning |
 | --- | --- |
-| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays or `switched` if it moves anyway. |
-| `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. |
+| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays, `switched` if it moves anyway, or `unseen` if Router saw no request after the advice (the prompt stopped before its first request, or the session ended or was not resumed before the outcome was known). |
+| `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. `skipped:user` covers **Skip** and a newer prompt that supersedes the consultation. |
 | `failed:timeout\|error\|empty` | No usable reply came back. Router follows the normal decision. |
-| `failed:stopped` | The host stopped the request or it was superseded while the adviser was running. |
+| `failed:stopped` | The host stopped the request while the adviser was running, for example Esc or a compaction. |
 | `failed:unattached` | The adviser answered, but Router could not attach the advice. For example, another prompt hook removed the context or dropped the prompt. |
 
 Router keeps its copy of the advice for the pane and route line in session memory. Consultation records and logs contain no prompts, advice or file names. The ledger groups daily counts, costs, tokens and duration by trigger, model and effort. It also keeps recent calls for the frequency check and pending follow-ups, independent of the bounded decision list.
