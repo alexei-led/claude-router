@@ -382,7 +382,7 @@ A consultant gives the main model advice instead of taking over the turn. Before
 
 | Where | What you can do |
 | --- | --- |
-| **Policy**, after Credits | Set **Consultant** to **On** or **Off**. It saves at once with **Undo**. Change **Ask on**, **Ask**, **Effort** and **Switch when** with **Save**. When available, `now:` previews the model pair and effort. A custom count and interval show as `from the file`. |
+| **Policy**, after Credits | Set **Consultant** to **On** or **Off**. It saves at once with **Undo**. Change **Ask on**, **Ask**, **Effort** and **Switch when** with **Save**. A muted line previews the pair on a move to high, such as `on a move to high: Sonnet 5.5 asks Opus 5.5 at the route's effort`; with **Effort** set, it names that effort. A custom count and interval show as `from the file`. |
 | Status band | While Router waits, `◆ consulting` shows the model, effort, trigger and elapsed time as space allows. Select **Skip** to continue without advice on the normal route. Esc stops the turn or prompt. |
 | **Now** and the route line | A ◆ marks a consultation. To read its unchecked advice, select **Advice** in Now or **◆ advice** on the route line. The button needs a copy still in memory. After a reload, the outcome can remain without the button. |
 | **Usage** | The cost table lists `consultant · N` when calls ran. The **Consultant** section (**CONSULTANT** in the terminal) shows outcomes, costs, estimated avoided writes and a breakdown by trigger for the selected period. |
