@@ -11,6 +11,8 @@
 - When a turn's decision history fills up, it drops checks that left the route unchanged before dropping a model or effort switch.
 - In Shadow, a model pick just before a request goes out stops Router from sending it on the old route and marks the trace as incomplete.
 - `/router decisions` no longer says `asked no answer` for tool-based checks that did not ask the classifier.
+- At the top tier, Table starts a hold after repeated tool failures instead of moving down. The pane says it is staying because there is no stronger route.
+- After repeated tool failures on an unrated route, Auto no longer picks a rated route on a weaker model or lowers the effort on the same model.
 
 ## 2.0.3 (2026-12-20)
 

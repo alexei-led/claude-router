@@ -463,17 +463,18 @@ test('repeated failure escalates one tier and holds, once per signature', () => 
   assert.equal(turns[0].tier, 'medium');
 });
 
-test('escalation goes where escalateTo points; with no target the failure is not consumed', () => {
+test('escalation goes where escalateTo points and uses a failure without a target only at the top tier', () => {
   const failing = facts({ lastRoute: 'low', failure: { signature: 'sig', index: 9 } });
   const vote = advice('low', { low: 1 });
-  for (const [name, escalateTo, tier, reason, signature] of [
-    ['one tier up by default', undefined, 'medium', 'escalation', 'sig'],
-    ['a chosen tier', () => 'high', 'high', 'escalation', 'sig'],
-    ['no tier helps', () => null, 'low', 'same-tier', null],
+  for (const [name, incumbent, escalateTo, tier, reason, signature] of [
+    ['one tier up by default', 'low', undefined, 'medium', 'escalation', 'sig'],
+    ['a chosen tier', 'low', () => 'high', 'high', 'escalation', 'sig'],
+    ['no tier helps below the top tier', 'low', () => null, 'low', 'same-tier', null],
+    ['at the top tier', 'high', undefined, 'high', 'escalation-exhausted', 'sig'],
   ]) {
     const d = decide({
       config,
-      facts: failing,
+      facts: { ...failing, lastRoute: incumbent },
       advice: vote,
       state: initialState(),
       baseline: 'low',

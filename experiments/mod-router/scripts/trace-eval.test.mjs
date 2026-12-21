@@ -172,6 +172,25 @@ test('recorded escalations enter the state chain but are never compared', () => 
   assert.deepEqual(result.skipped, { 'failure-facts-unavailable': 1 });
 });
 
+test('recorded exhausted escalation restores the hold without comparing the failure turn', () => {
+  const route = { tier: 'medium', model: 'claude-sonnet-5-5', advice: advice(0.5) };
+  const rows = [
+    observed(-MINUTE),
+    decision(0, { ...route, reason: 'escalation-exhausted' }),
+    decision(MINUTE, { ...route, reason: 'hold-exhausted' }),
+    decision(2 * MINUTE, { ...route, reason: 'hold-exhausted' }),
+    decision(3 * MINUTE, { ...route, reason: 'upgrade-pending' }),
+  ];
+  const result = replaySession(rows, TRACE_LADDER);
+  assert.deepEqual(result.skipped, { 'failure-facts-unavailable': 1 });
+  assert.deepEqual(
+    result.records.map((r) => r.legacy.reason),
+    ['hold-exhausted', 'hold-exhausted', 'upgrade-pending'],
+  );
+  assert.equal(result.parity.checked, 3);
+  assert.equal(result.parity.matched, 3);
+});
+
 test('evaluate reports an unavailable exact replay and never carries session ids', () => {
   const report = evaluate([...upgradeSession(), { ...decision(0, {}), session: OTHER }], teamIds);
   assert.equal(report.coverage.exactNativePrefixReplay.status, 'unavailable');

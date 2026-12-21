@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { extractFacts } from '../lib/facts.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
 const sonnet = 'claude-sonnet-5-5';
@@ -58,6 +58,53 @@ test('Auto stays on Sonnet after two Don’t Ask refusals with an edit between',
   record(messages, 'Bash', { command: 'npm run lint' }, dontAsk);
   await h.event('turn.complete', { turnId: 't1' });
   assert.equal(await start('t2'), sonnet);
+});
+
+test('Table holds at high when escalation is exhausted and can move down after the hold expires', async () => {
+  const h = harness(JEV_KEY);
+  const opus = 'claude-opus-5-5';
+  const worker = { model: 'opus', effort: 'xhigh' };
+  h.model(opus);
+  h.settings({ availableModels: ['opus', 'haiku'] });
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'table',
+      activityRouting: 'off',
+      baselineTier: 'high',
+      routes: { medium: worker, high: worker },
+      policy: { reviewEveryRequests: 0 },
+    }),
+  );
+  answering(h, jevResponse('high', { high: 1 }), jevResponse('low', { low: 1 }, 0));
+  const messages = [];
+  h.messages(async () => structuredClone(messages));
+  await h.event('session.start', { cwd: '/fixture' });
+  const turn = async (turnId) => {
+    messages.push(user(turnId));
+    await h.event('turn.start', { turnId, text: turnId });
+    await drain(h.step({ turnId, index: 0, model: opus, effort: 'xhigh', messageCount: messages.length }));
+    await h.event('turn.complete', { turnId });
+    return h.requests.at(-1).model;
+  };
+
+  assert.equal(await turn('start'), opus);
+  assert.equal(h.loop().decision.tier, 'high');
+  assert.equal(await turn('first low vote'), opus);
+  const command = { command: 'npm test' };
+  const failure = 'Exit code 1\nerror: test_login failed';
+  record(messages, 'Bash', command, failure);
+  record(messages, 'Edit', edit, 'Edited', false);
+  record(messages, 'Bash', command, failure);
+  assert.equal(await turn('second low vote with a fresh repeated failure'), opus);
+  const listing = await h.event('command.run', { command: 'router', args: 'decisions' });
+  assert.match(listing.text, /\(escalation-exhausted\)/);
+  assert.ok(texts(await h.render()).includes('= no stronger route'));
+  assert.equal(await turn('first held turn'), opus);
+  assert.ok(texts(await h.render()).includes('= staying: no stronger route'));
+  assert.equal(await turn('second held turn'), opus);
+  assert.equal(await turn('first low vote after hold'), opus);
+  assert.equal(await turn('second low vote after hold'), 'claude-haiku-5-5');
 });
 
 for (const [label, tool, output, counts, isError] of [

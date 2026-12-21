@@ -213,9 +213,10 @@ The [user guide](user-guide.md#open-the-router-pane) explains what each screen s
 ```mermaid
 flowchart TD
   P{{"Tier pin?"}} -->|"no"| E{{"New repeated<br/>failure?"}}
-  E -->|"no"| V{{"Votes and<br/>support bar"}}
+  E -->|"no, or no stronger route<br/>below the top tier"| V{{"Votes and<br/>support bar"}}
   P -->|"yes"| PIN["The tier's<br/>configured route"]
-  E -->|"yes"| UP["Stronger tier"]
+  E -->|"yes, stronger tier"| UP["Stronger tier"]
+  E -->|"yes, at the top tier:<br/>start hold"| L
   V -->|"up"| UP
   V -->|"down"| DOWN["Cheaper tier"]
   V -->|"same, pending,<br/>hold, no answer"| L["Same tier:<br/>activity route"]
@@ -238,7 +239,7 @@ flowchart TD
 | Stage | Function | Reasons |
 | --- | --- | --- |
 | Pin, keyword | `chooseCell` in `route.mjs` | `pinned`, the keyword |
-| Tier | `decide` in `policy.mjs` | `escalation`, `hold`, `no-advice`, `uncertain`, `same-tier`, `jump`, `upgrade`, `upgrade-pending`, `downgrade`, `downgrade-pending`, `downgrade-held`, `cash-gate` |
+| Tier | `decide` in `policy.mjs` | `escalation`, `escalation-exhausted`, `hold`, `hold-exhausted`, `no-advice`, `uncertain`, `same-tier`, `jump`, `upgrade`, `upgrade-pending`, `downgrade`, `downgrade-pending`, `downgrade-held`, `cash-gate` |
 | Activity route | `lateralMove` in `activity.mjs` | `activity-up`, `activity-down`, `activity-pending`, `downgrade-held`, `cash-gate`, `hold` |
 | Fit | `routeTurn` in `route.mjs` | `context-fit`, `context-unknown`, `context-full`, `model-held`, `model-unavailable`, `history-incompatible` |
 | Outage | `onOwnModel` in `route.mjs` | `classifier-unavailable` |
@@ -248,7 +249,7 @@ Rules that the chart does not show:
 - **Cell and route.** A cell is a tier and an activity. The route is the tier's base route with the activity's override on top. Two cells with the same model and effort never switch.
 - **Route in use.** The loop keeps the route that the last decision ran (`loop.route`). A mode change or a route edit reaches the request only through a gate.
 - **Route order.** `compareRoutes` orders by declared `strength`, then by effort. A pair that it cannot order counts as a move up, so it needs evidence.
-- **Escalation** goes to the lowest higher tier whose route is stronger than the running one. If no tier helps, the failure stays unused.
+- **Escalation** tries the first higher tier with a history-compatible route that is stronger than the running one or is a different request that cannot be ordered against it. It consumes the failure, clears votes and starts the hold on an escalation or at the top tier, where no higher tier exists (`escalation-exhausted`). Later stays in that hold use `hold-exhausted`. Below the top tier, a failure without a target stays unused so a later activity or compatible history can still escalate.
 - **Cash gate.** It blocks a cold write above `cashCapUsd` to a `credits` model. A blocked upgrade or escalation goes to the strongest plan tier, if that tier is above the current one.
 - **First reply.** Before the history has a measured reply, there is no cache to protect. One vote is enough.
 - **Keyword.** The classifier still answers. The keyword then moves the tier or effort past the switching gates, but not past the fit checks. It serves one turn.
