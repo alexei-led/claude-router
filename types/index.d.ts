@@ -211,6 +211,7 @@ declare module 'claude-code' {
     held: number;
     switched: number;
     failed: number;
+    failures?: Partial<Record<'timeout' | 'error' | 'empty' | 'stopped' | 'unattached', number>>;
     skipped: Record<string, number>;
     usd: number;
     creditsUsd: number;

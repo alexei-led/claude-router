@@ -11,6 +11,9 @@ import {
   consultReplyMedian,
   consultResult,
   consultSummary,
+  emptyConsults,
+  mergeConsults,
+  recordConsult,
 } from '../lib/consultant.mjs';
 import { ratesAt } from '../lib/cost.mjs';
 
@@ -221,4 +224,38 @@ test('the Usage summary includes both triggers and filters by calendar period', 
   assert.equal(today.byTrigger.hard.avoidedUsd, 2);
   assert.equal(consultSummary(store).asked, 2);
   assert.equal(consultSummary().asked, 0);
+});
+
+test('failure reasons survive archive merging without backfilling old counts or preserving arbitrary keys', () => {
+  const row = {
+    at: now,
+    trigger: 'hard',
+    model: 'opus',
+    effort: 'high',
+    asked: true,
+    inputTokens: 0,
+    outputTokens: 0,
+    ms: 0,
+    usd: null,
+    outcome: 'failed:stopped',
+  };
+  const current = recordConsult(
+    recordConsult(emptyConsults(), row, now),
+    { ...row, outcome: 'failed:unattached' },
+    now,
+  );
+  const legacy = structuredClone(current);
+  const oldCell = Object.values(Object.values(legacy.days)[0])[0];
+  delete oldCell.failures;
+  oldCell.failed = 1;
+  const newCell = Object.values(Object.values(current.days)[0])[0];
+  newCell.failures['test-free-text'] = 99;
+  const archive = mergeConsults([legacy, current]);
+  const summary = consultSummary(archive);
+  assert.equal(summary.failed, 3);
+  assert.deepEqual(summary.failures, { stopped: 1, unattached: 1 });
+  assert.deepEqual(Object.values(Object.values(archive.days)[0])[0].failures, summary.failures);
+  const reset = consultSummary(mergeConsults([archive], now + 1));
+  assert.equal(reset.failed, 0);
+  assert.deepEqual(reset.failures, {});
 });

@@ -395,6 +395,16 @@ const sampleConsults = [
     inputTokens: 0,
     outputTokens: 0,
   }),
+  sampleConsult('docs-stopped', 19, {
+    outcome: 'failed:stopped',
+    followup: null,
+    usd: null,
+    ms: 18_000,
+    avoidedUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+  }),
+  sampleConsult('docs-unattached', 12, { outcome: 'failed:unattached', followup: null, avoidedUsd: 0 }),
   sampleConsult('docs-keep', 8, {}),
 ];
 const sampleAdvice = Object.fromEntries(
@@ -412,7 +422,10 @@ const sampleAdvice = Object.fromEntries(
     ]),
 );
 const consultSession = sampleConsults.reduce(
-  (ledger, row) => recordConsult(recordConsult(ledger, row, NOW), row, NOW, true),
+  (ledger, row) =>
+    row.outcome === 'advice'
+      ? recordConsult(recordConsult(ledger, { ...row, followup: 'pending' }, NOW), row, NOW, true)
+      : recordConsult(ledger, row, NOW),
   emptyConsults(),
 );
 

@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 758 1332" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 758 1351" role="img" aria-labelledby="title desc">
   <title id="title">Router pane, Usage tab</title>
   <desc id="desc">The last 7 days across sessions: the period row, the difference against unrouted first, then a cost table whose rows add up (the main thread with its cheaper-model saving and cache rebuilds, the subagents, the consultant, the total) with each row against unrouted, the replies and tokens, the cost by activity with code opened to its routes and cost parts, the cost by day, what is worth a look with a link to Routes, subagent and consultant summaries, and Delete history.</desc>
   <style>
     text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; }
     .cap { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12px; fill: #9a988f; }
   </style>
-  <rect width="758" height="1332" rx="8" fill="#1c1c1c"/>
-<rect x="10" y="10" width="738" height="1312" rx="6" fill="none" stroke="#3f5f8f"/>
+  <rect width="758" height="1351" rx="8" fill="#1c1c1c"/>
+<rect x="10" y="10" width="738" height="1331" rx="6" fill="none" stroke="#3f5f8f"/>
 <text x="24.0" y="34" fill="#5fafd7" font-weight="700" xml:space="preserve">ROUTER</text>
 <rect x="86.4" y="20" width="62.4" height="18" rx="4" fill="#87afff"/>
 <text x="86.4" y="34" fill="#0d1016" font-weight="700" xml:space="preserve">[ ◉ on ]</text>
@@ -46,7 +46,7 @@
 <text x="24.0" y="110" fill="#7c7c7c" xml:space="preserve">all projects · Oct 7 – Oct 13 · each session vs its own model</text>
 <rect x="24.0" y="115" width="140.4" height="18" rx="4" fill="#2e3340"/>
 <text x="24.0" y="129" fill="#7c7c7c" xml:space="preserve">[ Delete history ]</text>
-<text x="24.0" y="167" fill="#87d787" font-weight="700" xml:space="preserve">−$11.55 (−35%)</text>
+<text x="24.0" y="167" fill="#87d787" font-weight="700" xml:space="preserve">−$11.21 (−34%)</text>
 <text x="133.2" y="167" fill="#d0d0d0" xml:space="preserve"> vs unrouted</text>
 <text x="226.8" y="205" fill="#7c7c7c" xml:space="preserve">    cost</text>
 <text x="289.2" y="205" fill="#7c7c7c" xml:space="preserve">    vs unrouted</text>
@@ -64,14 +64,14 @@
 <text x="226.8" y="281" fill="#d0d0d0" xml:space="preserve">  ≈$5.60</text>
 <text x="289.2" y="281" fill="#87d787" xml:space="preserve">         −$0.51</text>
 <text x="406.2" y="281" fill="#7c7c7c" xml:space="preserve">      ≈$6.11</text>
-<text x="24.0" y="300" fill="#d0d0d0" xml:space="preserve">consultant · 2</text>
-<text x="226.8" y="300" fill="#d0d0d0" xml:space="preserve">  ≈$0.74</text>
-<text x="289.2" y="300" fill="#d7af5f" xml:space="preserve">         +$0.74</text>
+<text x="24.0" y="300" fill="#d0d0d0" xml:space="preserve">consultant · 4</text>
+<text x="226.8" y="300" fill="#d0d0d0" xml:space="preserve">  ≈$1.08</text>
+<text x="289.2" y="300" fill="#d7af5f" xml:space="preserve">         +$1.08</text>
 <text x="406.2" y="300" fill="#7c7c7c" xml:space="preserve">      ≈$0.00</text>
 <text x="24.0" y="319" fill="#7c7c7c" xml:space="preserve">─────────────────────────────────────────────────────────────</text>
 <text x="24.0" y="338" fill="#d0d0d0" font-weight="700" xml:space="preserve">7 days · API estimate</text>
-<text x="226.8" y="338" fill="#d0d0d0" font-weight="700" xml:space="preserve"> ≈$21.67</text>
-<text x="289.2" y="338" fill="#87d787" font-weight="700" xml:space="preserve">        −$11.55</text>
+<text x="226.8" y="338" fill="#d0d0d0" font-weight="700" xml:space="preserve"> ≈$22.01</text>
+<text x="289.2" y="338" fill="#87d787" font-weight="700" xml:space="preserve">        −$11.21</text>
 <text x="406.2" y="338" fill="#7c7c7c" xml:space="preserve">     ≈$33.22</text>
 <text x="24.0" y="376" fill="#7c7c7c" xml:space="preserve">  221 replies · 131 turns · input 15.25M · cache hit 90% · output 198.9K</text>
 <text x="24.0" y="414" fill="#5fafd7" font-weight="700" xml:space="preserve">BY  </text>
@@ -195,24 +195,27 @@
 <text x="24.0" y="1079" fill="#5fafd7" font-weight="700" xml:space="preserve">CONSULTANT</text>
 <text x="102.0" y="1079" fill="#7c7c7c" xml:space="preserve"> · 7 days</text>
 <text x="24.0" y="1098" fill="#7c7c7c" xml:space="preserve">consultant on · asks Opus 5.5 · xhigh</text>
-<text x="24.0" y="1117" fill="#d0d0d0" xml:space="preserve">2 asked</text>
+<text x="24.0" y="1117" fill="#d0d0d0" xml:space="preserve">4 asked</text>
 <text x="78.6" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="102.0" y="1117" fill="#87d787" xml:space="preserve">1 kept the model</text>
 <text x="226.8" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="250.2" y="1117" fill="#d7af5f" xml:space="preserve">1 switched anyway</text>
 <text x="382.8" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="406.2" y="1117" fill="#d0d0d0" xml:space="preserve">1 skipped</text>
-<text x="24.0" y="1136" fill="#d0d0d0" xml:space="preserve">advice ≈$0.74</text>
+<text x="476.4" y="1117" fill="#7c7c7c" xml:space="preserve"> · </text>
+<text x="499.8" y="1117" fill="#d7af5f" xml:space="preserve">2 failed</text>
+<text x="24.0" y="1136" fill="#d0d0d0" xml:space="preserve">advice ≈$1.08</text>
 <text x="125.4" y="1136" fill="#7c7c7c" xml:space="preserve"> · </text>
 <text x="148.8" y="1136" fill="#d0d0d0" xml:space="preserve">switch writes avoided ≈$2.52 (estimate)</text>
 <text x="453.0" y="1136" fill="#7c7c7c" xml:space="preserve"> · </text>
-<text x="476.4" y="1136" fill="#87d787" xml:space="preserve">net −$1.78</text>
+<text x="476.4" y="1136" fill="#87d787" xml:space="preserve">net −$1.44</text>
 <text x="24.0" y="1155" fill="#7c7c7c" xml:space="preserve">                   asked  kept  switched    advice   avoided</text>
-<text x="24.0" y="1174" fill="#d0d0d0" xml:space="preserve">Hard prompt            1     1         0    ≈$0.34    ≈$2.52</text>
+<text x="24.0" y="1174" fill="#d0d0d0" xml:space="preserve">Hard prompt            3     1         0    ≈$0.68    ≈$2.52</text>
 <text x="24.0" y="1193" fill="#d0d0d0" xml:space="preserve">Repeated failure       1     0         1    ≈$0.40         —</text>
 <text x="24.0" y="1212" fill="#7c7c7c" xml:space="preserve">skipped: switch cheaper than advice 1</text>
-<text x="24.0" y="1231" fill="#7c7c7c" xml:space="preserve">avg 70 s · advice is unchecked; answer quality is not measured</text>
-<text x="24.0" y="1269" fill="#7c7c7c" xml:space="preserve">  ≈$ = tokens × configured API rates (list/custom)</text>
-<text x="24.0" y="1288" fill="#7c7c7c" xml:space="preserve">  not invoices or measured quota savings</text>
-<text x="24.0" y="1307" fill="#7c7c7c" xml:space="preserve">  answer quality not measured</text>
+<text x="24.0" y="1231" fill="#7c7c7c" xml:space="preserve">failed: consultation stopped while waiting 1 · advice did not reach the prompt 1</text>
+<text x="24.0" y="1250" fill="#7c7c7c" xml:space="preserve">avg 57 s · advice is unchecked; answer quality is not measured</text>
+<text x="24.0" y="1288" fill="#7c7c7c" xml:space="preserve">  ≈$ = tokens × configured API rates (list/custom)</text>
+<text x="24.0" y="1307" fill="#7c7c7c" xml:space="preserve">  not invoices or measured quota savings</text>
+<text x="24.0" y="1326" fill="#7c7c7c" xml:space="preserve">  answer quality not measured</text>
 </svg>

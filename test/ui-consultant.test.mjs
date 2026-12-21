@@ -136,6 +136,8 @@ const outcomes = [
   ['failed:timeout', null, 'consultant timed out'],
   ['failed:error', null, 'consultant could not answer'],
   ['failed:empty', null, 'consultant returned no advice'],
+  ['failed:stopped', null, 'consultation stopped while waiting'],
+  ['failed:unattached', null, 'advice did not reach the prompt'],
 ];
 for (const [outcome, followup, expected] of outcomes)
   test(`Now and the route line name ${followup ?? outcome}`, () => {
@@ -249,6 +251,25 @@ test('Usage shows consultation cost separately from estimated avoided writes, wi
   assert.equal(cost.diff.text, '+$0.74');
   assert.match(cost.base, /\$0\.00/);
 });
+
+for (const surface of ['terminal', 'desktop'])
+  test(`${surface} Usage distinguishes a stopped consultation from advice that did not reach the prompt`, () => {
+    const consultSession = {
+      days: {
+        [dayKey(NOW)]: {
+          [`hard|${OPUS}@xhigh`]: cell({ asked: 4, advice: 0, failed: 4, failures: { stopped: 1, unattached: 2 } }),
+        },
+      },
+    };
+    const view = { ...VIEW, tab: 'usage', consultSession };
+    const pane = renderPanel(ELEMENTS, ON, view, null, recorder().actions, { surface, columns: 112, now: NOW });
+    const words = texts(pane).join('\n');
+    assert.match(words, /4 failed/);
+    assert.match(
+      words,
+      /failed: consultation stopped while waiting 1 · advice did not reach the prompt 2 · reason not recorded 1/,
+    );
+  });
 
 test('the Usage pane adds advice to the total and unrouted comparison, not to the unrouted baseline', () => {
   const view = { ...VIEW, tab: 'usage', usageSession: SESSION, consultSession: CONSULT_SESSION };
