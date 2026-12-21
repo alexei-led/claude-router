@@ -342,9 +342,9 @@ Limits that always apply:
 
 #### Consultant in the session report
 
-The `Consultant:` line in `/router report` shows this session's calls, advice, holds, switches, failures and estimates. It lists consultant cost separately from estimated main-reply cost. `Consultant skipped:` lists skip counts by reason. The report does not print prompt or advice text.
+The `Consultant:` line in `/router report` shows this session's calls, advice, holds, switches, failures and costs. It lists consultant cost separately from estimated main-reply cost. `Consultant skipped:` lists skip counts by reason. The report does not print prompt or advice text.
 
-In Usage, consultant cost counts in the routed total and in the difference against unrouted. The **Consultant** section shows estimated cache cost avoided and a net estimate. Neither is a credit or a deduction from the routed total. A `held` outcome means Router saw no model switch after advice. It does not establish task success. See [consultation outcomes](architecture.md#outcomes-and-records) for the other counts.
+In Usage, consultant cost counts in the routed total and in the difference against unrouted. The **Consultant** section shows calls, outcomes, cost and duration. A `held` outcome means no main request to a stronger model ran after the advice in that turn. It does not establish task success. See [consultation outcomes](architecture.md#outcomes-and-records) for the other counts.
 
 ## Benchmark harness
 

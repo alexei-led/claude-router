@@ -438,7 +438,7 @@ Each routed or passed spawn gets a record. Its replies are priced on the model t
 
 ## Consultant
 
-A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
+The consultant is experimental and off by default. A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
 
 ### When Router asks
 
@@ -502,7 +502,7 @@ Router checks the remaining hook budget before calling. In the [floor probes](re
 
 | Outcome | Meaning |
 | --- | --- |
-| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays, `switched` if it moves anyway, or `unseen` if Router could not tell: no request followed the advice, or the follow-up ended before the outcome was known. Failure advice stays `pending` across turns while the advised failure is still in the failure window. |
+| `advice` | Advice attached. The follow-up starts as `pending` and settles at the end of the advised turn: `held` if no main request to a stronger model ran after the advice in that turn, `switched` if one did, or `unseen` if no main request ran or a model it used has no `strength` to compare. |
 | `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. `skipped:user` covers **Skip** and a newer prompt that stops a running consultation. |
 | `failed:timeout\|error\|empty` | No usable reply came back. Router follows the normal decision. |
 | `failed:stopped` | The host stopped the request while the adviser was running, for example Esc or a compaction. |
@@ -512,7 +512,7 @@ A newer prompt that arrives before the adviser call starts cancels the consultat
 
 Router keeps its copy of the advice for the pane and route line in session memory. Consultation records and logs contain no prompts, advice or file names. The ledger groups daily counts, costs, tokens and duration by trigger, model and effort. It also keeps recent calls for the frequency check and pending follow-ups, independent of the bounded decision list.
 
-The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts, cost and avoided-cost estimate. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost, avoided-cost estimate and main context size. The ledger counts avoided cost only after the advice has held and the main request ran. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
+The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts and cost. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost and main context size. Router records only what it observed: it does not estimate what a move would have cost. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
 
 ## Failure handling
 
