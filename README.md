@@ -32,7 +32,7 @@ flowchart LR
 
 1. A small classifier rates the turn: a **tier** (how hard) and an **activity** (what kind of work).
 2. Router looks up the route. It switches only when the evidence is strong enough, the context fits, and the cache cost is acceptable.
-3. Claude Code sends the request itself. Router changes only the model and effort. It is not a proxy.
+3. Claude Code sends the request itself. Router selects the model and effort. It is not a proxy.
 
 | Tier     | Default route     | Exception by activity                             |
 | -------- | ----------------- | ------------------------------------------------- |
@@ -107,7 +107,7 @@ The [user guide](docs/user-guide.md#change-routing) lists every control.
 
 ## Classifiers and privacy
 
-For classification, Router sends text only to the classifier you select. The planned opt-in [consultant](docs/user-guide.md#consultant) asks a stronger model for advice instead of making some model switches.
+For classification, Router sends text only to the classifier you select. The opt-in [consultant](docs/user-guide.md#consultant) sends a separate context packet to another model for advice instead of making some switches.
 
 | Classifier                                            | Credential                          | Prompt text goes to     |
 | ----------------------------------------------------- | ----------------------------------- | ----------------------- |
