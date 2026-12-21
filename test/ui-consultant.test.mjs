@@ -149,7 +149,7 @@ const rowOf = (outcome, followup) => ({
 });
 const outcomes = [
   ['advice', null, 'advice received'],
-  ['advice', 'held', 'kept the model'],
+  ['advice', 'held', 'no stronger model ran'],
   ['advice', 'switched', 'switched after advice'],
   ['advice', 'unseen', 'follow-up not observed'],
   ['skipped:cheaper', null, 'switch cheaper than advice'],
@@ -178,7 +178,7 @@ for (const [outcome, followup, expected] of outcomes)
     assert.doesNotMatch(words, /avoided|\$2\.52/);
     assert.doesNotMatch(note.text, /avoided|\$2\.52/);
     if (followup === 'held') {
-      assert.match(words, /◆ advice from Opus 5\.5 ≈\$0\.34 · kept the model/);
+      assert.match(words, /◆ advice from Opus 5\.5 ≈\$0\.34 · no stronger model ran/);
       assert.match(note.text, /71 s · ≈\$0\.34/);
     }
   });
@@ -397,7 +397,7 @@ test('Usage shows consultation cost and outcomes with a row for each trigger', (
   assert.equal(consultant.empty, null);
   assert.deepEqual(
     consultant.counts.map((reading) => reading.text),
-    ['3 asked', '1 kept the model', '1 switched after advice', '1 stopped by you', '1 skipped'],
+    ['3 asked', '1 held', '1 switched after advice', '1 stopped by you', '1 skipped'],
   );
   assert.deepEqual(
     consultant.triggers.map(({ label, asked, cost }) => [label, asked, cost]),
@@ -465,7 +465,7 @@ test('only calls enter the asked total; pending and unseen follow-ups are distin
     consultant.counts.map((item) => item.text),
     [
       '6 asked',
-      '1 kept the model',
+      '1 held',
       '1 switched after advice',
       '1 failed',
       '1 stopped by you',
@@ -476,6 +476,22 @@ test('only calls enter the asked total; pending and unseen follow-ups are distin
   );
   assert.equal(consultant.triggers[0].unseen, '1');
   assert.doesNotMatch(consultant.skipped, /by you/);
+});
+
+test('an older cancellation before the call does not hide unrelated pending advice', () => {
+  const consultSession = {
+    days: {
+      [dayKey(NOW)]: {
+        [`hard|${OPUS}@xhigh`]: cell({ asked: 1, advice: 1, skipped: { user: 1 } }),
+      },
+    },
+  };
+  const { consultant } = usageOf(ctx(ON, { ...VIEW, consultSession }));
+  assert.deepEqual(
+    consultant.counts.map(({ text }) => text),
+    ['1 asked', '0 held', '0 switched after advice', '1 pending', '1 skipped'],
+  );
+  assert.equal(consultant.skipped, 'skipped: stopped before asking 1');
 });
 
 test('the Usage pane adds advice to the total and unrouted comparison, not to the unrouted baseline', () => {

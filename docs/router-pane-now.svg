@@ -94,7 +94,7 @@
 <path d="M27.9 362V381" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="376" fill="#7c7c7c" xml:space="preserve">15:52        </text>
 <text x="141.0" y="376" fill="#87d787" xml:space="preserve">◆</text>
-<text x="156.6" y="376" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 71 s · ≈$0.34 · kept the model</text>
+<text x="156.6" y="376" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 71 s · ≈$0.34 · no stronger model ran</text>
 <path d="M893.7 362V381" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 381V400" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="395" fill="#7c7c7c" xml:space="preserve">every row: /router decisions</text>
