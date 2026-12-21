@@ -326,10 +326,9 @@ test('a resumed consultation can show its outcome but no button without in-memor
   assert.equal(routeAdviceOf(ON, { ...line, consult: row, adviceOpen: true }), null);
 });
 
-test('Usage for a period without consultations shows a zero state and no cost row', () => {
-  const model = usageOf(ctx(OFF, { ...VIEW, consultant: OFF.consultant, usageSession: SESSION }));
+test('Usage for an enabled consultant without records has no cost row', () => {
+  const model = usageOf(ctx(ON, { ...VIEW, usageSession: SESSION }));
   assert.equal(model.consultant.empty, 'No consultations this session.');
-  assert.equal(model.consultant.status, 'consultant off');
   assert.ok(!model.summary.rows.some((row) => row.label.startsWith('consultant')));
 });
 
@@ -353,6 +352,40 @@ const CONSULT_SESSION = {
     },
   },
 };
+
+for (const surface of ['terminal', 'desktop'])
+  test(`${surface} shows the Consultant section only when on or the selected period has records`, () => {
+    const draw = (config, view) =>
+      renderPanel(
+        ELEMENTS,
+        config,
+        { ...VIEW, tab: 'usage', consultant: undefined, ...view },
+        null,
+        recorder().actions,
+        {
+          surface,
+          columns: 112,
+          now: NOW,
+        },
+      );
+    const title = surface === 'terminal' ? 'CONSULTANT' : 'Consultant';
+    assert.ok(!texts(draw(OFF, {})).includes(title));
+    const policy = draw(OFF, { tab: 'policy' });
+    assert.equal(byKey(policy, 'consultant-power').type, 'Button');
+    assert.ok(texts(draw(ON, {})).includes('No consultations this session.'));
+    const consultStore = {
+      days: {
+        [dayKey(NOW - 86_400_000)]: {
+          [`hard|${OPUS}@xhigh`]: cell({ asked: 0, advice: 0, skipped: { cheaper: 1 } }),
+        },
+      },
+    };
+    assert.ok(!texts(draw(OFF, { usagePeriod: 'today', consultStore })).includes(title));
+    const history = texts(draw(OFF, { usagePeriod: 'all', consultStore }));
+    assert.ok(history.includes(title));
+    assert.ok(history.includes('consultant off'));
+    assert.ok(history.includes('skipped: switch cheaper than advice 1'));
+  });
 
 test('Usage shows consultation cost separately from estimated avoided writes, with a row for each trigger', () => {
   const model = usageOf(ctx(ON, { ...VIEW, usageSession: SESSION, consultSession: CONSULT_SESSION }));

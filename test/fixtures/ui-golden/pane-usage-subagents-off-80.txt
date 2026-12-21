@@ -219,17 +219,6 @@ Box flexDirection="column"
     "  Not recorded: subagentRouting is off in router.json."
   Text
     " "
-  Box
-    Text color="suggestion" weight="semibold"
-      "CONSULTANT"
-    Text dimColor=true
-      " · this session"
-  Text dimColor=true
-    "consultant off"
-  Text dimColor=true
-    "No consultations this session."
-  Text
-    " "
   Text dimColor=true
     "  ≈$ = tokens × configured API rates (list/custom)"
   Text dimColor=true
