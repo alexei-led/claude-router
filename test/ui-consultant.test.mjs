@@ -11,7 +11,7 @@ import { nowOf } from '../lib/ui/model/now.mjs';
 import { policyOf } from '../lib/ui/model/policy.mjs';
 import { usageOf } from '../lib/ui/model/usage.mjs';
 import { dayKey } from '../lib/usage.mjs';
-import { byKey, ELEMENTS, recorder, texts, unique } from './harness.mjs';
+import { byKey, ELEMENTS, find, recorder, texts, unique } from './harness.mjs';
 import { NOW, SESSION } from './usage-fixtures.mjs';
 
 const OFF = DEFAULTS;
@@ -46,12 +46,21 @@ test('Policy shows Consultant off without naming a pair', () => {
   assert.deepEqual(calls, [['consultantPower', 'on']]);
 });
 
-test('Policy on names the resolved pair, and a configured count remains from the file', () => {
+test('Policy names the pair without promising the previewed effort when effort is inherited', () => {
   const config = { ...ON, consultant: { ...ON.consultant, switchWhen: { count: 3, minutes: 60 } } };
   const { consultant } = policyOf(ctx(config, VIEW));
-  assert.equal(consultant.pair.terminal, 'on a move to high: Sonnet 5.5 asks Opus 5.5 · xhigh');
+  assert.deepEqual(consultant.pair, {
+    terminal: 'on a move to high: Sonnet 5.5 asks Opus 5.5 at the route’s effort',
+    graphical: 'On a move to high: Sonnet 5.5 asks Opus 5.5 at the route’s effort',
+  });
   assert.equal(consultant.fields.switchWhen.control.text, 'from the file');
   assert.match(consultant.switchHelp.terminal, /3 consultations within 60 min/);
+});
+
+test('Policy names an explicit effort as capped by the adviser', () => {
+  const config = { ...ON, consultant: { ...ON.consultant, effort: 'max' } };
+  const { consultant } = policyOf(ctx(config, VIEW));
+  assert.equal(consultant.pair.terminal, 'on a move to high: Sonnet 5.5 asks Opus 5.5 · xhigh');
 });
 
 test('changing Ask on is marked on Policy and goes into the existing Save bar', () => {
@@ -206,6 +215,60 @@ for (const surface of ['terminal', 'desktop'])
       ...Array.from({ length: 3 }, () => ['consultantAdvice', advice.id]),
     ]);
   });
+
+const markdown = [
+  '## Review ##',
+  '* **Check** `cache_key` and _rerun_ the test.',
+  '- Keep **`a_b * c`** unchanged.',
+  '',
+  '```js',
+  '  const x = "**literal**";',
+  '  # literal code',
+  '```',
+  'Finish\u0007.',
+].join('\n');
+const adviceDrawings = (elements, surface) => {
+  const { actions } = recorder();
+  const row = rowOf('advice', 'held');
+  const marked = { ...advice, text: markdown };
+  const view = { ...VIEW, decisionRows: [start, row], advice: { [advice.id]: marked }, adviceOpen: [advice.id] };
+  const opts = { surface, columns: 112, now: NOW, consultantAdvice: actions.consultantAdvice };
+  return [
+    renderPanel(elements, ON, view, null, actions, opts),
+    renderRouteLine(elements, ON, { ...line, consult: row, advice: marked, adviceOpen: true }, opts),
+  ];
+};
+
+const withMarkdown = { ...ELEMENTS, Markdown: (props) => ({ type: 'Markdown', props }) };
+for (const surface of ['terminal', 'desktop'])
+  test(`${surface} plain-text advice keeps bullets and code lines without exposing markup`, () => {
+    for (const tree of adviceDrawings(surface === 'terminal' ? withMarkdown : ELEMENTS, surface)) {
+      const words = texts(tree);
+      for (const line of [
+        'Review',
+        '* Check cache_key and rerun the test.',
+        '- Keep a_b * c unchanged.',
+        '  const x = "**literal**";',
+        '  # literal code',
+        'Finish.',
+      ])
+        assert.ok(words.includes(line), line);
+      assert.equal(find(tree, (node) => node.type === 'Markdown').length, 0);
+      assert.ok(!words.includes('## Review ##'));
+      assert.ok(!words.includes('```js'));
+      assert.ok(!words.includes('```'));
+    }
+  });
+
+test('desktop advice sends sanitized text to the Markdown element in Now and Placed', () => {
+  for (const tree of adviceDrawings(withMarkdown, 'desktop')) {
+    const blocks = find(tree, (node) => node.type === 'Markdown');
+    assert.deepEqual(
+      blocks.map(({ props }) => props),
+      [{ text: markdown.replace('\u0007', '') }],
+    );
+  }
+});
 
 test('two consultations in one turn keep separate advice buttons and bodies', () => {
   const hard = rowOf('advice', 'held');
