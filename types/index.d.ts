@@ -228,6 +228,7 @@ declare module 'claude-code' {
     // Only a session's own record has the active window and unfinished follow-ups; archives keep aggregates only.
     recent?: { at: number; asked: true; usd: number | null; estimate: number | null }[];
     keepRecentUntil?: number | null;
+    attempts?: Record<string, { at: number; toolId: string }>;
     pending?: (Omit<RouterConsultAdvice, 'text'> & {
       turnId: string;
       fromModel: string;

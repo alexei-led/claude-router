@@ -56,7 +56,6 @@ import {
   tuningOf,
 } from '../lib/config.mjs';
 import {
-  CONSULT_ATTEMPT_PREFIX,
   CONSULT_SYSTEM,
   consultBudget,
   consultEnabled,
@@ -74,6 +73,7 @@ import {
   forgetUnattachedConsult,
   noteConsultDispatch,
   recordConsult,
+  recordConsultAttempt,
 } from '../lib/consultant.mjs';
 import { nextContextTokens, reportedUsage } from '../lib/cost.mjs';
 import { billingOf, planLimits, planPressure } from '../lib/costs.mjs';
@@ -128,6 +128,7 @@ import {
   observedActivityBoundary,
   progressEvidence,
   promptIndex,
+  recentFailedToolIds,
   routingBucket,
   stripReminders,
 } from '../lib/facts.mjs';
@@ -359,7 +360,7 @@ function createRouter(options) {
     consultAdvice: new Map(),
     consultContinuation: null,
     consultSerial: 0,
-    consultAttempts: new Set(),
+    consultAttempts: new Map(),
     consultStrengthNoticed: false,
     consultOpen: new Set(),
     consultPrompts: new Map(),
@@ -1580,7 +1581,7 @@ async function addToLedger($, router, kind, add, sessionId = /** @type {string |
   // never written beside an archive that holds them.
   if (checkDue(LEDGERS[kind], own, Date.now(), router.ledgers.usage.own)) await checkOwn($, router, kind);
   if (router.statsResets !== resets || router.ledgers[kind].own !== own) return false;
-  const { patch, write } = addTurn(own, add, Date.now());
+  const { patch, write } = addTurn(own, (record, at) => add(record, at, router.resetAt), Date.now());
   Object.assign(own, patch);
   if (write) {
     await $.store.set(key, write);
@@ -4181,8 +4182,7 @@ async function askConsultant($, router, cfg, plan) {
   let failure = 'failed:error';
   try {
     await updateView($, router, { consulting: display });
-    const stopped = consultStopOutcome(running, live, signal);
-    if (stopped) return finish(stopped);
+    if (consultStopOutcome(running, live, signal)) return null;
     if (plan.spentBudget()) return finish('skipped:budget');
     // AbovePrompt redraws when its view atom changes, even though the model call is still pending.
     running.ticker = $.clock.every(1000, () => {
@@ -4204,7 +4204,7 @@ async function askConsultant($, router, cfg, plan) {
     );
     const [answered] = await Promise.allSettled([
       completion,
-      plan.attemptKey ? appendConsultAttempt($, router, plan.attemptKey, id, at) : null,
+      plan.attempt ? appendConsultAttempt($, router, sessionId, plan.attempt, at) : null,
     ]);
     if (answered.status === 'rejected') throw answered.reason;
     const answer = answered.value;
@@ -4276,14 +4276,26 @@ async function rollbackConsult($, router, job, saved, version) {
   await writeConsultDecision($, router, sessionId, unattached).catch(() => {});
 }
 
-async function appendConsultAttempt($, router, key, id, since) {
-  router.consultAttempts.add(key);
-  const attempt = { id, since };
+async function appendConsultAttempt($, router, sessionId, { signature, toolId, recent }, at) {
+  const resets = router.statsResets;
+  const attempt = { at, toolId };
+  for (const [key, prior] of router.consultAttempts)
+    if (!recent.has(prior.toolId) || (Number.isFinite(router.resetAt) && prior.at < router.resetAt))
+      router.consultAttempts.delete(key);
+  router.consultAttempts.set(signature, attempt);
+  const append = () =>
+    addToLedger(
+      $,
+      router,
+      'consults',
+      (store, _now, resetAt) => recordConsultAttempt(store, signature, attempt, recent, resetAt),
+      sessionId,
+    );
   try {
-    await $.store.set(key, attempt);
+    await append();
   } catch {
-    // The first write may have committed before the reply failed. Read before retrying the direct receipt.
-    if (!(await $.store.get(key).catch(() => null))) await $.store.set(key, attempt).catch(() => {});
+    // Recheck the reset/session in addToLedger on retry; setting the same receipt is idempotent.
+    if (router.statsResets === resets) await append().catch(() => {});
   }
 }
 
@@ -4385,8 +4397,11 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   const evidence = consultFailureEvidence(messages, failure, cfg.context.maxTextChars);
   if (!evidence || !live()) return null;
   const problem = failure.signature;
-  const attemptKey = `${CONSULT_ATTEMPT_PREFIX}${sessionId}:${problem}`;
-  if (router.consultAttempts.has(attemptKey) || (await $.store.get(attemptKey))) return null;
+  const recent = recentFailedToolIds(messages);
+  const { own, resetAt } = await ownRecord($, router, 'consults');
+  const active = (attempt) =>
+    attempt && recent.has(attempt.toolId) && (!Number.isFinite(resetAt) || attempt.at >= resetAt);
+  if (active(router.consultAttempts.get(problem)) || active(own.record.attempts[problem])) return null;
   const now = Date.now();
   const accountHolds = await routingHoldsOf($, cfg, router);
   const input = {
@@ -4419,7 +4434,7 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
     images: facts.hasImages,
     failure: evidence,
     problem,
-    attemptKey,
+    attempt: { signature: problem, toolId: failure.toolId, recent },
     live,
     signal: next.signal,
     fromModel: loop.resolutions[pair.fromModel] ?? pair.fromModel,
@@ -4433,7 +4448,17 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   if (!mayAttach) return null;
   const marked = live()
     ? await $.state
-        .set({ ...LOOP, id: 'main' }, { ...saved, advisedFailure: failure.toolId }, { ifVersion: loaded.version })
+        .set(
+          { ...LOOP, id: 'main' },
+          {
+            ...saved,
+            advisedFailures: [
+              ...(saved.advisedFailures ?? []).filter((id) => recent.has(id) && id !== failure.toolId),
+              failure.toolId,
+            ],
+          },
+          { ifVersion: loaded.version },
+        )
         .catch(() => null)
     : null;
   if (!marked?.isSet || !live()) {
@@ -4534,14 +4559,15 @@ function noteConsultRequest($, router, request, sessionId) {
   const job = submitting?.turnId === request.turnId ? submitting.early?.job : null;
   const record = own && own.sessionId === sessionId ? own.record : null;
   const inTurn = record?.pending.some((row) => row.turnId === request.turnId);
-  if (!job?.advice && !inTurn) return null;
+  if (!job?.advice && !inTurn) return;
   const cfg = router.turnConfigs.get(request.turnId)?.config ?? router.config;
+  const physical = modelSpec(cfg, request.model);
   const alias = Object.hasOwn(cfg.models, request.model) ? cfg.models[request.model] : null;
-  const model = alias?.id ?? request.model;
-  const strength = (alias ?? modelSpec(cfg, model))?.strength;
+  const model = physical ? request.model : (alias?.id ?? request.model);
+  const strength = (physical ?? alias)?.strength;
   // A step can start inside next() before it acknowledges the advice. Keep that evidence on the draft row.
   if (job?.advice) job.row = noteConsultDispatch(job.row, model, strength);
-  if (!inTurn || !record) return null;
+  if (!inTurn || !record) return;
   let changed = false;
   const pending = record.pending.map((row) => {
     if (row.turnId !== request.turnId) return row;
@@ -4549,10 +4575,25 @@ function noteConsultRequest($, router, request, sessionId) {
     changed ||= observed !== row;
     return observed;
   });
-  if (!changed) return null;
-  // No store read on turn.step. Share the updated record with later ledger writes before sending this write.
+  if (!changed) return;
+  // Keep the dispatch in memory immediately. Its durable write checks the shared reset from a timer,
+  // not the turn.step dispatch. A concurrent settlement already writes the same evidence with the outcome.
   own.record = { ...record, pending };
-  return $.store.set(`${LEDGERS.consults.prefix}${sessionId}`, own.record).catch(() => {});
+  const resets = router.statsResets;
+  $.clock.after(0, () => flushConsultDispatch($, router, sessionId, own, resets).catch(() => {}));
+}
+
+async function flushConsultDispatch($, router, sessionId, expected, resets) {
+  if (router.statsResets !== resets || router.ledgers.consults.own !== expected) return;
+  const { own } = await ownRecord($, router, 'consults');
+  if (
+    router.statsResets !== resets ||
+    own !== expected ||
+    own.sessionId !== sessionId ||
+    !own.record.pending.some((row) => row.dispatched)
+  )
+    return;
+  await $.store.set(`${LEDGERS.consults.prefix}${sessionId}`, own.record);
 }
 
 // The engine stamps each prompt with where it came from (PromptOrigin); turn.start does not carry it. An idle
@@ -6038,16 +6079,12 @@ async function saveReply($, router, next, observed, version, request, response) 
 }
 
 async function* forwardMain($, router, request, send, next) {
-  const consult = noteConsultRequest($, router, request, send.sessionId);
+  noteConsultRequest($, router, request, send.sessionId);
   // This native request passed the exclusion guard, but neither its start nor
   // its reply may replace the unreadable evidence needed by the next dispatch.
   if (send.unverifiedFirst) {
     if (send.current()) router.lastServedEffort = null;
-    try {
-      return yield* next(request);
-    } finally {
-      await consult;
-    }
+    return yield* next(request);
   }
   // The final exclusion check has passed. Start publication with the actual
   // send, with no state wait in between. A rejected publication blocks the reply write.
@@ -6068,7 +6105,6 @@ async function* forwardMain($, router, request, send, next) {
     await send.wire?.publication;
     await saved;
     await shown;
-    await consult;
   }
   await suspendFirst($, router, send, request, response).catch(() => {});
   if (send.wire?.live() && !send.wire.authorized && !send.wire.nativePass) {
@@ -6541,7 +6577,8 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
     );
     if (retained) return retained;
     // If advice cannot retain the pair, route normally on the original diagnostic too.
-    if (loop.advisedFailure === consult.toolId) loop = { ...loop, advisedFailure: null };
+    if (loop.advisedFailures?.includes(consult.toolId))
+      loop = { ...loop, advisedFailures: loop.advisedFailures.filter((id) => id !== consult.toolId) };
   }
   // A review answer applies first, so tool calls made after its snapshot can still move the route up.
   if (!loop.decision.effortOverride) {

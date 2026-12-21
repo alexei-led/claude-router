@@ -279,6 +279,23 @@ test('a deferred SDK consultation is settled and visible after another resume', 
   assert.deepEqual(resumed.h.preferences.get('consults:v1:s1').pending, []);
 });
 
+test('lazy reload records a resumed dispatch and settles its StopFailure', async () => {
+  const first = await setup();
+  await first.warm();
+  await first.main();
+  const stored = first.h.preferences.get('consults:v1:s1').pending[0];
+  stored.dispatched = false;
+  delete stored.strongest;
+  delete stored.strongestStrength;
+  const preferences = new Map(first.h.preferences).set('mode:s1', 'manual');
+  const resumed = harness(JEV_KEY, preferences, new Map(first.h.state));
+  resumed.files.set(CONFIG, first.h.files.get(CONFIG));
+  // The Mod lazily reloads on a continuation, without seeing session.start or turn.start.
+  await drain(resumed.step({ ...routeStep('t1', 1), model: OPUS }));
+  await resumed.event('classic.StopFailure', { error: 'overloaded', error_details: 'fixture' });
+  assert.equal(rows(resumed).at(-1).followup, 'switched');
+});
+
 test('a resumed context can consult before the first observed request', async () => {
   const { h, main, calls, messages } = await setup();
   messages.push(user('Prior resumed work is in the conversation.'));
@@ -500,6 +517,19 @@ test('a held hard turn records its strongest dispatch, not a later weaker model'
   assert.equal(pending.strongest, SONNET);
   await h.event('turn.complete', { turnId: 't1', isAborted: false });
   assert.equal(rows(h).at(-1).followup, 'held');
+});
+
+test('dispatch accounting prefers a physical ID over a colliding alias', async () => {
+  const { h, warm, main } = await setup({
+    models: { [OPUS]: { ...loadConfig().models.haiku, id: 'fixture-weaker-model' } },
+  });
+  await warm();
+  await main();
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await drain(h.step({ ...routeStep('t1', 1), model: OPUS }));
+  await h.event('turn.complete', { turnId: 't1', isAborted: false });
+  assert.equal(rows(h).at(-1).strongest, OPUS);
+  assert.equal(rows(h).at(-1).followup, 'switched');
 });
 
 test('a dispatch without comparable strength makes the consultation unseen', async () => {
@@ -1156,7 +1186,8 @@ test('a paid attempt survives a competing loop write and a retry of its receipt'
   });
   const set = f.h.$.store.set;
   f.h.$.store.set = async (key, value) => {
-    if (key.startsWith('consult-attempt:v1:') && ++writes === 1) throw new Error('receipt write interrupted');
+    if (key === 'consults:v1:s1' && Object.keys(value.attempts ?? {}).length && !value.recent.length && ++writes === 1)
+      throw new Error('receipt write interrupted');
     return set(key, value);
   };
   assert.equal((await f.batch('second')).additionalContext, undefined);
@@ -1165,17 +1196,121 @@ test('a paid attempt survives a competing loop write and a retry of its receipt'
   await f.batch('third');
   assert.equal(f.calls.completions.length, 1);
   assert.equal(writes, 2);
+  const resumed = await repeatedFailureSetup({ preferences: new Map(f.h.preferences) });
+  assert.equal((await resumed.batch('second')).additionalContext, undefined);
+  assert.equal(resumed.calls.completions.length, 0);
 });
 
-test('Delete history removes separate failure-attempt receipts', async () => {
+test('a fresh occurrence outside the failure window can consult again', async () => {
+  const f = await repeatedFailureSetup();
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  await f.run('t1', 1);
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  f.messages.push(...Array.from({ length: 42 }, (_, i) => user(`Additional message ${i}.`)));
+  await f.h.event('turn.start', { turnId: 'fresh-occurrence', text: 'A new task has the same error.' });
+  await f.run('fresh-occurrence', 0, 'fresh-last');
+  f.fail('fresh-first');
+  f.messages.push(
+    tool('fresh-edit', 'Edit', { file_path: '/fixture/project/src/example.js' }),
+    result('fresh-edit', 'ok'),
+  );
+  f.fail('fresh-last');
+  assert.ok((await f.batch('fresh-last')).additionalContext?.length);
+  assert.equal(f.calls.completions.length, 2);
+});
+
+test('a second advised failure does not unsuppress the earlier occurrence', async () => {
+  const f = await repeatedFailureSetup();
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  await f.run('t1', 1, 'other-last');
+  const start = f.messages.length;
+  const command = 'npm test';
+  const diagnostic = 'Exit code 1\nOther failure.';
+  f.messages.push(
+    tool('other-first', 'Bash', { command }),
+    result('other-first', diagnostic, true),
+    tool('other-edit', 'Edit', { file_path: '/fixture/project/src/example.js' }),
+    result('other-edit', 'done'),
+    tool('other-last', 'Bash', { command }),
+    result('other-last', diagnostic, true),
+  );
+  const next = await f.h.event('classic.PostToolBatch', {
+    session_id: 's1',
+    tool_calls: [{ tool_use_id: 'other-last', tool_name: 'Bash', tool_response: diagnostic }],
+  });
+  assert.ok(next.additionalContext?.length);
+  f.messages.splice(start);
+  await f.h.event('turn.complete', { turnId: 't1', isAborted: false });
+  await f.h.event('turn.start', { turnId: 'earlier-replayed', text: 'Continue the earlier task.' });
+  await f.run('earlier-replayed', 0);
+  assert.equal(f.h.requests.at(-1).model, SONNET);
+});
+
+test('an external history reset clears failure receipts before deferred deletion', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 21) });
+  const f = await repeatedFailureSetup();
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  await f.run('t1', 1, 'third');
+  t.mock.timers.tick(100);
+  const other = harness(JEV_KEY, f.h.preferences);
+  other.clear('s2');
+  await other.event('session.start', START);
+  other.holdTimers();
+  await press(other, 'tab-usage');
+  await press(other, 'delete-history');
+  await press(other, 'delete-confirm');
+  f.fail('third');
+  assert.ok((await f.batch('third')).additionalContext?.length);
+  assert.equal(f.calls.completions.length, 2);
+});
+
+test('dispatch after another session deletes history cannot recreate the consultation ledger', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 21) });
+  const { h, warm, setTier, messages } = await setup();
+  await warm();
+  setTier('high');
+  await h.submit({ text: PROMPT, origin: { kind: 'composer' } }, async (e) => {
+    assert.ok(e.context?.length);
+    messages.push(user(e.text));
+    await h.event('turn.start', { turnId: 'after-reset', text: e.text });
+  });
+  assert.ok(h.preferences.get('consults:v1:s1')?.pending.length);
+  t.mock.timers.tick(100);
+  h.preferences.set('savings:reset:v1', Date.now());
+  h.preferences.delete('consults:v1:s1');
+  await drain(h.step(routeStep('after-reset')));
+  await h.settle();
+  assert.ok(!h.preferences.has('consults:v1:s1'));
+});
+
+test('a new prompt before model.complete starts records no consultation outcome', async () => {
+  const f = await repeatedFailureSetup();
+  const set = f.h.$.state.set;
+  let superseded = false;
+  f.h.$.state.set = async (ref, value, opts) => {
+    const written = await set(ref, value, opts);
+    if (!superseded && ref.key === 'view' && value.consulting) {
+      superseded = true;
+      await f.h.submit({ text: 'A new task.', turnId: 't1', origin: { kind: 'composer' } });
+    }
+    return written;
+  };
+  assert.equal((await f.batch('second')).additionalContext, undefined);
+  assert.ok(superseded);
+  assert.equal(f.calls.completions.length, 0);
+  assert.deepEqual(rows(f.h), []);
+});
+
+test('Delete history removes bounded failure-attempt receipts with their ledger', async () => {
   const f = await repeatedFailureSetup();
   await f.batch('second');
-  assert.ok([...f.h.preferences.keys()].some((key) => key.startsWith('consult-attempt:v1:')));
+  assert.equal(Object.keys(f.h.preferences.get('consults:v1:s1').attempts).length, 1);
+  assert.ok(![...f.h.preferences.keys()].some((key) => key.startsWith('consult-attempt:v1:')));
   await press(f.h, 'tab-usage');
   await press(f.h, 'delete-history');
   await press(f.h, 'delete-confirm');
   await f.h.settle();
-  assert.ok(![...f.h.preferences.keys()].some((key) => key.startsWith('consult-attempt:v1:')));
+  assert.ok(!f.h.preferences.has('consults:v1:s1'));
 });
 
 test('StopFailure settles dispatched failure advice without waiting for a reply', async () => {
@@ -1288,7 +1423,7 @@ for (const phase of ['preflight', 'persistence']) {
     assert.equal((await f.batch('second')).additionalContext, undefined);
     assert.ok(intervened);
     assert.equal(f.calls.completions.length, phase === 'preflight' ? 0 : 1);
-    assert.equal(f.h.loop().advisedFailure, undefined);
+    assert.ok(!f.h.loop().advisedFailures?.length);
   });
 }
 
@@ -1383,7 +1518,7 @@ test('a pin while a late failure consultation is recorded cannot leave undeliver
   };
   assert.equal((await f.batch('second')).additionalContext, undefined);
   assert.ok(intervened);
-  assert.equal(f.h.loop().advisedFailure, undefined);
+  assert.ok(!f.h.loop().advisedFailures?.length);
   assert.equal(rows(f.h).at(-1).outcome, 'failed:unattached');
   assert.equal(totals(f.h).advice, 0);
 });
@@ -1414,6 +1549,7 @@ test('two failure consultations in one turn settle from their own dispatches', a
     rows(f.h).map((row) => row.followup),
     ['held', 'unseen'],
   );
+  assert.equal(Object.keys(f.h.preferences.get('consults:v1:s1').attempts).length, 1);
   assert.ok(totals(f.h).usd > 0);
 });
 
