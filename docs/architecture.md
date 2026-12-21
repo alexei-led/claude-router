@@ -438,13 +438,13 @@ Each routed or passed spawn gets a record. Its replies are priced on the model t
 
 ## Consultant
 
-A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
+The consultant is experimental and off by default. A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
 
 ### When Router asks
 
 Routing and the trigger must be on in Table or Auto. Shadow does not consult. An eligible move is to a different physical model with a higher configured strength. Without `strength` on both models no move qualifies. Pins, keywords, effort overrides, forced moves, fallbacks and downgrades do not qualify. The adviser must be a different model from the main model. It must be allowed by Claude Code and not held.
 
-A named adviser can also run when the selected model stays the same and no stronger route is available. This covers a `high` classifier choice with no stronger allowed, unheld model, or a failure decision of `escalation-exhausted`. This exception avoids no switch and does not use the price gates. The custom count rule still applies.
+Router does not consult when no stronger route is available, even with a named adviser: there is no move for the advice to replace. A named `consultant.model` changes only who advises on an upgrade, and it must be stronger than the main model.
 
 | Trigger | Hook | Limit |
 | --- | --- | --- |
@@ -480,7 +480,7 @@ Router estimates the extra cache cost of a switch and return over a warm read. I
 | `automatic` | Uncached input price minus cache-read price for the lost read. |
 | `disabled` | Zero. There is no warm cache to lose. |
 
-Advice cost is estimated input plus expected output. Router estimates input from the profile's observed UTF-8 bytes per token. It starts at one byte per token. For output it uses the profile's median from past consultations or starts at 6,600 tokens from Stage 4. The request limit accounts for the host's thinking allowance, completion ceiling and the consultant's context window. For a normal move, the estimate must be strictly below the switch cost and leave enough room for the expected reply. A model with a lower output ceiling can still reject the call.
+Advice cost is estimated input plus expected output. Router estimates input from the profile's observed UTF-8 bytes per token. It starts at one byte per token. For output it uses the profile's median from past consultations or starts at 6,600 tokens from Stage 4. The request limit accounts for the host's thinking allowance, completion ceiling and the consultant's context window. The estimate must be strictly below the switch cost and leave enough room for the expected reply. A model with a lower output ceiling can still reject the call.
 
 With `switchWhen: "cost"`, Router adds the estimated next call to this session's recent call costs. It uses an estimate for a past call when usage is missing. If the total exceeds the switch cost, Router uses the normal route. The window uses the current model's cache lifetime. For an explicit cache it uses the observed lifetime or the configured five-minute entry. For an automatic cache it uses the configured lifetime less the warm margin. If no usable lifetime is known, the window starts at the last main-model move.
 
@@ -488,7 +488,7 @@ The count rule uses its own time window. It counts calls that started, including
 
 ### Context and delivery
 
-Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. A failure in a turn that began with routing off sends no current prompt: Router kept only a clipped copy of it, and a clipped copy cannot be masked safely. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
+Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. A failure in a turn that began with routing off has no current prompt field: Router kept only a clipped copy of that prompt, and a clipped copy cannot be masked safely. The prompt can still appear, masked, among the recent prompts taken from the transcript. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
 
 Router always masks the current and recent prompts, command and output with the classifier's secret patterns. It rejects secret-like paths, binary files and file text that matches those patterns. It checks that each file is inside the project root and that its resolved path, size and modification time still match after the read. It rejects symbolic links. Edits with secret-like text are omitted.
 
@@ -502,7 +502,7 @@ Router checks the remaining hook budget before calling. In the [floor probes](re
 
 | Outcome | Meaning |
 | --- | --- |
-| `advice` | Advice attached. The follow-up starts as `pending` and settles to `held` if the model stays, `switched` if it moves anyway, or `unseen` if Router could not tell: no request followed the advice, or the follow-up ended before the outcome was known. Failure advice stays `pending` across turns while the advised failure is still in the failure window. |
+| `advice` | Advice attached. The follow-up starts as `pending` and settles at the end of the advised turn: `held` if no main request to a stronger model ran after the advice in that turn, `switched` if one did, or `unseen` if no main request ran or a model it used has no `strength` to compare. |
 | `skipped:cheaper\|frequent\|budget\|user\|unavailable` | Router did not use advice. It follows the normal decision. `skipped:user` covers **Skip** and a newer prompt that stops a running consultation. |
 | `failed:timeout\|error\|empty` | No usable reply came back. Router follows the normal decision. |
 | `failed:stopped` | The host stopped the request while the adviser was running, for example Esc or a compaction. |
@@ -512,7 +512,7 @@ A newer prompt that arrives before the adviser call starts cancels the consultat
 
 Router keeps its copy of the advice for the pane and route line in session memory. Consultation records and logs contain no prompts, advice or file names. The ledger groups daily counts, costs, tokens and duration by trigger, model and effort. It also keeps recent calls for the frequency check and pending follow-ups, independent of the bounded decision list.
 
-The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts, cost and avoided-cost estimate. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost, avoided-cost estimate and main context size. The ledger counts avoided cost only after the advice has held and the main request ran. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
+The `consult` rows in `decisions:v1` link outcomes to turns. They hold the trigger, model, effort, outcome, follow-up, duration, token counts and cost. The `router consult` debug line records the trigger, model, effort, initial outcome, duration, cost and main context size. Router records only what it observed: it does not estimate what a move would have cost. See [evaluation](evaluation.md#consultant-in-the-session-report) for the reported counts and costs.
 
 ## Failure handling
 

@@ -39,7 +39,7 @@ Eligibility, all of these:
 
 - `enabled`, and the trigger is in `when`.
 - The routing engine is Table or Auto, and routing is on. Shadow does not consult.
-- Router's decision for this prompt or failure is a move of the main conversation to a stronger model. A same-model effort raise, a move down, a pin, the user's own model choice and a forced route do not count. At the strongest eligible model, an explicitly named `consultant.model` can advise on a hard prompt or an escalation with no stronger route. Those calls avoid no move and do not use the price or `"cost"` frequency gates; the count rule still applies.
+- Router's decision for this prompt or failure is a move of the main conversation to a stronger model. A same-model effort raise, a move down, a pin, the user's own model choice and a forced route do not count. At the strongest eligible model Router does not consult: there is no move to replace (cut on 2026-12-21 after review; an explicit `consultant.model` applies to upgrades only).
 - The price rule and the frequency rule allow it (below).
 - Nothing was asked yet for this prompt, or for this failing problem.
 
