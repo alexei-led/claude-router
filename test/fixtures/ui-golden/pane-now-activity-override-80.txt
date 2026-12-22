@@ -50,7 +50,7 @@ Box flexDirection="column"
       Text
         "  "
       Text weight="semibold"
-        "Sonnet 5.5 · high"
+        "Sonnet 5.6 · high"
       Text dimColor=true
         " · plan"
       Box
@@ -68,7 +68,7 @@ Box flexDirection="column"
       Text dimColor=true
         "   Jev 88% ≥ 82% · switch ≈ $0.48"
     Text dimColor=true
-      "        code at low runs on Sonnet 5.5 · high · tier route Haiku 5.5 · high"
+      "        code at low runs on Sonnet 5.6 · high · tier route Haiku 5.5 · high"
     Text color="suggestion" weight="semibold"
       "NEXT TURN"
     Box
@@ -100,7 +100,7 @@ Box flexDirection="column"
       Text
         "  "
       Text
-        "Sonnet 5.5 · high"
+        "Sonnet 5.6 · high"
       Text
         "  "
       Text color="#d77757" italic=true
@@ -121,7 +121,7 @@ Box flexDirection="column"
       Text
         "  "
       Text
-        "Sonnet 5.5 · high"
+        "Sonnet 5.6 · high"
       Text
         "  "
       Text
@@ -210,7 +210,7 @@ Box flexDirection="column"
         Text color="success"
           "−$4.70"
         Text dimColor=true
-          " vs Opus 5.5 · xhigh"
+          " vs Opus 5.6 · xhigh"
     Box
       Text
         "  agents"

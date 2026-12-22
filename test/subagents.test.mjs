@@ -30,7 +30,7 @@ const spawn = (extra = {}) => ({
   description: 'Locate cache key',
   subagentType: 'Explore',
   provider: ENGINE,
-  parentModel: 'claude-opus-5-5',
+  parentModel: 'claude-opus-5-6',
   background: false,
   fork: false,
   ...extra,
@@ -164,16 +164,16 @@ test('the classifier sees only the description and the prompt, clipped as a main
 test('core’s model is CLAUDE_CODE_SUBAGENT_MODEL, except for Explore and Plan without FORCE, else the parent’s', () => {
   const gp = spawn({ subagentType: 'general-purpose' });
   for (const [name, input, env, model] of [
-    ['no variable', gp, {}, 'claude-opus-5-5'],
-    ['an alias', gp, { envModel: 'sonnet' }, 'claude-sonnet-5-5'],
+    ['no variable', gp, {}, 'claude-opus-5-6'],
+    ['an alias', gp, { envModel: 'sonnet' }, 'claude-sonnet-5-6'],
     ['a full id', gp, { envModel: 'claude-haiku-5-5' }, 'claude-haiku-5-5'],
-    ['inherit', gp, { envModel: 'inherit' }, 'claude-opus-5-5'],
-    ['Explore ignores it', spawn(), { envModel: 'sonnet' }, 'claude-opus-5-5'],
-    ['Plan ignores it', spawn({ subagentType: 'Plan' }), { envModel: 'sonnet' }, 'claude-opus-5-5'],
-    ['FORCE applies it to Explore', spawn(), { envModel: 'sonnet', force: true }, 'claude-sonnet-5-5'],
+    ['inherit', gp, { envModel: 'inherit' }, 'claude-opus-5-6'],
+    ['Explore ignores it', spawn(), { envModel: 'sonnet' }, 'claude-opus-5-6'],
+    ['Plan ignores it', spawn({ subagentType: 'Plan' }), { envModel: 'sonnet' }, 'claude-opus-5-6'],
+    ['FORCE applies it to Explore', spawn(), { envModel: 'sonnet', force: true }, 'claude-sonnet-5-6'],
     ['a pinned definition', gp, { envModel: 'sonnet', definition: PINNED }, 'claude-haiku-5-5'],
-    ['an inheriting definition', gp, { definition: INHERITS }, 'claude-opus-5-5'],
-    ['FORCE beats a pin', gp, { envModel: 'sonnet', force: true, definition: PINNED }, 'claude-sonnet-5-5'],
+    ['an inheriting definition', gp, { definition: INHERITS }, 'claude-opus-5-6'],
+    ['FORCE beats a pin', gp, { envModel: 'sonnet', force: true, definition: PINNED }, 'claude-sonnet-5-6'],
   ])
     assert.equal(coreModelOf(DEFAULTS, input, env), model, name);
 });
@@ -204,14 +204,14 @@ const record = (extra = {}) =>
     pass: null,
     choice: 'haiku',
     routedModel: 'claude-haiku-5-5',
-    coreModel: 'claude-opus-5-5',
+    coreModel: 'claude-opus-5-6',
     failed: false,
     respawn: false,
     ...extra,
   });
 
 test('a reply is priced on the model it ran on and on core’s, Haiku at its long-context rate', () => {
-  const agent = addAgentReply(DEFAULTS, record({ coreModel: 'claude-haiku-5-5' }), usage('claude-opus-5-5'), '5m');
+  const agent = addAgentReply(DEFAULTS, record({ coreModel: 'claude-haiku-5-5' }), usage('claude-opus-5-6'), '5m');
   const counts = { input: 2_000, cacheRead: 140_000, cacheWrite: 8_000, output: 1_000 };
   assert.equal(agent.requests, 1);
   assert.equal(agent.pricedRequests, 1);
@@ -221,7 +221,7 @@ test('a reply is priced on the model it ran on and on core’s, Haiku at its lon
   const haiku = (0.5 * (2_000 + 8_000 * 1.25) + 0.05 * 140_000 + 2.5 * 1_000) / 1e6;
   assert.ok(Math.abs(agent.otherUsd - haiku) < 1e-12);
   assert.equal(
-    addAgentReply(DEFAULTS, record({ coreModel: 'claude-haiku-5-5' }), usage('claude-opus-5-5'), '1h').actualUsd,
+    addAgentReply(DEFAULTS, record({ coreModel: 'claude-haiku-5-5' }), usage('claude-opus-5-6'), '1h').actualUsd,
     requestUsd(DEFAULTS.models.opus, counts, 2),
   );
 });
@@ -229,17 +229,17 @@ test('a reply is priced on the model it ran on and on core’s, Haiku at its lon
 test('on prices the reply on the routed model and the same tokens on core’s; a pass-through only on its own', () => {
   const on = addAgentReply(DEFAULTS, record(), usage('claude-haiku-5-5'), '5m');
   assert.ok(on.actualUsd < on.otherUsd);
-  const passed = addAgentReply(DEFAULTS, record({ pass: 'workflow', choice: null }), usage('claude-opus-5-5'), '5m');
+  const passed = addAgentReply(DEFAULTS, record({ pass: 'workflow', choice: null }), usage('claude-opus-5-6'), '5m');
   assert.equal(passed.pricedRequests, 1);
   assert.equal(passed.otherUsd, 0);
 });
 
 test('a reply without a price or with incomplete usage is counted as a request and not priced', () => {
-  for (const reply of [usage('claude-fable-5-1'), { model: 'claude-opus-5-5', input_tokens: 1 }, null]) {
+  for (const reply of [usage('claude-fable-5-1'), { model: 'claude-opus-5-6', input_tokens: 1 }, null]) {
     const agent = addAgentReply(DEFAULTS, record(), reply, '5m');
     assert.deepEqual([agent.requests, agent.pricedRequests, agent.actualUsd], [1, 0, 0]);
   }
-  const unpricedOther = addAgentReply(DEFAULTS, record({ coreModel: 'gpt-x' }), usage('claude-opus-5-5'), '5m');
+  const unpricedOther = addAgentReply(DEFAULTS, record({ coreModel: 'gpt-x' }), usage('claude-opus-5-6'), '5m');
   assert.equal(unpricedOther.pricedRequests, 0);
 });
 
@@ -262,7 +262,7 @@ test('each side of an agent reply is priced by its own cache policy', () => {
   assert.equal(agent.actualUsd, requestUsd(flash, counts, 1));
   // What Flash missed, Opus would have written to its cache.
   assert.equal(agent.otherUsd, requestUsd(config.models.opus, { ...counts, input: 0, cacheWrite: 10_000 }, 1.25));
-  const unknown = addAgentReply(config, record({ coreModel: 'deepseek-flash' }), usage('claude-opus-5-5'), '5m');
+  const unknown = addAgentReply(config, record({ coreModel: 'deepseek-flash' }), usage('claude-opus-5-6'), '5m');
   assert.equal(unknown.pricedRequests, 0);
 });
 
@@ -271,8 +271,8 @@ const whole = (store) => summarizeSubagents(readSubagentStore(store), { from: nu
 
 test('the router’s move is up or down by declared rank, plain when either rank is unknown, none for the same model', () => {
   const cases = [
-    ['claude-opus-5-5', 'claude-sonnet-5-5', 'up'],
-    ['claude-haiku-5-5', 'claude-opus-5-5', 'down'],
+    ['claude-opus-5-6', 'claude-sonnet-5-6', 'up'],
+    ['claude-haiku-5-5', 'claude-opus-5-6', 'down'],
     ['claude-haiku-5-5', 'gpt-x', 'moved'],
     ['claude-haiku-5-5', 'claude-haiku-5-5', null],
     ['claude-haiku-5-5', undefined, null],
@@ -307,7 +307,7 @@ test('an agent counts once across flushes, on the model it ran on, its prices on
 });
 
 test('a decision that kept core’s model does not count as moved, and a classifier failure is counted', () => {
-  const kept = record({ choice: 'core', routedModel: 'claude-opus-5-5', failed: true });
+  const kept = record({ choice: 'core', routedModel: 'claude-opus-5-6', failed: true });
   const counts = whole(recordAgent(emptySubagentStore(), kept, AT(13))).routed.Explore;
   assert.deepEqual([counts.agents, counts.failures, modelTotals(counts).moved], [1, 1, 0]);
 });

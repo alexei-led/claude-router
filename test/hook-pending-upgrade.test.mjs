@@ -5,7 +5,7 @@ import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
-const model = 'claude-opus-5-5';
+const model = 'claude-opus-5-6';
 const medium = jevResponse('medium', { medium: 1 });
 const high = jevResponse('high', { high: 1 });
 

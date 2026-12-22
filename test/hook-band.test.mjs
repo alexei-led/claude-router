@@ -9,7 +9,7 @@ test('the band shows the tier meter, route, reason and context after a routed re
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
   const { line, controls: buttons } = await band(h);
-  assert.match(line, /^▂▄▆█ Opus 5\.5 · xhigh {3}⏵ pinned/);
+  assert.match(line, /^▂▄▆█ Opus 5\.6 · xhigh {3}⏵ pinned/);
   assert.match(line, /ctx [▰▱]+ \d+% {3}cache \d+% last/);
   assert.ok(buttons.some((node) => node.key === 'details'));
   assert.doesNotMatch(line, /Jev Router/);
@@ -38,7 +38,7 @@ test('a narrow band drops context and reason before the route', async () => {
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
   const { line } = await band(h, { bodyColumns: 30 });
-  assert.match(line, /^▂▄▆█ Opus 5\.5 · xhigh/);
+  assert.match(line, /^▂▄▆█ Opus 5\.6 · xhigh/);
   assert.doesNotMatch(line, /ctx|pinned/);
 });
 
@@ -64,21 +64,21 @@ test('in a subagent’s transcript the band names its model and who picked it', 
     prompt: 'Find where the cache key is built.',
     subagentType: 'Explore',
     provider: { plugin: 'engine', tier: 'core' },
-    parentModel: 'claude-opus-5-5',
+    parentModel: 'claude-opus-5-6',
     fork: false,
     ...extra,
   });
   await h.spawn(spawn(), { model: 'claude-haiku-5-5', agentId: 'a1' });
   await h.spawn(spawn({ workflow: { runId: 'wf_1', agentIndex: 1 }, model: 'opus' }), {
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     agentId: 'w1',
   });
   const routed = (columns) => band(h, { view: { agentId: 'a1' }, bodyColumns: columns });
-  assert.equal((await routed(120)).line.trim(), 'agent ■ Haiku 5.5  ↓ from Opus 5.5 (Claude Code’s pick)');
+  assert.equal((await routed(120)).line.trim(), 'agent ■ Haiku 5.5  ↓ from Opus 5.6 (Claude Code’s pick)');
   assert.equal((await routed(30)).line.trim(), 'agent ■ Haiku 5.5');
   assert.equal(
     (await band(h, { view: { agentId: 'w1' } })).line.trim(),
-    'agent □ Opus 5.5  = Claude Code’s pick: the workflow sets it',
+    'agent □ Opus 5.6  = Claude Code’s pick: the workflow sets it',
   );
 });
 
@@ -122,7 +122,7 @@ test('a route change raises one toast with the old and new model; a pin does not
   await h.event('turn.start', { turnId: 't2', text: 'Next.' });
   await drain(h.step({ ...step, turnId: 't2' }));
   assert.equal(h.toasts.length, 1);
-  assert.match(h.toasts[0], /^Model changed: Opus 5\.5 · xhigh → Haiku 5\.5 · high · /);
+  assert.match(h.toasts[0], /^Model changed: Opus 5\.6 · xhigh → Haiku 5\.5 · high · /);
 });
 
 test('the spinner says Choosing model only while the classifier runs', async () => {

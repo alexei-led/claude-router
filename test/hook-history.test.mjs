@@ -223,8 +223,8 @@ test('history compatibility treats dated snapshots symmetrically', () => {
   assert.equal(isSameModel(snapshot, 'claude-haiku-4-5'), false);
   assert.equal(historyCompatible(config, 'claude-haiku-4-5', snapshot), true);
   assert.equal(historyCompatible(config, snapshot, 'claude-haiku-4-5'), true);
-  assert.equal(historyCompatible(config, snapshot, 'claude-opus-5-5'), false);
-  assert.equal(historyCompatible(config, 'claude-opus-5-5', snapshot), false);
+  assert.equal(historyCompatible(config, snapshot, 'claude-opus-5-6'), false);
+  assert.equal(historyCompatible(config, 'claude-opus-5-6', snapshot), false);
 });
 
 test('a stale pinned alias cannot escape history checks after the alias disappears', () => {

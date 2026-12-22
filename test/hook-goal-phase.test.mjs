@@ -112,7 +112,7 @@ test('a same-or-longer replaced history cannot reuse an old goal anchor', async 
 
 test('a review never uses assistant text from before the current user request as its phase', async () => {
   const h = harness(JEV_KEY);
-  const model = 'claude-opus-5-5';
+  const model = 'claude-opus-5-6';
   h.model(model);
   h.files.set(CONFIG, JSON.stringify({ policy: { reviewEveryRequests: 1 } }));
   const bodies = answering(h, answer(0));
@@ -140,7 +140,7 @@ test('unassociated progress cannot use a phase-only ops route', async () => {
   const h = harness(JEV_KEY);
   h.files.set(CONFIG, JSON.stringify({ policy: { minDwellRequests: 0 } }));
   answering(h, answer(0));
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   await h.event('session.start', { cwd: '/fixture' });
   const goal = 'Implement a service endpoint and tests.';
   await run(h, 'n1', goal, []);
@@ -168,7 +168,7 @@ test('unassociated progress cannot use a phase-only ops route', async () => {
 
 test('an async verification phase cannot weaken the route after newer implementation progress', async () => {
   const h = harness(JEV_KEY);
-  const model = 'claude-opus-5-5';
+  const model = 'claude-opus-5-6';
   h.model(model);
   h.files.set(CONFIG, JSON.stringify({ policy: { reviewEveryRequests: 1, minDwellRequests: 0 } }));
   answering(h, answer(0, 'produce'), answer(0.99, 'verify'));

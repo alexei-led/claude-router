@@ -9,8 +9,8 @@ const high = jevResponse('high', { high: 1 }, 0, { code: 1 }, 'produce');
 const command = (h, args) => h.event('command.run', { command: 'router', args });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const tool = { ...step, index: 1, messageCount: 3 };
-const opus = 'claude-opus-5-5';
-const sonnet = 'claude-sonnet-5-5';
+const opus = 'claude-opus-5-6';
+const sonnet = 'claude-sonnet-5-6';
 
 function fixture(overrides = {}, previous = undefined) {
   const h = harness(JEV_KEY, previous?.preferences, previous?.state);

@@ -32,7 +32,7 @@ test('the classifier latency is the wait for its answer, not the routing after i
     t.mock.timers.tick(120);
     return set(...args);
   };
-  await turn(h, 't1', 'claude-sonnet-5-5', ['Edit']);
+  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
   assert.deepEqual(h.preferences.get('activity:metrics:v1:s1').latency.jev, [1, ...Array(21).fill(0)]);
 });
 
@@ -181,7 +181,7 @@ test('a failing stats store or transcript never breaks a turn', async () => {
   answering(h, jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }));
   await h.event('session.start', { cwd: '/fixture' });
   await turn(h, 't1', 'claude-haiku-5-5', ['Edit']);
-  assert.equal(h.requests[0].model, 'claude-sonnet-5-5');
+  assert.equal(h.requests[0].model, 'claude-sonnet-5-6');
   assert.equal(h.view().activityStats.byActivity.code.turns, 1);
   await h.event('turn.start', { turnId: 't2', text: 'Next.' });
   await drain(h.step({ ...step, turnId: 't2' }));

@@ -99,8 +99,8 @@ const mixed = () =>
         glm: model('org/glm-5.3-flash[1m]', 0.1, 1),
         deepseek: model('org/deepseek-flash[1m]', 0.2, 2),
         kimi: model('org/kimi-k3.1-pro[1m]', 0.5, 3),
-        sonnet: model('claude-sonnet-5-5', 2, 4),
-        opus: model('claude-opus-5-5', 4, 5),
+        sonnet: model('claude-sonnet-5-6', 2, 4),
+        opus: model('claude-opus-5-6', 4, 5),
       },
       routes: { micro: r('glm', 'low'), low: r('glm'), medium: r('glm'), high: r('opus', 'max') },
       activities: {

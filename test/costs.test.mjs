@@ -23,7 +23,7 @@ const entry = (reply, route = 'claude-haiku-5-5@high') =>
     activity: 'code',
     tier: 'low',
     route,
-    yours: 'claude-opus-5-5',
+    yours: 'claude-opus-5-6',
     reply,
     observedUsd: reply?.routedUsd ?? 0.5,
     replies: {},
@@ -37,7 +37,7 @@ const AGENTS = {
   routed: {
     Explore: { agents: 1, models: { 'claude-haiku-5-5': { agents: 1, moved: 1, usd: 0.1, coreUsd: 0.6 } } },
   },
-  passed: { workflow: { agents: 1, models: { 'claude-opus-5-5': { agents: 1, usd: 0.4 } } } },
+  passed: { workflow: { agents: 1, models: { 'claude-opus-5-6': { agents: 1, usd: 0.4 } } } },
   undated: null,
 };
 
@@ -147,7 +147,7 @@ test('an effort-only profile shows its effort mix instead of a saving', () => {
 });
 
 test('on a plan with credits models, the credits part is the replies and agents on credits', () => {
-  const summary = summaryOf([entry(SAVED, 'deepseek-flash[1m]@low'), entry(SAVED, 'claude-opus-5-5@xhigh')]);
+  const summary = summaryOf([entry(SAVED, 'deepseek-flash[1m]@low'), entry(SAVED, 'claude-opus-5-6@xhigh')]);
   const agents = { routed: { Explore: { agents: 1, models: { 'deepseek-flash[1m]': { usd: 0.2, coreUsd: 0.6 } } } } };
   const cost = periodCost(PROXY, { summary, agents, usage: { rateLimits: [FIVE_HOUR] } });
   assert.equal(cost.billing, 'mixed');

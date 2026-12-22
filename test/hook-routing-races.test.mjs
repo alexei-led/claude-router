@@ -69,7 +69,7 @@ for (const [surface, unpin] of Object.entries(cancel)) {
     resume.resolve();
     await pending;
     assert.equal(duringWrite, 'high');
-    assert.equal(h.requests[0].model, 'claude-opus-5-5');
+    assert.equal(h.requests[0].model, 'claude-opus-5-6');
     assert.equal(h.view().pendingPin, null);
   });
 }

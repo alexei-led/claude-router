@@ -15,7 +15,7 @@ const view = {
   phase: 'routed',
   tab: 'now',
   tier: 'low',
-  selectedModel: 'claude-sonnet-5-5',
+  selectedModel: 'claude-sonnet-5-6',
   effort: 'high',
 };
 const chip = (config) =>
@@ -30,7 +30,7 @@ const row = (auto, reason = 'dwell-held') =>
     engine: 'auto',
     decision: {
       tier: 'low',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       effort: 'high',
       reason,
       auto,
@@ -210,7 +210,7 @@ test('classic and shadow review coalescing retains its existing contract', () =>
       at,
       kind: 'review',
       engine: 'shadow',
-      decision: { model: 'claude-sonnet-5-5', effort: 'high' },
+      decision: { model: 'claude-sonnet-5-6', effort: 'high' },
       alt: { route },
     });
   assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@low', 2)).length, 2);

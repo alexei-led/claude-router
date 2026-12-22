@@ -10,7 +10,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const now = Date.parse('2026-11-19T10:00:00Z');
-const opus = 'claude-opus-5-5';
+const opus = 'claude-opus-5-6';
 const glmId = 'glm-5.4[1m]';
 const config = loadConfig({
   userFile: {
@@ -62,7 +62,7 @@ test('an account’s row names the models of the account, a model’s row only i
         'plan',
         'Claude plan',
         '5h limit · back 19:00',
-        ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'],
+        ['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'],
       ],
       ['model', glmId, 'glm', 'GLM 5.4', 'overloaded ×2 · back 10:10', []],
     ],
@@ -103,7 +103,7 @@ test('without a chain step the one hold running is the cause, and two holds name
 
 test('the why names the held model and the step, only for a turn a chain target runs', () => {
   const fallback = { from: 'opus', step: 1, of: 2 };
-  assert.equal(heldWhy(config, { reason: 'model-held', fallback }), '↷ Opus 5.5 held · fallback 1 of 2');
+  assert.equal(heldWhy(config, { reason: 'model-held', fallback }), '↷ Opus 5.6 held · fallback 1 of 2');
   assert.equal(heldWhy(config, { reason: 'model-held', fallback: null }), null);
   assert.equal(heldWhy(config, { reason: 'same-tier', fallback }), null);
   assert.equal(heldWhy(config, { reason: 'model-held', fallback: { ...fallback, from: 'gone' } }), null);
@@ -157,7 +157,7 @@ test('/router holds lists scope, kind, cause and end, and what an account holds 
     holdsText(config, holds, now),
     [
       'Held out of routing:',
-      '  plan (account) · window: 5h limit · back 19:00 · holds out Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5',
+      '  plan (account) · window: 5h limit · back 19:00 · holds out Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5',
       '  glm (model) · availability: overloaded ×2 · back 10:10',
       'End one early with /router release <model|account>.',
     ].join('\n'),

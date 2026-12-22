@@ -12,7 +12,7 @@ Box
   Text
     " "
   Text weight="semibold"
-    "Sonnet 5.5"
+    "Sonnet 5.6"
   Text
     " · high"
   Text

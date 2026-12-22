@@ -222,7 +222,7 @@ Anthropic's results behind the rows, mostly at other efforts and in other harnes
 
 Each model keeps its own cache. A model change writes the whole conversation into the new cache. At 350,000 tokens of context and list prices:
 
-| Cost | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
+| Cost | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 |
 | --- | --- | --- | --- |
 | Write the context once (one-hour cache) | $0.35 | $1.40 | $2.80 |
 | One request on a warm cache, 3,000 output tokens | about $0.03 | about $0.07 | about $0.13 |
@@ -230,7 +230,7 @@ Each model keeps its own cache. A model change writes the whole conversation int
 - Opus to Haiku repays in about 4 requests, Sonnet to Haiku in about 9. Command runs lasted 6 to 11 requests at the median, so the `ops` move repays. Question runs lasted 1 to 3, so moving `explore` does not.
 - Opus to Sonnet repays in about 22 requests. That is why `medium` and `high` work stays on Opus.
 - Haiku costs five times its list rates above 100,000 tokens (`models.haiku.longContext`). The table includes this.
-- Opus 5.5, Sonnet 5.5 and Haiku 5.5 keep one cache across efforts. The five default routes use three caches.
+- Opus 5.6, Sonnet 5.6 and Haiku 5.5 keep one cache across efforts. The five default routes use three caches.
 
 The router does this sum for every move with the prices in `router.json`. All dollar figures are list-price estimates. They are not your bill and not measured savings.
 

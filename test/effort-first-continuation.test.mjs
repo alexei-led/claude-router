@@ -5,9 +5,9 @@ import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
-const opus = 'claude-opus-5-5';
+const opus = 'claude-opus-5-6';
 const haiku = step.model;
-const sonnet = 'claude-sonnet-5-5';
+const sonnet = 'claude-sonnet-5-6';
 
 async function session(routingEngine, extra = {}) {
   const h = harness(JEV_KEY);

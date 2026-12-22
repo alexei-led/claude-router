@@ -13,7 +13,7 @@ const sent = (h) => h.requests.map((r) => `${r.model}@${r.effort}`);
 
 async function routed(h, turnId = 't1') {
   await h.event('turn.start', { turnId, text: 'Plan the migration.' });
-  await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5' }));
+  await drain(h.step({ ...step, turnId, model: 'claude-opus-5-6' }));
 }
 
 test('the mode comes from the session, then the project file, then router.json', async () => {
@@ -64,14 +64,14 @@ test('a mode change routes the next turn on its routes, and never aborts the tur
   const h = harness(JEV_KEY);
   answering(h, HIGH);
   await start(h);
-  await drain(h.step({ ...step, model: 'claude-opus-5-5' }));
-  assert.deepEqual(sent(h), ['claude-opus-5-5@xhigh']);
+  await drain(h.step({ ...step, model: 'claude-opus-5-6' }));
+  assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh']);
   await command(h, 'mode quality');
   // The running turn keeps its config; its next step goes out, not aborted.
-  await drain(h.step({ ...step, index: 1, model: 'claude-opus-5-5' }));
-  assert.deepEqual(sent(h), ['claude-opus-5-5@xhigh', 'claude-opus-5-5@xhigh']);
+  await drain(h.step({ ...step, index: 1, model: 'claude-opus-5-6' }));
+  assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh', 'claude-opus-5-6@xhigh']);
   await routed(h, 't2');
-  assert.equal(sent(h).at(-1), 'claude-opus-5-5@max');
+  assert.equal(sent(h).at(-1), 'claude-opus-5-6@max');
   assert.deepEqual([h.view().routingMode, h.view().mode], [{ mode: 'quality', source: 'session' }, 'auto']);
 });
 
@@ -85,12 +85,12 @@ test('a mode change while the classifier answers keeps that turn’s decision', 
       }),
   );
   await start(h);
-  const running = drain(h.step({ ...step, model: 'claude-opus-5-5' }));
+  const running = drain(h.step({ ...step, model: 'claude-opus-5-6' }));
   await new Promise((resolve) => setImmediate(resolve));
   await command(h, 'mode cost');
   release();
   await running;
-  assert.deepEqual([sent(h), h.loop().decision.reason], [['claude-opus-5-5@xhigh'], 'upgrade']);
+  assert.deepEqual([sent(h), h.loop().decision.reason], [['claude-opus-5-6@xhigh'], 'upgrade']);
   // The view names the mode the next turn runs, as the command said.
   assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'session' });
 });
@@ -115,14 +115,14 @@ test('a session on a routed model starts on its configured tier in every mode', 
     h.files.set(CONFIG, JSON.stringify({ mode }));
     answering(h, UNCERTAIN);
     await start(h);
-    await drain(h.step({ ...step, model: 'claude-opus-5-5' }));
+    await drain(h.step({ ...step, model: 'claude-opus-5-6' }));
     first[mode] = [h.loop().decision.tier, sent(h)[0]];
   }
   // Opus runs medium in the configured routes; cost's table runs Opus only at high.
   assert.deepEqual(first, {
     cost: ['medium', 'claude-haiku-5-5@high'],
-    balanced: ['medium', 'claude-opus-5-5@medium'],
-    quality: ['medium', 'claude-opus-5-5@high'],
+    balanced: ['medium', 'claude-opus-5-6@medium'],
+    quality: ['medium', 'claude-opus-5-6@high'],
   });
 });
 
@@ -132,7 +132,7 @@ test('a pin runs its tier’s configured route in cost mode', async () => {
   await start(h);
   await command(h, 'pin high');
   await drain(h.step(step));
-  assert.deepEqual(sent(h), ['claude-opus-5-5@xhigh']);
+  assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh']);
 });
 
 test('each decision records the mode, its source, the classified tier and the route', async () => {
@@ -142,7 +142,7 @@ test('each decision records the mode, its source, the classified tier and the ro
   h.$.ui.log = (text, options) => logs.push([text, options]);
   h.files.set(CONFIG, JSON.stringify({ mode: 'cost' }));
   await start(h);
-  await drain(h.step({ ...step, model: 'claude-opus-5-5' }));
+  await drain(h.step({ ...step, model: 'claude-opus-5-6' }));
   const [text, options] = logs.find(([line]) => line.startsWith('router decision '));
   assert.deepEqual(options, { to: 'debug' });
   assert.deepEqual(JSON.parse(text.slice('router decision '.length)), {
@@ -152,7 +152,7 @@ test('each decision records the mode, its source, the classified tier and the ro
     classified: 'high',
     tier: 'high',
     reason: 'upgrade',
-    route: 'claude-opus-5-5@high',
+    route: 'claude-opus-5-6@high',
     pinned: false,
   });
   assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'profile' });
@@ -189,11 +189,11 @@ test('the usage record keeps each reply under the mode it ran in', async () => {
   answering(h, HIGH);
   h.files.set(CONFIG, JSON.stringify({ mode: 'cost' }));
   await start(h);
-  await drain(h.step({ ...step, model: 'claude-opus-5-5' }));
+  await drain(h.step({ ...step, model: 'claude-opus-5-6' }));
   await h.event('turn.complete', { turnId: 't1' });
   const record = h.preferences.get('usage:v1:s1');
   assert.equal(record.version, 3);
-  assert.deepEqual(Object.keys(Object.values(record.days)[0].cells), ['cost|none|high|claude-opus-5-5@high']);
+  assert.deepEqual(Object.keys(Object.values(record.days)[0].cells), ['cost|none|high|claude-opus-5-6@high']);
 });
 
 test('a pinned turn’s replies count under balanced, the routes it ran', async () => {
@@ -204,7 +204,7 @@ test('a pinned turn’s replies count under balanced, the routes it ran', async 
   await drain(h.step(step));
   await h.event('turn.complete', { turnId: 't1' });
   const record = h.preferences.get('usage:v1:s1');
-  assert.deepEqual(Object.keys(Object.values(record.days)[0].cells), ['balanced|none|high|claude-opus-5-5@xhigh']);
+  assert.deepEqual(Object.keys(Object.values(record.days)[0].cells), ['balanced|none|high|claude-opus-5-6@xhigh']);
 });
 
 test('a store that cannot be written keeps the mode for this process and says what a resume does', async () => {

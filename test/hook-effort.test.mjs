@@ -382,7 +382,7 @@ for (const [command, expectedReason] of [
     await pending;
     h.$.session.messages = messages;
     assert.equal(h.requests.length, 2);
-    assert.equal(h.requests[1].model, command === 'pin high' ? 'claude-opus-5-5' : step.model);
+    assert.equal(h.requests[1].model, command === 'pin high' ? 'claude-opus-5-6' : step.model);
     assert.equal(h.view().reason, expectedReason);
     assert.equal(h.view().pendingEffort, null);
     assert.equal(h.view().pendingPin, null);

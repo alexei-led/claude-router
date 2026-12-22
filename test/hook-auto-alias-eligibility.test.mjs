@@ -14,8 +14,8 @@ test('aliases, snapshots, suffixes and collisions cannot bypass the strictest ma
       haiku: rule(id, 'never'),
       mirror: rule(id, 'always'),
       dated: rule('claude-haiku-4-5', 'never'),
-      other: rule('claude-sonnet-5-5', 'always'),
-      'claude-sonnet-5-5': rule('custom-model', 'never'),
+      other: rule('claude-sonnet-5-6', 'always'),
+      'claude-sonnet-5-6': rule('custom-model', 'never'),
     },
   };
   for (const name of [
@@ -26,7 +26,7 @@ test('aliases, snapshots, suffixes and collisions cannot bypass the strictest ma
     'mirror',
     'dated',
     'claude-haiku-4-5-20251001',
-    'claude-sonnet-5-5',
+    'claude-sonnet-5-6',
     'custom-model',
   ])
     assert.equal(autoModelAllowed(config, name, 'balanced'), false, name);

@@ -20,8 +20,8 @@ export const base = {
   phase: 'routed',
   mode: 'auto',
   nativeModel: 'claude-haiku-5-5',
-  selectedModel: 'claude-opus-5-5',
-  actualModel: 'claude-opus-5-5',
+  selectedModel: 'claude-opus-5-6',
+  actualModel: 'claude-opus-5-6',
   tier: 'high',
   effort: 'xhigh',
   reason: 'jump',
@@ -51,7 +51,7 @@ export const base = {
   activity: 'code',
   activityChoice: 'code',
   activityProbabilities: { code: 0.84, debug: 0.08, plan: 0.05, uncertain: 0.03 },
-  wouldRoute: { activity: 'code', tier: 'high', model: 'claude-opus-5-5', effort: 'xhigh', reason: 'jump' },
+  wouldRoute: { activity: 'code', tier: 'high', model: 'claude-opus-5-6', effort: 'xhigh', reason: 'jump' },
   pendingPin: null,
   comparison: null,
   health: { failures: 0, pausedUntil: 0 },
@@ -71,8 +71,8 @@ export const usage = {
 // The band's two-row session on an API key: no plan windows.
 export const keyUsage = { context: usage.context };
 
-// Routing vs your model: a session on Opus 5.5 at xhigh that routing ran mostly on cheaper tiers.
-export const yours = { nativeModel: 'claude-opus-5-5', nativeEffort: 'xhigh' };
+// Routing vs your model: a session on Opus 5.6 at xhigh that routing ran mostly on cheaper tiers.
+export const yours = { nativeModel: 'claude-opus-5-6', nativeEffort: 'xhigh' };
 // Its usage record as one cell: 64 replies, routed, yours, cheaper, stronger and switch sums, no tokens.
 export const savingsSession = {
   version: 2,
@@ -81,7 +81,7 @@ export const savingsSession = {
     '2026-10-13': {
       cells: { 'balanced|code|low|claude-haiku-5-5@high': [64, 6.404, 8.236, -2.31, 0, 0.478, 0, 0, 0] },
       whatIf: {},
-      yours: { 'claude-opus-5-5': 64 },
+      yours: { 'claude-opus-5-6': 64 },
       hours: {},
       turns: 20,
       switches: { tier: 9, activity: 0 },
@@ -154,7 +154,7 @@ export const states = [
   ],
   [
     'Routing off: /model chose the model; Turn on resumes routing',
-    { ...base, mode: 'manual', reason: 'model selected manually', nativeModel: 'claude-sonnet-5-5' },
+    { ...base, mode: 'manual', reason: 'model selected manually', nativeModel: 'claude-sonnet-5-6' },
     false,
   ],
   [
@@ -176,8 +176,8 @@ export const states = [
     {
       ...base,
       tier: 'high',
-      selectedModel: 'claude-opus-5-5',
-      actualModel: 'claude-opus-5-5',
+      selectedModel: 'claude-opus-5-6',
+      actualModel: 'claude-opus-5-6',
       effort: 'high',
       reason: 'same-tier',
       estimate: null,
@@ -214,16 +214,16 @@ export const draft = {
   activities: { ...config.activities, code: { ...config.activities.code, high: { model: 'opus', effort: 'max' } } },
 };
 
-// Usage records: seven days of a developer on Opus 5.5 · xhigh whose turns routing ran mostly on cheaper tiers. Per
+// Usage records: seven days of a developer on Opus 5.6 · xhigh whose turns routing ran mostly on cheaper tiers. Per
 // reply each kind adds up: your model + cheaper + switch writes = routed.
 export const KINDS = {
   code: [
     'code',
     'medium',
-    'claude-sonnet-5-5@high',
+    'claude-sonnet-5-6@high',
     { routedUsd: 0.08, yoursUsd: 0.13, cheaperUsd: -0.052, switchUsd: 0.002 },
   ],
-  hard: ['code', 'high', 'claude-opus-5-5@xhigh', { routedUsd: 0.13, yoursUsd: 0.13, cheaperUsd: 0, switchUsd: 0 }],
+  hard: ['code', 'high', 'claude-opus-5-6@xhigh', { routedUsd: 0.13, yoursUsd: 0.13, cheaperUsd: 0, switchUsd: 0 }],
   ops: [
     'ops',
     'low',
@@ -252,14 +252,14 @@ export const TOKENS = {
 };
 export function kindEntry(kind, when) {
   const [activity, tier, route, prices] = KINDS[kind];
-  const replies = { 'claude-haiku-5-5': 0.2, 'claude-sonnet-5-5': 0.6, 'claude-opus-5-5': 1 };
+  const replies = { 'claude-haiku-5-5': 0.2, 'claude-sonnet-5-6': 0.6, 'claude-opus-5-6': 1 };
   return replyEntry({
     mode: 'balanced',
     at: when,
     activity,
     tier,
     route,
-    yours: 'claude-opus-5-5',
+    yours: 'claude-opus-5-6',
     reply: { strongerUsd: 0, ...prices },
     replies: Object.fromEntries(
       Object.entries(replies).map(([model, f]) => [model, { yoursUsd: prices.yoursUsd * f }]),
@@ -476,23 +476,23 @@ const decisionRows = [
   decisionRow({
     at: NOW - 70 * MIN,
     kind: 'start',
-    decision: decided('medium', 'claude-opus-5-5', 'high', 'same-tier'),
+    decision: decided('medium', 'claude-opus-5-6', 'high', 'same-tier'),
     ...shadowAlt('opus@high', 0.02, 0.4),
   }),
   decisionRow({
     at: NOW - 64 * MIN,
     kind: 'review',
-    decision: decided('high', 'claude-opus-5-5', 'xhigh', 'upgrade'),
+    decision: decided('high', 'claude-opus-5-6', 'xhigh', 'upgrade'),
     ...shadowAlt('sonnet@max', 0.01, 0.38),
   }),
   endRow({ at: NOW - 28 * MIN, observed: 'code', requests: 172, priced: 172 }),
   decisionRow({
     at: NOW - 25 * MIN,
     kind: 'start',
-    decision: decided('high', 'claude-opus-5-5', 'xhigh', 'same-tier'),
+    decision: decided('high', 'claude-opus-5-6', 'xhigh', 'same-tier'),
     ...shadowAlt('opus@xhigh', 0.05, 0.6),
   }),
-  failureRow({ at: NOW - 12 * MIN, error: 'overloaded', failure: 'availability', scope: 'model', held: 'Opus 5.5' }),
+  failureRow({ at: NOW - 12 * MIN, error: 'overloaded', failure: 'availability', scope: 'model', held: 'Opus 5.6' }),
   endRow({ at: NOW - 2 * MIN, observed: 'code', requests: 49, priced: 49 }),
   decisionRow({
     at: NOW - MIN,

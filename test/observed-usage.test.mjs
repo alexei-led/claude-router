@@ -140,7 +140,7 @@ test('text status and an unpriced native model cannot hide observed spend', () =
 
 test('mixed comparison coverage never treats unmeasured savings as zero', () => {
   const config = loadConfig({});
-  const haiku = { route: 'claude-haiku-5-5@high', yours: 'claude-opus-5-5' };
+  const haiku = { route: 'claude-haiku-5-5@high', yours: 'claude-opus-5-6' };
   const compared = entry({
     ...haiku,
     reply: { routedUsd: 0.001, yoursUsd: 0.003, cheaperUsd: -0.002, strongerUsd: 0, switchUsd: 0 },
@@ -149,7 +149,7 @@ test('mixed comparison coverage never treats unmeasured savings as zero', () => 
   const base = {
     phase: 'routed',
     mode: 'auto',
-    nativeModel: 'claude-opus-5-5',
+    nativeModel: 'claude-opus-5-6',
     tab: 'usage',
     usageSession: record,
     usageStore: record,

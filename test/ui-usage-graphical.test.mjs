@@ -45,13 +45,13 @@ function agentStore(agents) {
   return store;
 }
 const AGENTS = agentStore([
-  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-opus-5-5', 'claude-sonnet-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-sonnet-5-5', 'claude-sonnet-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-haiku-5-5', 'claude-sonnet-5-5'],
-  [13, 'pass:workflow', 'claude-opus-5-5', null],
+  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-opus-5-6', 'claude-sonnet-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-sonnet-5-6', 'claude-sonnet-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-haiku-5-5', 'claude-sonnet-5-6'],
+  [13, 'pass:workflow', 'claude-opus-5-6', null],
 ]);
 const VIEW = {
   ...ROUTED,
@@ -104,7 +104,7 @@ const UNCOMPARED = recordUsage(
       activity: 'code',
       tier: 'low',
       route: 'claude-haiku-5-5@high',
-      yours: 'claude-sonnet-5-5',
+      yours: 'claude-sonnet-5-6',
       reply: null,
       replies: {},
       observedUsd: 0.42,
@@ -145,7 +145,7 @@ const STATES = {
   legacy: { usagePeriod: 'all', savingsStore: LEGACY },
   early: { usageSession: EARLY },
   lost: { usageSession: emptyUsage(), usageLive: Array(10).fill(LOST) },
-  uncompared: { usageSession: UNCOMPARED, usageCompare: true, nativeModel: 'claude-sonnet-5-5' },
+  uncompared: { usageSession: UNCOMPARED, usageCompare: true, nativeModel: 'claude-sonnet-5-6' },
   undated: { usagePeriod: 'all', subagentStore: UNDATED_AGENTS },
   older: { usagePeriod: '7d', subagentStore: UNDATED_AGENTS },
 };
@@ -180,7 +180,7 @@ for (const surface of SURFACES) {
       'Subagents',
     ]);
     const words = texts(card(tree, 'Cache writes'));
-    for (const text of ['Return after TTL', '95.0K', '≈$0.36', 'Sonnet 5.5', 'Opus 5.5', '100%'])
+    for (const text of ['Return after TTL', '95.0K', '≈$0.36', 'Sonnet 5.6', 'Opus 5.6', '100%'])
       assert.ok(
         words.some((word) => word === text || word === text.toLowerCase()),
         `${text} in ${words.join('|')}`,
@@ -311,9 +311,9 @@ for (const surface of SURFACES) {
     const tree = draw({ usageOpen: 'activity:code' }, { surface });
     const breakdown = card(tree, 'Breakdown');
     assert.equal(byKey(breakdown, 'row-activity:code').props.label, '▾');
-    assert.ok(texts(breakdown).includes('Sonnet 5.5 · high'));
+    assert.ok(texts(breakdown).includes('Sonnet 5.6 · high'));
     assert.ok(texts(breakdown).some((t) => /^Cheaper −\$1\.32 · stronger \$0\.00/.test(t)));
-    const child = holder(breakdown, 'Sonnet 5.5 · high');
+    const child = holder(breakdown, 'Sonnet 5.6 · high');
     assert.ok(child.props.paddingLeft, 'indented');
   });
 
@@ -323,7 +323,7 @@ for (const surface of SURFACES) {
     assert.equal(byKey(breakdown, 'usage-compare').props.variant, 'primary');
     assert.ok(texts(breakdown).includes('What if'));
     assert.ok(texts(breakdown).includes('Routed'));
-    assert.ok(texts(breakdown).includes('Opus 5.5 · yours'));
+    assert.ok(texts(breakdown).includes('Opus 5.6 · yours'));
     assert.ok(card(tree, 'Trend'), 'the trend stays');
   });
 

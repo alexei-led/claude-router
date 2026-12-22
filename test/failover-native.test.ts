@@ -21,7 +21,7 @@ function session(
   file?: object,
   {
     failing = new Set<string>(),
-    model = 'claude-opus-5-5',
+    model = 'claude-opus-5-6',
     availableModels,
   }: { failing?: ReadonlySet<string>; model?: string; availableModels?: string[] } = {},
 ) {
@@ -135,14 +135,14 @@ test('a turn that ends on an overloaded model routes the next turn to another mo
   const { sent, toasts, held, request, store } = session($, on);
   await $.session.start({ cwd: '/fixture/project', surface: null, isInteractive: false });
   await request('t1');
-  expect(sent.at(-1)).toBe('claude-opus-5-5');
+  expect(sent.at(-1)).toBe('claude-opus-5-6');
   await $.classic.StopFailure({ error: 'billing_error' });
   expect(held()).toBeUndefined();
   expect((store.get('holds/plan') as { kind: string } | undefined)?.kind).toBe('balance');
   store.delete('holds/plan');
   await $.classic.StopFailure({ error: 'overloaded' });
-  expect(Object.keys(held() ?? {})).toEqual(['claude-opus-5-5']);
-  expect(toasts.at(-1)).toBe('Opus 5.5 held out of routing: overloaded, 5 min');
+  expect(Object.keys(held() ?? {})).toEqual(['claude-opus-5-6']);
+  expect(toasts.at(-1)).toBe('Opus 5.6 held out of routing: overloaded, 5 min');
   await request('t2');
   expect(sent.at(-1)).toBe('claude-haiku-5-5');
 });
@@ -209,7 +209,7 @@ test('a due probe that gets no reply is answered by another model in the same st
     efforts: ['high', 'max'],
   };
   const file = { models: { glm }, fallbacks: { opus: ['glm@max'] } };
-  const { sent, toasts, request, store } = session($, on, [], file, { failing: new Set(['claude-opus-5-5']) });
+  const { sent, toasts, request, store } = session($, on, [], file, { failing: new Set(['claude-opus-5-6']) });
   const now = Date.now();
   store.set('holds/plan', {
     kind: 'calendar',
@@ -221,9 +221,9 @@ test('a due probe that gets no reply is answered by another model in the same st
   });
   await $.session.start({ cwd: '/fixture/project', surface: null, isInteractive: false });
   await request('t1');
-  expect(sent).toEqual(['claude-opus-5-5', glm.id]);
+  expect(sent).toEqual(['claude-opus-5-6', glm.id]);
   expect((store.get('holds/plan') as { streak: number } | undefined)?.streak).toBe(2);
-  expect(toasts).toContain('Opus 5.5 still limited → Zai Org/GLM 5.3');
+  expect(toasts).toContain('Opus 5.6 still limited → Zai Org/GLM 5.3');
 });
 
 const SPEND_TEXT = "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit";
@@ -235,7 +235,7 @@ const START = { cwd: '/fixture/project', surface: null, isInteractive: false };
 // Supply that boundary event here to check the Router's behavior, not the CLI's event delivery or menu.
 test('a native Sonnet fallback that reports a spend cap leads to an approved independent model on the next turn', async ($, on) => {
   const sol = 'claude-sol-fixture';
-  const sonnet = 'claude-sonnet-5-5';
+  const sonnet = 'claude-sonnet-5-6';
   const account = 'synthetic-claude';
   const glm = {
     id: 'glm-5.3',
@@ -263,7 +263,7 @@ test('a native Sonnet fallback that reports a spend cap leads to an approved ind
   await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'error' });
   expectHeldUntilReset(store.get(`holds/${account}`));
   expect(held()).toBeUndefined();
-  expect(prompts).toEqual([rerunText('Sonnet 5.5', 'spend limit')]);
+  expect(prompts).toEqual([rerunText('Sonnet 5.6', 'spend limit')]);
   await request('t2');
   expect(sent).toEqual([sol, sonnet, glm.id]);
 });
@@ -273,10 +273,10 @@ test('a turn that a spend cap ends is run again, once, on another model', async 
   await $.session.start(START);
   await fail('t1', 'billing_error', SPEND_TEXT);
   expectHeldUntilReset(store.get('holds/work-claude'));
-  expect(prompts).toEqual([rerunText('Opus 5.5', 'spend limit')]);
+  expect(prompts).toEqual([rerunText('Opus 5.6', 'spend limit')]);
   expect(toasts).toContain('Retrying on another model: spend limit');
   await request('t2');
-  expect(sent.at(-1) === 'claude-opus-5-5').toBe(false);
+  expect(sent.at(-1) === 'claude-opus-5-6').toBe(false);
   expect(prompts.length).toBe(1);
 });
 
@@ -313,7 +313,7 @@ test('an aborted turn and a subagent’s failure are not run again', async ($, o
   await run('t2');
   await agentStep($);
   await $.classic.StopFailure({ error: 'overloaded', agent_id: 'a1' });
-  expect(Object.keys(held() ?? {})).toEqual(['claude-opus-5-5', 'claude-haiku-5-5']);
+  expect(Object.keys(held() ?? {})).toEqual(['claude-opus-5-6', 'claude-haiku-5-5']);
   await $.turn.complete({
     turnId: 'a1-t',
     agentId: 'a1',

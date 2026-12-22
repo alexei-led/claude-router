@@ -114,7 +114,7 @@ test('a repeated failure keeps the escalation choice and hold', () => {
 });
 
 test('the allowed wire effort determines capability before ranking, not after the move', () => {
-  const input = fixture({ wireHold: { model: 'claude-opus-5-5', effort: 'medium' } });
+  const input = fixture({ wireHold: { model: 'claude-opus-5-6', effort: 'medium' } });
   const result = proposeAutoRoute(input);
   const eligible = result.candidates.filter((c) => c.eligible && c.route.model !== 'fable');
   assert.ok(eligible.every((c) => c.route.effort === 'medium'));
@@ -124,7 +124,7 @@ test('the allowed wire effort determines capability before ranking, not after th
 });
 
 test('a wire hold cannot weaken the capability requirement on a model that takes per-step effort', () => {
-  const input = fixture({ wireHold: { model: 'claude-opus-5-5', effort: 'medium' } });
+  const input = fixture({ wireHold: { model: 'claude-opus-5-6', effort: 'medium' } });
   input.config.models.haiku.id = 'other-provider';
   assert.deepEqual(proposeAutoRoute(input).move.route, cheap);
 });

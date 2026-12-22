@@ -34,14 +34,14 @@ async function routeOf(text, { config = {}, answer = MICRO } = {}) {
 
 test('maxthink runs the top tier’s route although the classifier answered micro', async () => {
   const h = await routeOf('maxthink fix the flaky test');
-  assert.deepEqual(sent(h), ['claude-opus-5-5@xhigh']);
+  assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh']);
   assert.equal(h.loop().decision.keyword, 'maxthink');
   assert.equal(h.view().reason, 'maxthink');
 });
 
 for (const [mode, expected] of [
-  ['cost', 'claude-opus-5-5@high'],
-  ['quality', 'claude-opus-5-5@max'],
+  ['cost', 'claude-opus-5-6@high'],
+  ['quality', 'claude-opus-5-6@max'],
 ])
   test(`maxthink in ${mode} mode runs the top tier’s ${mode} route, unlike a pin`, async () => {
     const h = await routeOf('maxthink fix the flaky test', { config: { mode } });
@@ -51,7 +51,7 @@ for (const [mode, expected] of [
 test('a keyword turn keeps the activity the classifier gave', async () => {
   const code = jevResponse('low', { low: 1 }, 0, { code: 1 });
   const h = await routeOf('highthink add the endpoint', { config: { mode: 'cost' }, answer: code });
-  assert.deepEqual(sent(h), ['claude-sonnet-5-5@high']);
+  assert.deepEqual(sent(h), ['claude-sonnet-5-6@high']);
   assert.equal(h.loop().decision.activity, 'code');
 });
 
@@ -61,7 +61,7 @@ test('nothink runs the bottom tier although the classifier answered high', async
 });
 
 for (const [keyword, tier, route] of [
-  ['highthink', 'high', 'claude-opus-5-5@xhigh'],
+  ['highthink', 'high', 'claude-opus-5-6@xhigh'],
   ['lowthink', 'low', 'claude-haiku-5-5@high'],
 ])
   test(`${keyword} moves one tier from the router’s own pick`, async () => {
@@ -78,8 +78,8 @@ for (const [keyword, expected] of [
   test(`${keyword} keeps the router’s model and moves its effort one level`, async () => {
     const plain = await routeOf('Fix the flaky test', { answer: MEDIUM });
     const moved = await routeOf(`${keyword} fix the flaky test`, { answer: MEDIUM });
-    assert.deepEqual(sent(plain), ['claude-opus-5-5@medium']);
-    assert.deepEqual(sent(moved), [`claude-opus-5-5@${expected}`]);
+    assert.deepEqual(sent(plain), ['claude-opus-5-6@medium']);
+    assert.deepEqual(sent(moved), [`claude-opus-5-6@${expected}`]);
   });
 
 test('a keyword serves its turn’s tool steps, and the next turn routes as before it', async () => {
@@ -92,9 +92,9 @@ test('a keyword serves its turn’s tool steps, and the next turn routes as befo
   await run(h, 't3', 'Now rename the helper');
   assert.deepEqual(sent(h), [
     'claude-haiku-5-5@medium',
-    'claude-opus-5-5@xhigh',
-    'claude-opus-5-5@xhigh',
-    'claude-opus-5-5@xhigh',
+    'claude-opus-5-6@xhigh',
+    'claude-opus-5-6@xhigh',
+    'claude-opus-5-6@xhigh',
     'claude-haiku-5-5@medium',
   ]);
 });
@@ -103,7 +103,7 @@ test('a keyword in a task notification is not read', async () => {
   const h = await routeOf('Fix the flaky test');
   await run(h, 't2', 'maxthink background work finished', { origin: 'task-notification' });
   assert.equal(h.loop().decision.keyword, undefined);
-  assert.notEqual(sent(h).at(-1), 'claude-opus-5-5@xhigh');
+  assert.notEqual(sent(h).at(-1), 'claude-opus-5-6@xhigh');
 });
 
 test('a pin outranks a keyword', async () => {
@@ -184,7 +184,7 @@ for (const [keyword, warm, cold] of [
   ['lessthink', 'high', 'medium'],
 ]) {
   test(`${keyword} cannot use an excluded effort through a duplicate model alias`, async () => {
-    const id = 'claude-sonnet-5-5';
+    const id = 'claude-sonnet-5-6';
     const model = { id, billing: 'credits', input: 1000 };
     const h = setup(
       {

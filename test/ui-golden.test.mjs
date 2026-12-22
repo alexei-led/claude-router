@@ -108,13 +108,13 @@ function agentStore(agents) {
   return store;
 }
 const AGENTS = agentStore([
-  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-opus-5-5', 'claude-sonnet-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-sonnet-5-5', 'claude-sonnet-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-haiku-5-5', 'claude-sonnet-5-5'],
-  [13, 'pass:workflow', 'claude-opus-5-5', null],
+  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-opus-5-6', 'claude-sonnet-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-sonnet-5-6', 'claude-sonnet-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-haiku-5-5', 'claude-sonnet-5-6'],
+  [13, 'pass:workflow', 'claude-opus-5-6', null],
 ]);
 
 // A live reply whose cache rebuild cost more than the cheaper model saved.
@@ -164,7 +164,7 @@ const DECISIONS = [
     same: false,
     tier: 'medium',
     activity: 'code',
-    route: 'claude-sonnet-5-5@high',
+    route: 'claude-sonnet-5-6@high',
     reason: 'jump',
   },
   {
@@ -173,7 +173,7 @@ const DECISIONS = [
     origin: 'composer',
     err: 'timeout',
     tier: 'medium',
-    route: 'claude-sonnet-5-5@high',
+    route: 'claude-sonnet-5-6@high',
     reason: 'no-advice',
   },
 ];
@@ -193,11 +193,11 @@ for (const columns of [14, 20])
   });
 
 // A subagent's band is its own row: moved up, moved down, kept, passed through, failed, and without its record.
-const AGENT = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-5', move: 'down', choice: 'haiku' };
+const AGENT = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-6', move: 'down', choice: 'haiku' };
 const SUBAGENT_BANDS = {
   moved: { agent: AGENT },
-  'moved-up': { agent: { ...AGENT, routedModel: 'claude-opus-5-5', coreModel: 'claude-haiku-5-5', move: 'up' } },
-  kept: { agent: { ...AGENT, routedModel: 'claude-opus-5-5', move: null } },
+  'moved-up': { agent: { ...AGENT, routedModel: 'claude-opus-5-6', coreModel: 'claude-haiku-5-5', move: 'up' } },
+  kept: { agent: { ...AGENT, routedModel: 'claude-opus-5-6', move: null } },
   passed: { agent: { ...AGENT, move: null, pass: 'workflow' } },
   'core-failed': { agent: { ...AGENT, move: null, choice: 'core', failed: true } },
   'core-silent': { agent: { ...AGENT, move: null, choice: 'core' } },
@@ -221,7 +221,7 @@ const RUNNING = [
     id: 'a2',
     type: 'general-purpose',
     description: 'run tests',
-    record: { ...AGENT, routedModel: 'claude-sonnet-5-5', coreModel: 'claude-sonnet-5-5', move: null },
+    record: { ...AGENT, routedModel: 'claude-sonnet-5-6', coreModel: 'claude-sonnet-5-6', move: null },
   },
 ];
 const MORE_RUNNING = [...RUNNING, ...['a3', 'a4', 'a5'].map((id) => ({ ...RUNNING[0], id }))];
@@ -256,7 +256,7 @@ for (const columns of [100, 40]) {
 // The route line placed under a turn: a move down with its activity and the classifier's support, and a pinned turn.
 const ROUTE_LINES = {
   moved: {
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     effort: 'high',
     tier: 'medium',
     reason: 'downgrade',
@@ -364,8 +364,8 @@ const EXTRAS = {
   'now-activity-override': {
     tab: 'now',
     tier: 'low',
-    selectedModel: 'claude-sonnet-5-5',
-    actualModel: 'claude-sonnet-5-5',
+    selectedModel: 'claude-sonnet-5-6',
+    actualModel: 'claude-sonnet-5-6',
     effort: 'high',
     activity: 'code',
     reason: 'same-tier',
@@ -377,7 +377,7 @@ const EXTRAS = {
   'now-no-strip': { tab: 'now', usageSession: null, strip: null },
   'now-fallback': {
     tab: 'now',
-    actualModel: 'claude-sonnet-5-5',
+    actualModel: 'claude-sonnet-5-6',
     reason: 'native-fallback',
     routingMode: { mode: 'cost', source: 'session' },
     taskPhase: 'build',
@@ -403,7 +403,7 @@ const EXTRAS = {
     reason: 'downgrade-held',
     estimate: null,
     routeDetails: true,
-    pendingEffort: { id: 'claude-opus-5-5', effort: 'high', cache: 'shared' },
+    pendingEffort: { id: 'claude-opus-5-6', effort: 'high', cache: 'shared' },
     routeSnapshot: {
       engine: 'auto',
       route: 'haiku@high',
@@ -431,7 +431,7 @@ const EXTRAS = {
   'now-effort-only': { tab: 'now', subagentSession: null },
   'now-strip-many': { tab: 'now', strip: MANY_CELLS },
   'now-strip-restarted': { tab: 'now', strip: { ...RICH.strip, from: at(2026, 10, 13, 12) } },
-  'now-off': { tab: 'now', mode: 'manual', phase: 'manual', selectedModel: null, nativeModel: 'claude-opus-5-5' },
+  'now-off': { tab: 'now', mode: 'manual', phase: 'manual', selectedModel: null, nativeModel: 'claude-opus-5-6' },
   'now-unavailable': { tab: 'now', phase: 'unavailable', error: GATEWAY_SETTINGS, tier: null },
   'now-unavailable-plain': { tab: 'now', phase: 'unavailable', error: 'bad router.json', tier: null },
   'now-no-classifier-key': { tab: 'now', credentials: {} },
@@ -441,7 +441,7 @@ const EXTRAS = {
   'routes-warnings': {
     tab: 'routes',
     projectError: 'router.json: unknown model',
-    actualModel: 'claude-sonnet-5-5',
+    actualModel: 'claude-sonnet-5-6',
     credentials: {},
   },
   'routes-draft': { tab: 'routes', routeDraft: DRAFT, ...NOTICE },
@@ -574,7 +574,7 @@ for (const tab of TABS)
   });
 
 // Band rows that need a second row or no width.
-const NOT_A_TIER = { mode: 'manual', phase: 'manual', nativeModel: 'claude-sonnet-5-5', reason: NOT_A_TIER_REASON };
+const NOT_A_TIER = { mode: 'manual', phase: 'manual', nativeModel: 'claude-sonnet-5-6', reason: NOT_A_TIER_REASON };
 const BAND_EXTRAS = {
   'detail-effort-only': {
     config: EFFORT_ONLY,
@@ -590,10 +590,10 @@ const BAND_EXTRAS = {
   'detail-not-a-tier': { view: { ...NOT_A_TIER, bandDetail: true }, usage: CLAUDE },
   'routed-unbounded': { view: { ...ROUTED, ...SESSION_RECORDS, bandDetail: true }, usage: CLAUDE, columns: null },
   'off-unbounded': { view: NOT_A_TIER, columns: null },
-  held: { config: CHAINED, view: { ...ROUTED, ...HELD, selectedModel: 'claude-sonnet-5-5' }, usage: CLAUDE },
+  held: { config: CHAINED, view: { ...ROUTED, ...HELD, selectedModel: 'claude-sonnet-5-6' }, usage: CLAUDE },
   'held-narrow': {
     config: CHAINED,
-    view: { ...ROUTED, ...HELD, selectedModel: 'claude-sonnet-5-5' },
+    view: { ...ROUTED, ...HELD, selectedModel: 'claude-sonnet-5-6' },
     usage: CLAUDE,
     columns: 60,
   },

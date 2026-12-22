@@ -5,8 +5,8 @@ import { lineId } from '../lib/route-line.mjs';
 import { byKey, CONFIG, controls, drain, harness, JEV_KEY, step, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
-const SONNET = 'claude-sonnet-5-5';
-const OPUS = 'claude-opus-5-5';
+const SONNET = 'claude-sonnet-5-6';
+const OPUS = 'claude-opus-5-6';
 const TURN = 'hard-turn';
 const ADVICE = 'Check that the import path clears the cache.';
 const COLUMNS = 96;

@@ -45,16 +45,16 @@ test('two entries cannot claim the same normalized id', () => {
 });
 
 test('capability exists only for an effort a source measured', () => {
-  assert.deepEqual(Object.keys(EVIDENCE['claude-opus-5-5'].capability).sort(), ['high', 'max']);
-  assert.equal(EVIDENCE['claude-opus-5-5'].capability.medium, undefined);
-  assert.equal(EVIDENCE['claude-opus-5-5'].capability.xhigh, undefined);
-  assert.equal(EVIDENCE['claude-opus-5-5'].capability.low, undefined);
+  assert.deepEqual(Object.keys(EVIDENCE['claude-opus-5-6'].capability).sort(), ['high', 'max']);
+  assert.equal(EVIDENCE['claude-opus-5-6'].capability.medium, undefined);
+  assert.equal(EVIDENCE['claude-opus-5-6'].capability.xhigh, undefined);
+  assert.equal(EVIDENCE['claude-opus-5-6'].capability.low, undefined);
 
   assert.deepEqual(Object.keys(EVIDENCE['claude-haiku-5-5'].capability).sort(), ['high', 'max']);
   assert.equal(EVIDENCE['claude-haiku-5-5'].capability.medium, undefined);
 
-  assert.deepEqual(Object.keys(EVIDENCE['claude-sonnet-5-5'].capability).sort(), ['high', 'max', 'xhigh']);
-  assert.equal(EVIDENCE['claude-sonnet-5-5'].capability.low, undefined);
+  assert.deepEqual(Object.keys(EVIDENCE['claude-sonnet-5-6'].capability).sort(), ['high', 'max', 'xhigh']);
+  assert.equal(EVIDENCE['claude-sonnet-5-6'].capability.low, undefined);
 
   // LiveBench is model-level: it fills only a model with `efforts: []`, and only its default cell.
   assert.deepEqual(Object.keys(EVIDENCE['mimo-v2.6-pro'].capability), ['default']);
@@ -79,14 +79,14 @@ test('a malformed terminal-bench row is skipped, not scored', () => {
   const parsed = parseTerminalBench({
     fields: ['model_id', 'm_accuracy'],
     rows: [
-      { model_id: 'anthropic/claude-opus-5-5', m_accuracy: 64.85, reasoning_effort: 'max', role: 'router' },
+      { model_id: 'anthropic/claude-opus-5-6', m_accuracy: 64.85, reasoning_effort: 'max', role: 'router' },
       { model_id: '', m_accuracy: 50, reasoning_effort: 'max', role: 'router' },
       { model_id: 'ghost', m_accuracy: 'high', reasoning_effort: 'max', role: 'router' },
       { model_id: 'ghost-2', m_accuracy: 50, reasoning_effort: 'max' },
     ],
   });
   assert.equal(parsed.rows.length, 1);
-  assert.equal(parsed.rows[0].id, 'anthropic/claude-opus-5-5');
+  assert.equal(parsed.rows[0].id, 'anthropic/claude-opus-5-6');
   assert.equal(parsed.warnings.length, 3);
 });
 
@@ -118,7 +118,7 @@ test('a malformed LMArena row is skipped, not turned into a benchmark', () => {
 
 test('a display name states an effort only when it carries one', () => {
   for (const [name, effort] of [
-    ['Claude Opus 5.5 (High)', 'high'],
+    ['Claude Opus 5.6 (High)', 'high'],
     ['Claude Fable 5.2 (xHigh)', 'xhigh'],
     ['Claude Fable 5.2 (Max, Default Fallback)', 'max'],
     ['DeepSeek-V4-Flash', null],

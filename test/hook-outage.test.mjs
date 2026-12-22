@@ -4,7 +4,7 @@ import { replayAuto, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
 const LOW = jevResponse('low', { micro: 0, low: 0.97, medium: 0.03, high: 0, uncertain: 0 });
 const MEDIUM = jevResponse('medium', { micro: 0, low: 0.03, medium: 0.97, high: 0, uncertain: 0 });

@@ -12,9 +12,9 @@ import { ELEMENTS, quiet } from './harness.mjs';
 const ROUTER_BUTTON_COLUMNS = 8;
 const SIXTY_COLUMNS = 60 - ROUTER_BUTTON_COLUMNS;
 const routes = [
-  ['low', 'claude-sonnet-5-5', 'medium'],
-  ['medium', 'claude-opus-5-5', 'medium'],
-  ['high', 'claude-opus-5-5', 'xhigh'],
+  ['low', 'claude-sonnet-5-6', 'medium'],
+  ['medium', 'claude-opus-5-6', 'medium'],
+  ['high', 'claude-opus-5-6', 'xhigh'],
 ];
 
 test('a 60-column band keeps the missing-credential warning and Set up beside the Router button for every classifier and route', () => {
@@ -39,7 +39,7 @@ test('a 60-column band keeps the missing-credential warning and Set up beside th
 });
 
 test('the engine shows as a chip only when it is not the table default; the routing mode always does', () => {
-  const view = { mode: 'auto', phase: 'routed', tier: 'medium', selectedModel: 'claude-opus-5-5', effort: 'medium' };
+  const view = { mode: 'auto', phase: 'routed', tier: 'medium', selectedModel: 'claude-opus-5-6', effort: 'medium' };
   const chips = (config, routingMode = undefined) =>
     bandSegments(config, { ...view, routingMode }, null, quiet)
       .flatMap((s) => s.parts)
@@ -55,8 +55,8 @@ test('the engine shows as a chip only when it is not the table default; the rout
 });
 
 test('the profile shows as a chip before the engine and mode, and drops before them when the band is narrow', () => {
-  const routed = { mode: 'auto', phase: 'routed', tier: 'low', selectedModel: 'claude-sonnet-5-5', effort: 'medium' };
-  const ready = { mode: 'auto', phase: 'ready', nativeModel: 'claude-sonnet-5-5' };
+  const routed = { mode: 'auto', phase: 'routed', tier: 'low', selectedModel: 'claude-sonnet-5-6', effort: 'medium' };
+  const ready = { mode: 'auto', phase: 'ready', nativeModel: 'claude-sonnet-5-6' };
   const chips = (config, view, columns = Infinity) =>
     fitSegments(bandSegments(config, view, null, quiet), columns)
       .flatMap((s) => s.parts)
@@ -73,14 +73,14 @@ test('the profile shows as a chip before the engine and mode, and drops before t
 
 test('a wide band shows the warning, the route kept and the reason', () => {
   const config = { ...DEFAULTS, classifier: 'clef-flash' };
-  const view = { mode: 'auto', phase: 'routed', tier: 'medium', selectedModel: 'claude-opus-5-5', effort: 'medium' };
+  const view = { mode: 'auto', phase: 'routed', tier: 'medium', selectedModel: 'claude-opus-5-6', effort: 'medium' };
   const text = (error) =>
     fitSegments(bandSegments(config, { ...view, error, reason: 'no-advice' }, null, quiet), 112)
       .flatMap((s) => s.parts)
       .map((p) => (p.button ? `[${p.button.label}]` : partGlyphs(p)))
       .join(' ');
-  assert.match(text('missing-account'), /⚠ Clef Flash: no account ID \[Set up\].*Opus 5\.5 {2}· medium.*= no advice/);
-  assert.match(text('timeout'), /⚠ Clef Flash timed out \[Details\].*Opus 5\.5 {2}· medium.*= no advice/);
+  assert.match(text('missing-account'), /⚠ Clef Flash: no account ID \[Set up\].*Opus 5\.6 {2}· medium.*= no advice/);
+  assert.match(text('timeout'), /⚠ Clef Flash timed out \[Details\].*Opus 5\.6 {2}· medium.*= no advice/);
 });
 
 const line = (segments) =>
@@ -91,11 +91,11 @@ const line = (segments) =>
 const plain = (priority, ...texts) => ({ priority, parts: texts.map((text) => ({ text, style: {} })) });
 
 test('an unavailable router keeps the model it runs and Fix first, then says why', () => {
-  const view = { mode: 'auto', phase: 'unavailable', nativeModel: 'claude-opus-5-5', nativeEffort: 'xhigh' };
+  const view = { mode: 'auto', phase: 'unavailable', nativeModel: 'claude-opus-5-6', nativeEffort: 'xhigh' };
   for (const [error, expected] of [
-    ['bad router.json', '✕ Opus 5.5 · xhigh [Fix]routing unavailablebad router.json'],
-    [GATEWAY_SETTINGS, '✕ Opus 5.5 · xhigh [Fix]routing unavailablev0.8 gateway settings remain'],
-    [null, '✕ Opus 5.5 · xhigh [Fix]routing unavailableunknown error'],
+    ['bad router.json', '✕ Opus 5.6 · xhigh [Fix]routing unavailablebad router.json'],
+    [GATEWAY_SETTINGS, '✕ Opus 5.6 · xhigh [Fix]routing unavailablev0.8 gateway settings remain'],
+    [null, '✕ Opus 5.6 · xhigh [Fix]routing unavailableunknown error'],
   ])
     assert.equal(line(bandSegments(DEFAULTS, { ...view, error }, null, quiet)), expected);
 });
@@ -124,16 +124,16 @@ const modeBands = {
       mode: 'auto',
       phase: 'routed',
       tier: 'high',
-      selectedModel: 'claude-opus-5-5',
+      selectedModel: 'claude-opus-5-6',
       effort: 'xhigh',
       reason: 'jump',
     },
-    reading: '▂▄▆█ Opus 5.5 · xhigh',
+    reading: '▂▄▆█ Opus 5.6 · xhigh',
     control: { key: 'band-manual', label: 'Turn off', row: 'hover' },
   },
   manual: {
-    view: { mode: 'manual', phase: 'manual', nativeModel: 'claude-sonnet-5-5', reason: 'model selected manually' },
-    reading: '○ Sonnet 5.5 [ Turn on ]',
+    view: { mode: 'manual', phase: 'manual', nativeModel: 'claude-sonnet-5-6', reason: 'model selected manually' },
+    reading: '○ Sonnet 5.6 [ Turn on ]',
     control: { key: 'band-auto', label: 'Turn on', row: 'main' },
   },
 };
@@ -148,7 +148,7 @@ test('each mode draws one mode control, on one row, and the band fits at 60, 80 
       assert.ok(drawn(main).length <= columns, `${name}: ${drawn(main)}`);
       assert.ok(hover.props.left + drawn(hover).length <= columns, `${name}: ${drawn(hover)}`);
       assert.ok(drawn(main).startsWith(reading), name);
-      if (mode === 'manual') assert.match(drawn(main), /Sonnet 5\.5/, name);
+      if (mode === 'manual') assert.match(drawn(main), /Sonnet 5\.6/, name);
       const modeButtons = (row) => buttonsOf(row).filter((b) => b.key === 'band-auto' || b.key === 'band-manual');
       assert.deepEqual(
         modeButtons(control.row === 'main' ? main : hover).map((b) => [b.key, b.label]),
@@ -204,8 +204,8 @@ test('a narrow two-row band keeps 1 row beside Turn off, the only way back to on
 test('a narrow manual band drops the explanation, then cuts the model, and keeps Turn on', () => {
   const { view } = modeBands.manual;
   for (const [columns, expected] of [
-    [80, '○ Sonnet 5.5 [ Turn on ]   routing off · /model  [ Router ]'],
-    [52, '○ Sonnet 5.5 [ Turn on ]  [ Router ]'],
+    [80, '○ Sonnet 5.6 [ Turn on ]   routing off · /model  [ Router ]'],
+    [52, '○ Sonnet 5.6 [ Turn on ]  [ Router ]'],
     [30, '○ Sonnet … [ Turn on ]  Router'],
   ]) {
     const main = renderBand(ELEMENTS, DEFAULTS, view, null, { columns }, quiet).props.children[0];
@@ -275,14 +275,14 @@ const activityBand = {
       mode: 'auto',
       phase: 'routed',
       tier: 'low',
-      selectedModel: 'claude-sonnet-5-5',
+      selectedModel: 'claude-sonnet-5-6',
       effort: 'medium',
       activity: 'code',
       reason: 'upgrade',
       estimate: { threshold: 0.79, upgradeMass: 0.82 },
     },
     label: 'code',
-    route: 'Sonnet 5.5 · medium',
+    route: 'Sonnet 5.6 · medium',
     reason: '↑ needs stronger',
   },
 };
@@ -325,7 +325,7 @@ test('an activity move names the activity once, in its reason', () => {
     ['activity-down', '↓ code'],
   ]) {
     const text = line(fitSegments(bandSegments(config, { ...view, reason }, null, quiet), 120));
-    assert.ok(text.startsWith(`▂▄▆█ Sonnet 5.5 · medium${said}`), text);
+    assert.ok(text.startsWith(`▂▄▆█ Sonnet 5.6 · medium${said}`), text);
     assert.equal(text.split('code').length - 1, 1, text);
   }
 });
@@ -364,15 +364,15 @@ test('activity moves name their activity in the band and the switch toast', () =
     ],
   ])
     assert.equal(reasonOf(view), expected, JSON.stringify(view));
-  const sonnet = { model: 'claude-sonnet-5-5', effort: 'medium' };
+  const sonnet = { model: 'claude-sonnet-5-6', effort: 'medium' };
   const haiku = { model: 'claude-haiku-5-5', effort: 'high' };
   assert.equal(
     switchToast(config, sonnet, { ...haiku, reason: 'activity-down', activity: 'ops' }, null),
-    'Model changed: Sonnet 5.5 · medium → Haiku 5.5 · high · ↓ ops',
+    'Model changed: Sonnet 5.6 · medium → Haiku 5.5 · high · ↓ ops',
   );
   assert.equal(
     switchToast(config, haiku, { ...sonnet, reason: 'upgrade', activity: 'code' }, null),
-    'Model changed: Haiku 5.5 · high → Sonnet 5.5 · medium · ↑ needs stronger',
+    'Model changed: Haiku 5.5 · high → Sonnet 5.6 · medium · ↑ needs stronger',
   );
 });
 
@@ -402,7 +402,7 @@ test('in cost, the band says when the mode changed only the effort of the route 
     mode: 'auto',
     phase: 'routed',
     tier: 'high',
-    selectedModel: 'claude-opus-5-5',
+    selectedModel: 'claude-opus-5-6',
     effort: 'high',
     activity: 'code',
     reason: 'upgrade',
@@ -475,11 +475,11 @@ test('a model held out names who holds it and until when in the band, the plain 
 });
 
 test('the toast of a switch to a fallback names the holder and its end before the route that runs', () => {
-  const opus = { model: 'claude-opus-5-5', effort: 'medium' };
+  const opus = { model: 'claude-opus-5-6', effort: 'medium' };
   const glm = { model: 'glm-5.4[1m]', effort: 'max', reason: 'model-held' };
   assert.equal(
     switchToast(DEFAULTS, opus, glm, null, 'Claude plan 5h limit · back 19:00'),
     'Claude plan 5h limit · back 19:00 → GLM 5.4 · max',
   );
-  assert.equal(switchToast(DEFAULTS, opus, glm, null), 'Model changed: Opus 5.5 · medium → GLM 5.4 · max · ! held out');
+  assert.equal(switchToast(DEFAULTS, opus, glm, null), 'Model changed: Opus 5.6 · medium → GLM 5.4 · max · ! held out');
 });

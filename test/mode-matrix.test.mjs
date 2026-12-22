@@ -63,7 +63,7 @@ const GOLDEN = {
 // Cells (of 40) where each mode routes differently from balanced: every one but micro's 8.
 const DIFFERING = { defaults: { cost: 32, quality: 24 }, 'opus-high': { cost: 32, quality: 24 } };
 // A session already on a routed model: Opus runs medium in both profiles, and the cost table runs it only at high.
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const DIFFERING_ON_OPUS = { defaults: { cost: 32, quality: 28 }, 'opus-high': { cost: 32, quality: 28 } };
 
 const pairOf = (d) => `${d.route.model}/${d.route.effort}`;

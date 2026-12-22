@@ -81,7 +81,7 @@ try {
     [
       '-p',
       '--model',
-      'claude-sonnet-5-5',
+      'claude-sonnet-5-6',
       '--tools',
       'Bash',
       '--permission-mode',

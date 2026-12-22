@@ -84,7 +84,7 @@ test('full failure fingerprints distinguish test failures inside the Mod engine'
 test('observed-only replies render in native terminal and desktop Usage panes', async ($, on) => {
   mock.store(on);
   on('session.id', () => ({ value: 'observed-only-ui' }));
-  on('session.model', () => ({ value: 'claude-sonnet-5-5' }));
+  on('session.model', () => ({ value: 'claude-sonnet-5-6' }));
   on('session.usage', () => ({ value: { context: { tokens: 1000 }, rateLimits: [] } }));
   on('ui.log', () => ({ value: undefined }));
   const now = Date.now();
@@ -97,7 +97,7 @@ test('observed-only replies render in native terminal and desktop Usage panes', 
         activity: 'code',
         tier: 'low',
         route: 'claude-haiku-5-5@high',
-        yours: 'claude-sonnet-5-5',
+        yours: 'claude-sonnet-5-6',
         reply: null,
         replies: {},
         observedUsd: 0.42,
@@ -109,7 +109,7 @@ test('observed-only replies render in native terminal and desktop Usage panes', 
   let view: PluginState['router']['view'] = {
     phase: 'routed',
     mode: 'auto',
-    nativeModel: 'claude-sonnet-5-5',
+    nativeModel: 'claude-sonnet-5-6',
     credentials: { jev: null },
     usageSession: usage,
     usageStore: usage,
@@ -148,7 +148,7 @@ test('observed-only replies render in native terminal and desktop Usage panes', 
 test('terminal and desktop panes show observed usage, cost scenarios and native controls', async ($, on) => {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-controls' }));
-  on('session.model', () => ({ value: 'claude-sonnet-5-5' }));
+  on('session.model', () => ({ value: 'claude-sonnet-5-6' }));
   on('session.usage', () => ({
     value: {
       startedAt: 0,
@@ -161,7 +161,7 @@ test('terminal and desktop panes show observed usage, cost scenarios and native 
   let view: PluginState['router']['view'] = {
     phase: 'routed',
     mode: 'auto',
-    nativeModel: 'claude-sonnet-5-5',
+    nativeModel: 'claude-sonnet-5-6',
     selectedModel: 'claude-haiku-5-5',
     actualModel: 'claude-haiku-5-5',
     effort: null,
@@ -289,7 +289,7 @@ test('unknown readings remain unknown and the band preserves other Mods', async 
   on('env.get', { name: 'JEV_ROUTER_MODE' }, () => ({ value: undefined }));
   mock.store(on);
   on('session.id', () => ({ value: 'ui-empty' }));
-  on('session.model', () => ({ value: 'claude-sonnet-5-5' }));
+  on('session.model', () => ({ value: 'claude-sonnet-5-6' }));
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }));
   on('state.get', { plugin: 'router', key: 'view' }, () => ({ value: { value: undefined, version: 0 } }));
   on('ui.render', () => ({ type: 'Text', props: {}, children: ['other mod'] }));

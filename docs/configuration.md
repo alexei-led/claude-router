@@ -136,7 +136,7 @@ This runs `low` on Sonnet at the session's effort:
 { "routes": { "low": { "model": "sonnet", "effort": null } } }
 ```
 
-No default route runs Claude Fable 5.2. Its input and output prices are twice those of Opus 5.5. It [requires 30-day data retention](https://platform.claude.com/docs/en/models/fable-5-2/overview). To use it for the hardest work:
+No default route runs Claude Fable 5.2. Its input and output prices are twice those of Opus 5.6. It [requires 30-day data retention](https://platform.claude.com/docs/en/models/fable-5-2/overview). To use it for the hardest work:
 
 ```json
 { "routes": { "high": { "model": "fable", "effort": "high" } } }
@@ -182,8 +182,8 @@ USD per million tokens, from [`lib/prices.mjs`](../lib/prices.mjs). They feed es
 | Model | Input | Output | Cache read | `strength` |
 | --- | ---: | ---: | ---: | ---: |
 | Claude Fable 5.2 (`fable`) | 8 | 40 | 0.2 | 4 |
-| Claude Opus 5.5 (`opus`) | 4 | 20 | 0.2 | 3 |
-| Claude Sonnet 5.5 (`sonnet`) | 2 | 10 | 0.1 | 2 |
+| Claude Opus 5.6 (`opus`) | 4 | 20 | 0.2 | 3 |
+| Claude Sonnet 5.6 (`sonnet`) | 2 | 10 | 0.1 | 2 |
 | Claude Haiku 5.5 (`haiku`) | 0.1 | 0.5 | 0.01 | 1 |
 | DeepSeek Flash | 0.3 | 1.2 | 0.006 | 1 |
 | GLM-5.4 | 1.4 | 4.4 | 0.26 | 2 |

@@ -4,8 +4,8 @@ import { replayEffortFirst, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, press, start, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, T0, user } from './helpers.mjs';
 
-const native = 'claude-opus-5-5';
-const sonnet = 'claude-sonnet-5-5';
+const native = 'claude-opus-5-6';
+const sonnet = 'claude-sonnet-5-6';
 const incoming = { ...step, model: native, effort: 'xhigh' };
 const low = jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce');
 const medium = jevResponse('medium', { medium: 1 }, 1, { code: 1 }, 'produce');

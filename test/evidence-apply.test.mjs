@@ -281,7 +281,7 @@ test('bundled seeding keeps unsupported efforts unknown and local or declared po
     limited: model({ id: 'gpt-6.2-sol', efforts: ['low', 'high'] }),
     cleared: model({ id: 'gpt-6.2-sol', efforts: ['max'] }),
     local: model({ id: 'gpt-6.2-astra', efforts: ['max'] }),
-    unrelated: model({ id: 'claude-sonnet-5-5', efforts: ['high'] }),
+    unrelated: model({ id: 'claude-sonnet-5-6', efforts: ['high'] }),
   });
   const seeded = applyBundledEvidence(base, { models: { cleared: { capability: {} } } });
   assert.deepEqual(seeded.models.limited.capability, {});

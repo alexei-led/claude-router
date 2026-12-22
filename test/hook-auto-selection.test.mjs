@@ -19,7 +19,7 @@ async function open(file = {}, previous, local) {
   const h = harness(JEV_KEY, previous?.preferences);
   h.files.set(CONFIG, JSON.stringify(file));
   if (local) h.files.set('/fixture/project/.claude/router.local.json', JSON.stringify(local));
-  h.model('claude-sonnet-5-5');
+  h.model('claude-sonnet-5-6');
   answering(h, jevResponse('low', { low: 0.55, micro: 0.4, medium: 0.05 }, 0, { code: 1 }, 'produce'));
   await h.event('session.start', { cwd: '/fixture' });
   return h;
@@ -27,7 +27,7 @@ async function open(file = {}, previous, local) {
 async function send(h) {
   h.messages(async () => [user('One edit.')]);
   await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', effort: 'xhigh' }));
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-6', effort: 'xhigh' }));
   return h.loop().decision.auto?.policy ?? 'classic';
 }
 for (const ui of ['command', 'pane'])

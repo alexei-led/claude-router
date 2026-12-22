@@ -30,7 +30,7 @@ function facts({
   tokens = 20_000,
   output = 0,
   failure = null,
-  servedBy = 'claude-sonnet-5-5',
+  servedBy = 'claude-sonnet-5-6',
   effort = null,
   extraModels = {},
   effortSplits = false,
@@ -170,7 +170,7 @@ test('before the first measured reply one vote moves up or down; the mass bars a
     [
       'fresh downgrade to a cold credits model above the cap',
       haikuMetered,
-      history(false, { lastRoute: 'high', tokens: 300_000, servedBy: 'claude-opus-5-5', effort: 'xhigh' }),
+      history(false, { lastRoute: 'high', tokens: 300_000, servedBy: 'claude-opus-5-6', effort: 'xhigh' }),
       advice('low', { low: 0.99 }),
       ['high', 'cash-gate'],
     ],
@@ -211,7 +211,7 @@ test('a cold metered model above the cash cap is gated, which only a user-billed
     [
       'a downgrade stays on the incumbent',
       haikuMetered,
-      facts({ lastRoute: 'high', tokens: 300_000, servedBy: 'claude-opus-5-5', effort: 'xhigh' }),
+      facts({ lastRoute: 'high', tokens: 300_000, servedBy: 'claude-opus-5-6', effort: 'xhigh' }),
       [downgrade, downgrade],
       'high',
     ],
@@ -236,7 +236,7 @@ test('a blocked downgrade stays on the incumbent even when a plan tier ranks abo
   const haikuMetered = loadConfig({
     userFile: { models: { haiku: { billing: 'credits', input: 10, longContext: null } } },
   });
-  const f = facts({ lastRoute: 'medium', tokens: 300_000, servedBy: 'claude-opus-5-5', effort: 'medium' });
+  const f = facts({ lastRoute: 'medium', tokens: 300_000, servedBy: 'claude-opus-5-6', effort: 'medium' });
   const downgrade = advice('low', { low: 0.99 });
   const d = runTurns(f, [downgrade, downgrade], initialState(), haikuMetered).at(-1);
   assert.deepEqual([d.tier, d.reason], ['medium', 'cash-gate']);
@@ -281,7 +281,7 @@ test('a metered model warm at the routed effort passes the cash gate; warm at an
     facts({
       tokens: 300_000,
       effortSplits,
-      extraModels: served('claude-opus-5-5', { tokens: 300_000, ttl: '5m', at: T0, effort, effortSplits }).models,
+      extraModels: served('claude-opus-5-6', { tokens: 300_000, ttl: '5m', at: T0, effort, effortSplits }).models,
     });
   const high = [advice('high', { high: 0.97 })];
   for (const [effort, cfg, reason] of [
@@ -332,12 +332,12 @@ test('the default micro to low upgrade is effort-only on Haiku: free on a shared
 test('a downgrade to a candidate colder than the incumbent raises the bar by its cache write, as an upgrade tax does', () => {
   const votes = [advice('low', { low: 0.92, high: 0.08 }), advice('low', { low: 0.92, high: 0.08 })];
 
-  const sonnetWarmOpusCold = facts({ lastRoute: 'medium', servedBy: 'claude-sonnet-5-5' });
+  const sonnetWarmOpusCold = facts({ lastRoute: 'medium', servedBy: 'claude-sonnet-5-6' });
   const [, warm] = runTurns(sonnetWarmOpusCold, votes, initialState(), sonnetLow);
   assert.equal(warm.reason, 'downgrade');
   assert.equal(warm.estimate.threshold, config.policy.downgradeMass);
 
-  const coldCandidate = facts({ lastRoute: 'medium', servedBy: 'claude-opus-5-5', effort: 'medium', tokens: 100_000 });
+  const coldCandidate = facts({ lastRoute: 'medium', servedBy: 'claude-opus-5-6', effort: 'medium', tokens: 100_000 });
   const [, cold] = runTurns(coldCandidate, votes, initialState(), sonnetLow);
   assert.equal(cold.reason, 'downgrade-pending');
   assert.ok(cold.estimate.threshold > config.policy.downgradeMass);
@@ -347,7 +347,7 @@ test('a downgrade to a candidate colder than the incumbent raises the bar by its
 test('a downgrade lands on the cheapest tier the whole answer supports, at or above the choice', () => {
   const run = (probabilities, f) =>
     runTurns(f, [advice('micro', probabilities), advice('micro', probabilities)], initialState(), sonnetLow)[1];
-  const onOpus = facts({ lastRoute: 'high', servedBy: 'claude-opus-5-5', effort: 'xhigh', tokens: 100_000 });
+  const onOpus = facts({ lastRoute: 'high', servedBy: 'claude-opus-5-6', effort: 'xhigh', tokens: 100_000 });
   for (const [name, probabilities, f, tier, reason] of [
     ['micro alone clears the bar', { micro: 0.95, low: 0.05 }, facts({ lastRoute: 'high' }), 'micro', 'downgrade'],
     [
@@ -377,8 +377,8 @@ test('a downgrade lands on the cheapest tier the whole answer supports, at or ab
   }
 });
 
-const opusWarm = { lastRoute: 'high', servedBy: 'claude-opus-5-5', effort: 'xhigh', tokens: 100_000, output: 4_000 };
-const sonnetWarm = served('claude-sonnet-5-5', { tokens: 100_000, output: 4_000, at: T0 }).models;
+const opusWarm = { lastRoute: 'high', servedBy: 'claude-opus-5-6', effort: 'xhigh', tokens: 100_000, output: 4_000 };
+const sonnetWarm = served('claude-sonnet-5-6', { tokens: 100_000, output: 4_000, at: T0 }).models;
 const unpriced = (fields = {}) =>
   loadConfig({
     userFile: {
@@ -528,7 +528,7 @@ test('the return rule in shadow decides as without it and records the tier that 
     decide({
       config: loadConfig({ userFile: { policy: { returnRule, downgradeVotes: 1 } } }),
       facts: {
-        ...facts({ lastRoute: 'high', tokens: 150_000, servedBy: 'claude-opus-5-5' }),
+        ...facts({ lastRoute: 'high', tokens: 150_000, servedBy: 'claude-opus-5-6' }),
         requests: 5,
       },
       advice: advice('low', { low: 0.91, high: 0.09 }),

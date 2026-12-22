@@ -11,7 +11,7 @@ const spawnInput = (extra = {}) => ({
   description: 'Locate cache key',
   subagentType: 'Explore',
   provider: ENGINE,
-  parentModel: 'claude-opus-5-5',
+  parentModel: 'claude-opus-5-6',
   permissionMode: 'default',
   background: false,
   fork: false,
@@ -73,7 +73,7 @@ test('a forced subagent model is recorded instead of the unapplied Router pick',
   h.env.set('CLAUDE_CODE_SUBAGENT_MODEL_FORCE', '1');
   const model = 'claude-haiku-5-5';
   const { answer, sent } = await h.spawn(spawnInput({ subagentType: 'general-purpose' }), { model, agentId: 'a1' });
-  assert.equal(sent.model, 'claude-opus-5-5');
+  assert.equal(sent.model, 'claude-opus-5-6');
   assert.equal(answer.model, model);
   await finish(h, 'a1', model);
   const counts = routedOf(h, 'general-purpose');
@@ -132,9 +132,9 @@ test('a fork, a workflow agent, an explicit model, a teammate, a pinned agent an
   ];
   for (const [i, [reason, input]] of cases.entries()) {
     const agentId = `p${i}`;
-    const { sent } = await h.spawn(input, { model: 'claude-opus-5-5', agentId });
+    const { sent } = await h.spawn(input, { model: 'claude-opus-5-6', agentId });
     assert.equal(sent, input, `${reason} ${input.subagentType}`);
-    await finish(h, agentId, 'claude-opus-5-5');
+    await finish(h, agentId, 'claude-opus-5-6');
   }
   const { passed } = kept(h);
   assert.deepEqual(Object.fromEntries(Object.entries(passed).map(([reason, counts]) => [reason, counts.agents])), {
@@ -146,17 +146,17 @@ test('a fork, a workflow agent, an explicit model, a teammate, a pinned agent an
     unknown: 1,
     unlisted: 1,
   });
-  assert.ok(passed.workflow.models['claude-opus-5-5'].usd > 0);
+  assert.ok(passed.workflow.models['claude-opus-5-6'].usd > 0);
 });
 
 test('an agent that inherits, names no model or allows routing is classified from its installed definition', async () => {
   const h = await started();
   installCcThingz(h, { model: 'haiku', modelRouting: 'auto' });
   answering(h, HARD);
-  assert.equal((await h.spawn(ccThingz('dev-flow:engineer'))).sent.model, 'claude-opus-5-5');
+  assert.equal((await h.spawn(ccThingz('dev-flow:engineer'))).sent.model, 'claude-opus-5-6');
   const { sent } = await h.spawn(ccThingz('discovery:runner'), (e) => ({ model: e.model, agentId: 'r1' }));
-  assert.equal(sent.model, 'claude-opus-5-5');
-  await finish(h, 'r1', 'claude-opus-5-5');
+  assert.equal(sent.model, 'claude-opus-5-6');
+  await finish(h, 'r1', 'claude-opus-5-6');
   // Without the router the runner runs on its own Haiku: that is core's side of the comparison.
   const runner = routedOf(h, 'discovery:runner');
   assert.ok(runner.usd > runner.coreUsd);
@@ -165,12 +165,12 @@ test('an agent that inherits, names no model or allows routing is classified fro
   user.files.set('/fixture/team/agents/helper.md', '---\nname: helper\n---\n');
   answering(user, HARD);
   const helper = spawnInput({ subagentType: 'helper', provider: { plugin: 'user', tier: 'user' } });
-  assert.equal((await user.spawn(helper)).sent.model, 'claude-opus-5-5');
+  assert.equal((await user.spawn(helper)).sent.model, 'claude-opus-5-6');
 });
 
 test('a listed plugin agent is routed by its listing', async () => {
   const h = await started({ subagents: { types: { 'dev-flow:reviewer': 'sonnet' } } });
-  assert.equal((await h.spawn(ccThingz('dev-flow:reviewer'))).sent.model, 'claude-sonnet-5-5');
+  assert.equal((await h.spawn(ccThingz('dev-flow:reviewer'))).sent.model, 'claude-sonnet-5-6');
 });
 
 test('a classify type asks with masked task text alone and runs a clearly hard task on heavy', async () => {
@@ -183,7 +183,7 @@ test('a classify type asks with masked task text alone and runs a clearly hard t
       prompt: 'Design the cache layer.\nCACHE_KEY=spawn-fixture',
     }),
   );
-  assert.equal(sent.model, 'claude-opus-5-5');
+  assert.equal(sent.model, 'claude-opus-5-6');
   assert.deepEqual(bodies[0].state, {
     currentRequest: { text: 'Locate cache key, not Bearer [redacted]\nDesign the cache layer.\nCACHE_KEY=[redacted]' },
     recentDialogue: [],
@@ -196,7 +196,7 @@ test('a classifier failure keeps core’s model and counts the failure', async (
   const input = spawnInput({ subagentType: 'general-purpose' });
   const { sent } = await h.spawn(input);
   assert.equal(sent, input);
-  await finish(h, 'a1', 'claude-opus-5-5');
+  await finish(h, 'a1', 'claude-opus-5-6');
   const counts = routedOf(h, 'general-purpose');
   assert.deepEqual([counts.agents, counts.moved, counts.failures], [1, 0, 1]);
 });
@@ -235,7 +235,7 @@ test('agents spawned at once each get the classifier’s answer', async () => {
     [1, 2].map((n) => h.spawn(spawnInput({ subagentType: 'general-purpose' }), { model: 'x', agentId: `g${n}` })),
   );
   release();
-  for (const { sent } of await both) assert.equal(sent.model, 'claude-sonnet-5-5');
+  for (const { sent } of await both) assert.equal(sent.model, 'claude-sonnet-5-6');
 });
 
 test('on waits for the classifier before the agent starts', async () => {
@@ -257,8 +257,8 @@ test('on waits for the classifier before the agent starts', async () => {
   assert.equal(spawned, false);
   release();
   await spawning;
-  await finish(h, 'a1', 'claude-sonnet-5-5');
-  assert.deepEqual(Object.keys(routedOf(h, 'general-purpose').models), ['claude-sonnet-5-5']);
+  await finish(h, 'a1', 'claude-sonnet-5-6');
+  assert.deepEqual(Object.keys(routedOf(h, 'general-purpose').models), ['claude-sonnet-5-6']);
 });
 
 test('a model availableModels blocks keeps core’s model', async () => {
@@ -273,7 +273,7 @@ test('a spawn on a held-out model keeps core’s model, as main routing never se
   const until = Date.now() + 5 * 60_000;
   h.state.set('loops:main', {
     value: {
-      held: { 'claude-opus-5-5': { kind: 'availability', error: 'overloaded', since: Date.now(), until, streak: 1 } },
+      held: { 'claude-opus-5-6': { kind: 'availability', error: 'overloaded', since: Date.now(), until, streak: 1 } },
     },
     version: 0,
   });
@@ -315,14 +315,14 @@ test('an agent definition that could not be read is read again on the next spawn
   const input = ccThingz('dev-flow:engineer');
   assert.equal((await h.spawn(input)).sent, input);
   h.$.fs.read = read;
-  assert.equal((await h.spawn(input)).sent.model, 'claude-opus-5-5');
+  assert.equal((await h.spawn(input)).sent.model, 'claude-opus-5-6');
 });
 
 test('off, routing off and a failing hook all spawn as Claude Code would', async () => {
   const off = await started({ subagentRouting: 'off' });
   const input = spawnInput();
   assert.equal((await off.spawn(input)).sent, input);
-  await finish(off, 'a1', 'claude-opus-5-5');
+  await finish(off, 'a1', 'claude-opus-5-6');
   assert.equal(stored(off), undefined);
 
   const manual = await started({ subagentRouting: 'on' });
@@ -390,7 +390,7 @@ test('Usage and Now show the session’s agents by model, who picked it, and wha
   await h.event('turn.complete', { turnId: 'a1-t', agentId: 'a1' });
   assert.equal(h.view().subagentsRunning, 0);
   await h.spawn(spawnInput({ workflow: { runId: 'wf_1', agentIndex: 1 }, model: 'opus' }), {
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     agentId: 'w1',
   });
   const now = unboxed(screen(await h.render())).join('\n');
@@ -398,7 +398,7 @@ test('Usage and Now show the session’s agents by model, who picked it, and wha
   assert.match(now, /^ {2}−\$0\.49 \(−86%\) vs unrouted ≈\$0\.57$/m);
   assert.match(now, /^ {2}main {3}≈\$0\.00 {2}░+$/m);
   assert.match(now, /^ {2}agents ≈\$0\.08 {2}█+ {2}−\$0\.49 vs their picks$/m);
-  await finish(h, 'w1', 'claude-opus-5-5');
+  await finish(h, 'w1', 'claude-opus-5-6');
   await press(h, 'tab-usage');
   const lines = screen(await h.render());
   const summary = lines.indexOf('−$0.49 (−86%) vs unrouted');
@@ -415,7 +415,7 @@ test('Usage and Now show the session’s agents by model, who picked it, and wha
   assert.ok(at >= 0, lines.join('\n'));
   const block = lines.slice(at).join('\n');
   assert.match(lines[at], /subagent routing on/);
-  assert.match(block, /■□ {2}Haiku 5\.5 1 · Opus 5\.5 1/);
+  assert.match(block, /■□ {2}Haiku 5\.5 1 · Opus 5\.6 1/);
   assert.match(block, /2 agents · ■ 1 moved by the router · □ 1 on Claude Code’s pick/);
   assert.match(block, /routing −\$\d+\.\d\d \(−\d+%\) vs Claude Code’s picks on 1 routed agent/);
   assert.match(block, /▸ Explore +■ +1 +≈\$\d+\.\d\d +−\$\d+\.\d\d ▼/);
@@ -432,7 +432,7 @@ test('a workflow agent is classified by default, and keeps its own model, or Cla
     spawnInput({ subagentType: 'workflow-subagent', workflow: { runId: 'wf_1', agentIndex: 1 }, ...extra });
   const on = await started();
   const bodies = answering(on, HARD);
-  assert.equal((await on.spawn(input({ prompt: 'Audit the cache layer.' }))).sent.model, 'claude-opus-5-5');
+  assert.equal((await on.spawn(input({ prompt: 'Audit the cache layer.' }))).sent.model, 'claude-opus-5-6');
   assert.equal(bodies.length, 1);
   const own = input({ model: 'sonnet' });
   assert.equal((await on.spawn(own, { agentId: 'w2' })).sent, own);

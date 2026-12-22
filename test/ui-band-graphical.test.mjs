@@ -309,7 +309,7 @@ test('the terminal band is untouched and a missing surface draws it', () => {
 });
 
 test('the subagent band is one graphical row with no control and no Router', () => {
-  const agent = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-5', move: 'down', choice: 'router' };
+  const agent = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-6', move: 'down', choice: 'router' };
   for (const surface of SURFACES) {
     const tree = draw(ROUTED, null, { agentId: 'a1', agent, surface });
     assert.equal(tree.props.key, 'router-band');
@@ -317,7 +317,7 @@ test('the subagent band is one graphical row with no control and no Router', () 
     assert.equal(tree.props.hover, undefined);
     assert.equal(keyed(tree, 'details').length, 0);
     assert.equal(find(tree, (n) => ['Button', 'Select'].includes(n.type)).length, 0);
-    assert.match(textOf(tree), /^agent.*Haiku 5\.5.*from Opus 5\.5/);
+    assert.match(textOf(tree), /^agent.*Haiku 5\.5.*from Opus 5\.6/);
     const bare = draw(ROUTED, null, { agentId: 'a1', agent: null, surface });
     assert.match(textOf(bare), /^agent/);
     assert.equal(find(bare, (n) => n.type === 'Button').length, 0);
@@ -327,7 +327,7 @@ test('the subagent band is one graphical row with no control and no Router', () 
 });
 
 test('the subagent band gets a Back button where the caller can go back', () => {
-  const agent = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-5', move: 'down', choice: 'router' };
+  const agent = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-6', move: 'down', choice: 'router' };
   for (const surface of SURFACES) {
     calls.length = 0;
     const tree = draw(ROUTED, null, { agentId: 'a1', agent, back: true, surface });
@@ -336,12 +336,12 @@ test('the subagent band gets a Back button where the caller can go back', () => 
     assert.equal(find(tree, (n) => n.type === 'Button').length, 1);
     back.props.onPress();
     assert.deepEqual(calls, [['back']]);
-    assert.match(textOf(tree), /Haiku 5\.5.*from Opus 5\.5/);
+    assert.match(textOf(tree), /Haiku 5\.5.*from Opus 5\.6/);
   }
 });
 
 test('the running agents are a row of Buttons under the band, shown on both band sizes', () => {
-  const record = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-5', move: 'down' };
+  const record = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-6', move: 'down' };
   const agents = [
     { id: 'a1', type: 'Explore', description: 'retry usages', record },
     { id: 'a2', type: 'Plan', description: '', record: { ...record, move: null } },

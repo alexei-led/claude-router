@@ -29,7 +29,7 @@ const VIEWS = {
   warned: {
     ...ROUTED,
     projectError: 'router.json: unknown model',
-    actualModel: 'claude-sonnet-5-5',
+    actualModel: 'claude-sonnet-5-6',
     selectedModel: 'claude-haiku-5-5',
     credentials: {},
   },

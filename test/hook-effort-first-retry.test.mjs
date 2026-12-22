@@ -4,7 +4,7 @@ import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
-const sonnet = 'claude-sonnet-5-5';
+const sonnet = 'claude-sonnet-5-6';
 const low = jevResponse('low', { low: 1 });
 const high = jevResponse('high', { high: 1 });
 const turn = (h, turnId) => h.event('turn.start', { turnId, text: 'Next' });
@@ -85,7 +85,7 @@ for (const autoPolicy of ['classic', 'effort-first']) {
       const { set } = h.$.state;
       h.$.state.set = async (ref, value, options) =>
         ref.id === 'main' && value.requests > 0 ? { isSet: false, version: 99 } : set(ref, value, options);
-      await drain(h.step(step, { usage: { model: 'claude-opus-5-5' } }));
+      await drain(h.step(step, { usage: { model: 'claude-opus-5-6' } }));
       assert.equal(h.loop().suspended, false);
       const first = structuredClone(h.state.get('loops:first'));
       assert.equal(first.value.suspended, true);
@@ -119,7 +119,7 @@ test('an unreadable dispatch record cannot grant startup after a competing hold 
   let won;
   h.$.state.set = async (ref, value, options) => {
     if (ref.id === 'main' && value.decision?.pinned && !won)
-      won = await set(ref, { ...h.loop(), held: { 'claude-opus-5-5': { until: Date.now() + 60000 } } }, options);
+      won = await set(ref, { ...h.loop(), held: { 'claude-opus-5-6': { until: Date.now() + 60000 } } }, options);
     return set(ref, value, options);
   };
   await drain(h.step(step));

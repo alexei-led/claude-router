@@ -590,7 +590,7 @@ test('capability overrides replace maps and changed model IDs do not inherit the
   assert.deepEqual(override({ capability: {} }).capability, {});
   assert.deepEqual(override({ id: 'another-model', capability: { low: 1 } }).capability, { low: 1 });
   assert.equal(override({ id: 'another-model' }).capability, undefined);
-  assert.deepEqual(override({ id: 'claude-sonnet-5-5[1m]' }).capability, DEFAULTS.models.sonnet.capability);
+  assert.deepEqual(override({ id: 'claude-sonnet-5-6[1m]' }).capability, DEFAULTS.models.sonnet.capability);
   assert.throws(() => override({ efforts: ['low'], capability: { high: 1 } }), /capability/);
   const inherited = override({ efforts: ['low'] }).capability;
   assert.deepEqual(
@@ -609,7 +609,7 @@ test('inherited capability is pruned on effort edits and never copied to a new m
     assert.deepEqual(model({ capability: { medium: 1.5 } }).capability, { medium: 1.5 });
     assert.deepEqual(model({ id: 'other', capability: { medium: 1.5 } }).capability, { medium: 1.5 });
     assert.equal(model({ id: 'other' }).capability, undefined);
-    assert.deepEqual(model({ id: 'claude-sonnet-5-5[1m]' }).capability, { low: 1, high: 2 });
+    assert.deepEqual(model({ id: 'claude-sonnet-5-6[1m]' }).capability, { low: 1, high: 2 });
   } finally {
     DEFAULTS.models.sonnet.capability = previous;
   }

@@ -122,6 +122,7 @@ The overlay holds, per model and effort:
 | `scores.<effort>` | Raw AA indices, price and cost per task |
 | `confidence` | `medium` when the row names its effort. `low` when it does not. |
 | `aliases` | The exact IDs the entry answers to |
+| `carriedFrom` | Set on a bundled entry that reuses an older model's ratings because no snapshot measures the new model yet (Opus 5.6 and Sonnet 5.6 carry the 5.5 readings). The ratings are not measurements of the new model |
 | `probe`, `sources` | Probe statistics, when a probe ran |
 
 How a rating forms:

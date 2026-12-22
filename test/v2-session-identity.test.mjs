@@ -4,8 +4,8 @@ import { ratingId } from '../lib/session-identity.mjs';
 
 test('strips the context suffix for exact current model identities', () => {
   for (const id of [
-    'claude-sonnet-5-5',
-    'claude-sonnet-5-5[1m]',
+    'claude-sonnet-5-6',
+    'claude-sonnet-5-6[1m]',
     'openai/gpt-6.2-astra',
     'openai/gpt-6.2-astra[1m]',
     'zai-org/GLM-5.3[1m]',

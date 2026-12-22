@@ -16,7 +16,7 @@ test('model-proxy requires an explicit two-provider ladder without built-in defa
   const config = loadConfig({ provider: 'model-proxy', userFile: profile });
   assert.deepEqual(Object.keys(config.models).sort(), ['claude', 'deepseek']);
   assert.equal(config.models.deepseek.id, 'deepseek-flash[1m]');
-  assert.equal(config.models.claude.id, 'claude-opus-5-5');
+  assert.equal(config.models.claude.id, 'claude-opus-5-6');
   assert.deepEqual(config.routes, {
     micro: { model: 'deepseek', effort: 'low' },
     low: { model: 'deepseek', effort: 'low' },
@@ -101,8 +101,8 @@ test('documented model-proxy profile matches the tested complete profile', () =>
 
 test('model-proxy automatic advice can move between DeepSeek and Opus', async () => {
   for (const [choice, native, expected] of [
-    ['medium', 'claude-opus-5-5', 'deepseek-flash[1m]'],
-    ['high', 'deepseek-flash[1m]', 'claude-opus-5-5'],
+    ['medium', 'claude-opus-5-6', 'deepseek-flash[1m]'],
+    ['high', 'deepseek-flash[1m]', 'claude-opus-5-6'],
   ]) {
     const h = harness(JEV_KEY);
     h.env.set('CLAUDE_ROUTER_PROVIDER', 'model-proxy');

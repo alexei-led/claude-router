@@ -126,32 +126,32 @@
 <text x="39.6" y="623" fill="#7c7c7c" xml:space="preserve">14:50</text>
 <text x="78.6" y="623" fill="#7c7c7c" xml:space="preserve">  42m </text>
 <text x="141.0" y="623" fill="#e0708a" xml:space="preserve">▂▄▆█</text>
-<text x="180.0" y="623" fill="#d0d0d0" xml:space="preserve">Opus 5.5 · xhigh</text>
+<text x="180.0" y="623" fill="#d0d0d0" xml:space="preserve">Opus 5.6 · xhigh</text>
 <text x="320.4" y="623" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="375.0" y="623" fill="#d0d0d0" xml:space="preserve">  172 req  </text>
 <text x="460.8" y="623" fill="#d0d0d0" xml:space="preserve">↑ needs stronger</text>
 <path d="M893.7 609V628" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 628V647" fill="none" stroke="#7c7c7c"/>
 <text x="141.0" y="642" fill="#5fafd7" xml:space="preserve">◇ shadow</text>
-<text x="211.2" y="642" fill="#7c7c7c" xml:space="preserve">Sonnet 5.5 · max · est $0.01–0.38</text>
+<text x="211.2" y="642" fill="#7c7c7c" xml:space="preserve">Sonnet 5.6 · max · est $0.01–0.38</text>
 <path d="M893.7 628V647" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 647V666" fill="none" stroke="#7c7c7c"/>
 <text x="141.0" y="661" fill="#7c7c7c" xml:space="preserve">↑ from</text>
 <text x="195.6" y="661" fill="#d7af5f" xml:space="preserve">▂▄▆</text>
-<text x="226.8" y="661" fill="#7c7c7c" xml:space="preserve">Opus 5.5 · high at 14:56</text>
+<text x="226.8" y="661" fill="#7c7c7c" xml:space="preserve">Opus 5.6 · high at 14:56</text>
 <path d="M893.7 647V666" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 666V685" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="680" fill="#7c7c7c" xml:space="preserve">15:35</text>
 <text x="78.6" y="680" fill="#7c7c7c" xml:space="preserve">  23m </text>
 <text x="141.0" y="680" fill="#e0708a" xml:space="preserve">▂▄▆█</text>
-<text x="180.0" y="680" fill="#d0d0d0" xml:space="preserve">Opus 5.5 · xhigh</text>
+<text x="180.0" y="680" fill="#d0d0d0" xml:space="preserve">Opus 5.6 · xhigh</text>
 <text x="320.4" y="680" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="375.0" y="680" fill="#d0d0d0" xml:space="preserve">   49 req  </text>
 <text x="460.8" y="680" fill="#d0d0d0" xml:space="preserve">= fits</text>
 <path d="M893.7 666V685" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 685V704" fill="none" stroke="#7c7c7c"/>
 <text x="141.0" y="699" fill="#d7af5f" xml:space="preserve">⚠</text>
-<text x="156.6" y="699" fill="#7c7c7c" xml:space="preserve">overloaded · held Opus 5.5</text>
+<text x="156.6" y="699" fill="#7c7c7c" xml:space="preserve">overloaded · held Opus 5.6</text>
 <path d="M893.7 685V704" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 704V723" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="718" fill="#7c7c7c" xml:space="preserve">15:59</text>
@@ -209,7 +209,7 @@
 <text x="102.0" y="946" fill="#d0d0d0" xml:space="preserve"> ≈$6.45</text>
 <text x="172.2" y="946" fill="#5fafd7" xml:space="preserve">████████████████</text>
 <text x="312.6" y="946" fill="#87d787" xml:space="preserve">−$4.17</text>
-<text x="359.4" y="946" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.5 · xhigh</text>
+<text x="359.4" y="946" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.6 · xhigh</text>
 <path d="M893.7 932V951" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 951V970" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="965" fill="#d0d0d0" xml:space="preserve">  agents</text>

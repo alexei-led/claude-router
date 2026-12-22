@@ -34,7 +34,7 @@ const calibrationRows = [
 
 test('a display name gives its base model and the effort it states', () => {
   const cases = [
-    ['Claude Opus 5.5 (Max, Default Fallback)', 'claude-opus-5-5', 'max'],
+    ['Claude Opus 5.6 (Max, Default Fallback)', 'claude-opus-5-6', 'max'],
     ['Claude Haiku 5.5 (High)', 'claude-haiku-5-5', 'high'],
     ['GLM-5.3 (Low)', 'glm-5-3', 'low'],
     ['DeepSeek V4.1 Flash 1017 (High)', 'deepseek-v4-1-flash-1017', 'high'],
@@ -187,7 +187,7 @@ test('a preview or another creator does not stand in for an Anthropic policy anc
   const medium = calibrationRows[1];
   const preview = {
     ...medium,
-    name: 'Claude Opus 5.5 (Medium, Preview)',
+    name: 'Claude Opus 5.6 (Medium, Preview)',
     evaluations: { artificial_analysis_intelligence_index: 99 },
     pricing: { price_1m_output_tokens: 99 },
   };
@@ -199,7 +199,7 @@ test('a preview or another creator does not stand in for an Anthropic policy anc
   const full = aaOverlay(calibrationRows, {});
   assert.deepEqual(aaOverlay([...calibrationRows, preview, wrongCreator], {}).entries, full.entries);
   assert.equal(
-    aaOverlay([calibrationRows[0], preview, wrongCreator, calibrationRows[2]], {}).entries['claude-opus-5-5']
+    aaOverlay([calibrationRows[0], preview, wrongCreator, calibrationRows[2]], {}).entries['claude-opus-5-6']
       ?.capability.medium,
     undefined,
   );

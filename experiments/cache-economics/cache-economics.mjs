@@ -18,8 +18,8 @@ const MISS = 0.2;
 const LOOKBACK_REQUESTS = 6;
 // Public list prices only: input USD per MTok, then cache read as a share of input. Other models are not priced.
 const PRICE = {
-  'claude-opus-5-5': [4, 0.05],
-  'claude-sonnet-5-5': [2, 0.05],
+  'claude-opus-5-6': [4, 0.05],
+  'claude-sonnet-5-6': [2, 0.05],
   'claude-haiku-5-5': [0.1, 0.1],
   'claude-fable-5-2': [8, 0.025],
   'claude-fable-5-1': [10, 0.025],

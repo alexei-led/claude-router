@@ -18,7 +18,7 @@ const draw = (props, surface = 'desktop', usage = null) =>
   renderPanel(ELEMENTS, DEFAULTS, view(props), usage, actions, { columns: 100, surface });
 const WARNED = {
   projectError: 'router.json: unknown model',
-  actualModel: 'claude-sonnet-5-5',
+  actualModel: 'claude-sonnet-5-6',
   selectedModel: 'claude-haiku-5-5',
   credentials: {},
 };

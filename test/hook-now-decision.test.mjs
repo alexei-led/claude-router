@@ -106,7 +106,7 @@ for (const surface of ['terminal', 'desktop']) {
     await h.event('turn.complete', { turnId: 't1' });
     await click('effort-down');
     assert.equal(h.view().pendingEffort.effort, 'high');
-    assert.match(words(await draw()), /Opus 5.5.*high.*cache/i);
+    assert.match(words(await draw()), /Opus 5.6.*high.*cache/i);
     await click('effort-cancel');
     assert.equal(h.view().pendingEffort, null);
     await click('effort-down');
@@ -126,14 +126,14 @@ for (const surface of ['terminal', 'desktop']) {
   test(`${surface} distinguishes the requested route from an unplanned response without attributing its effort`, async () => {
     const h = await setup('table');
     await drain(h.step(step, substituted));
-    assert.equal(h.requests[0].model, 'claude-opus-5-5');
+    assert.equal(h.requests[0].model, 'claude-opus-5-6');
     const pane = words(await h.render({ bodyColumns: 60 }, surface));
-    assert.match(pane, /served by Sonnet 5.5.*requested route.*Opus 5.5.*xhigh/i);
+    assert.match(pane, /served by Sonnet 5.6.*requested route.*Opus 5.6.*xhigh/i);
     const band = words(
       await h.component('AbovePrompt', {}, { surface, viewport: { columns: 120 }, next: async () => null }),
     );
-    assert.match(band, /Sonnet 5.5.*fallback/i);
-    assert.doesNotMatch(band, /Sonnet 5.5.*xhigh/i);
+    assert.match(band, /Sonnet 5.6.*fallback/i);
+    assert.doesNotMatch(band, /Sonnet 5.6.*xhigh/i);
   });
 }
 

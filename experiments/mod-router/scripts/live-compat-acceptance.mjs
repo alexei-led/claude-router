@@ -7,8 +7,8 @@ import { prepareNativeCandidate } from './native-candidate.mjs';
 // Billed Team requests: each pinned turn reads a file over the previous model's signed-thinking and tool history.
 const PINS = ['high', 'micro', 'medium', 'low', 'micro'];
 const EXPECTED = {
-  high: 'claude-opus-5-5',
-  medium: 'claude-opus-5-5',
+  high: 'claude-opus-5-6',
+  medium: 'claude-opus-5-6',
   low: 'claude-haiku-5-5',
   micro: 'claude-haiku-5-5',
 };

@@ -72,7 +72,7 @@ test('an interrupted turn, a subagent’s turn and a turn with routing off place
       prompt: 'Find it.',
       subagentType: 'Explore',
       provider: { plugin: 'engine', tier: 'core' },
-      parentModel: 'claude-opus-5-5',
+      parentModel: 'claude-opus-5-6',
       fork: false,
     },
     { model: 'claude-haiku-5-5', agentId: 'a1' },

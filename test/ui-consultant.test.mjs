@@ -16,8 +16,8 @@ import { NOW, SESSION } from './usage-fixtures.mjs';
 
 const OFF = DEFAULTS;
 const ON = { ...OFF, consultant: { ...OFF.consultant, enabled: true } };
-const SONNET = 'claude-sonnet-5-5';
-const OPUS = 'claude-opus-5-5';
+const SONNET = 'claude-sonnet-5-6';
+const OPUS = 'claude-opus-5-6';
 const TURN = 'turn-1';
 const VIEW = {
   mode: 'auto',
@@ -50,8 +50,8 @@ test('Policy names the pair without promising the previewed effort when effort i
   const config = { ...ON, consultant: { ...ON.consultant, switchWhen: { count: 3, minutes: 60 } } };
   const { consultant } = policyOf(ctx(config, VIEW));
   assert.deepEqual(consultant.pair, {
-    terminal: 'on a move to high: Sonnet 5.5 asks Opus 5.5 at the route’s effort',
-    graphical: 'On a move to high: Sonnet 5.5 asks Opus 5.5 at the route’s effort',
+    terminal: 'on a move to high: Sonnet 5.6 asks Opus 5.6 at the route’s effort',
+    graphical: 'On a move to high: Sonnet 5.6 asks Opus 5.6 at the route’s effort',
   });
   assert.equal(consultant.fields.switchWhen.control.text, 'from the file');
   assert.match(consultant.switchHelp.terminal, /3 consultations within 60 min/);
@@ -60,7 +60,7 @@ test('Policy names the pair without promising the previewed effort when effort i
 test('Policy names an explicit effort as capped by the adviser', () => {
   const config = { ...ON, consultant: { ...ON.consultant, effort: 'max' } };
   const { consultant } = policyOf(ctx(config, VIEW));
-  assert.equal(consultant.pair.terminal, 'on a move to high: Sonnet 5.5 asks Opus 5.5 · xhigh');
+  assert.equal(consultant.pair.terminal, 'on a move to high: Sonnet 5.6 asks Opus 5.6 · xhigh');
 });
 
 test('changing Ask on is marked on Policy and goes into the existing Save bar', () => {
@@ -98,7 +98,7 @@ test('the waiting band shows the trigger and elapsed time and can skip even when
   const words = segments(waitingBand)
     .map((one) => one.text ?? '')
     .join('');
-  assert.match(words, /◆ consulting Opus 5\.5 · xhigh.*hard prompt · 34 s/);
+  assert.match(words, /◆ consulting Opus 5\.6 · xhigh.*hard prompt · 34 s/);
   const skip = segments(fitSegments(waitingBand, 34)).find((one) => one.button?.label === 'Skip')?.button;
   assert.equal(skip.key, 'consultant-skip');
   skip.onPress();
@@ -178,7 +178,7 @@ for (const [outcome, followup, expected] of outcomes)
     assert.doesNotMatch(words, /avoided|\$2\.52/);
     assert.doesNotMatch(note.text, /avoided|\$2\.52/);
     if (followup === 'held') {
-      assert.match(words, /◆ advice from Opus 5\.5 ≈\$0\.34 · no stronger model ran/);
+      assert.match(words, /◆ advice from Opus 5\.6 ≈\$0\.34 · no stronger model ran/);
       assert.match(note.text, /71 s · ≈\$0\.34/);
     }
   });
@@ -313,8 +313,8 @@ test('a review and end arriving after a different start stay with their turn ID'
   assert.deepEqual(
     turns.map(({ route, calls }) => [route, calls]),
     [
-      ['Opus 5.5 · xhigh', '3 req'],
-      ['Sonnet 5.5 · xhigh', '…'],
+      ['Opus 5.6 · xhigh', '3 req'],
+      ['Sonnet 5.6 · xhigh', '…'],
     ],
   );
   assert.equal(turns[0].notes[0].lead, '◆');

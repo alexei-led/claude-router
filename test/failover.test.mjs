@@ -27,8 +27,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const now = Date.parse('2026-11-19T10:00:00Z');
-const opus = 'claude-opus-5-5';
-const sonnet = 'claude-sonnet-5-5';
+const opus = 'claude-opus-5-6';
+const sonnet = 'claude-sonnet-5-6';
 const reading = (kind, percent, resetsAt) => ({ kind, label: kind, percent, resetsAt });
 const classify = (error, extra = {}) =>
   classifyFailure({
@@ -374,7 +374,7 @@ test('an answer at a time clears the hold set before it, and never one set after
 test('a model answering leaves other models’ streaks, and clears one under its bracketed id', () => {
   const held = fails(fails({}, opus, 'overloaded', now), sonnet, 'overloaded', now);
   assert.deepEqual(Object.keys(clearedModel(held, opus)), [sonnet]);
-  assert.deepEqual(Object.keys(clearedModel({ 'claude-opus-5-5[1m]': held[opus] }, opus)), []);
+  assert.deepEqual(Object.keys(clearedModel({ 'claude-opus-5-6[1m]': held[opus] }, opus)), []);
   assert.equal(clearedModel(held, 'claude-haiku-5-5'), held);
   assert.equal(clearedModel(undefined, opus), undefined);
 });
@@ -588,7 +588,7 @@ test('a held id is named too by the snapshot its reply resolved it to', () => {
     'claude-haiku-4-5',
     'claude-haiku-4-5-20251001',
   ]);
-  assert.deepEqual(heldAsSeen(['claude-opus-5-5'], {}), ['claude-opus-5-5']);
+  assert.deepEqual(heldAsSeen(['claude-opus-5-6'], {}), ['claude-opus-5-6']);
   assert.deepEqual(heldAsSeen(['a', 'b'], { a: 'a-dated', b: 'b-dated', c: 'c-dated' }), [
     'a',
     'b',

@@ -5,7 +5,7 @@ import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harne
 import { jevResponse } from './helpers.mjs';
 
 const command = (h, args) => h.event('command.run', { command: 'router', args });
-const sonnet = 'claude-sonnet-5-5';
+const sonnet = 'claude-sonnet-5-6';
 const low = jevResponse('low', { low: 1 });
 
 function fixture(id, { mode = 'cost', previous, capability = { high: 3, max: 3 } } = {}) {
@@ -40,10 +40,10 @@ function fixture(id, { mode = 'cost', previous, capability = { high: 3, max: 3 }
 }
 
 for (const [id, model] of [
-  ['anthropic.claude-opus-5-5-v1:0', 'worker'],
-  ['us.anthropic.claude-opus-5-5-v1:0', 'us.anthropic.claude-opus-5-5-v1:0'],
+  ['anthropic.claude-opus-5-6-v1:0', 'worker'],
+  ['us.anthropic.claude-opus-5-6-v1:0', 'us.anthropic.claude-opus-5-6-v1:0'],
   ['anthropic.claude-fable-5-2', 'worker'],
-  ['claude-opus-5-5@20260101', 'claude-opus-5-5@20260101'],
+  ['claude-opus-5-6@20260101', 'claude-opus-5-6@20260101'],
 ]) {
   test(`Cost refuses ${id} with no allowed alternative, and manual off still passes through`, async () => {
     const h = fixture(id);
@@ -62,7 +62,7 @@ for (const [id, model] of [
 }
 
 test('a failing settings read cannot send the prohibited native deployment or alias', async () => {
-  const id = 'us.anthropic.claude-opus-5-5-v1:0';
+  const id = 'us.anthropic.claude-opus-5-6-v1:0';
   const h = fixture(id);
   await start(h);
   h.$.settings.read = async () => {
@@ -74,9 +74,9 @@ test('a failing settings read cannot send the prohibited native deployment or al
 });
 
 for (const [id, effort] of [
-  ['anthropic.claude-sonnet-5-5', 'max'],
+  ['anthropic.claude-sonnet-5-6', 'max'],
   ['us.anthropic.claude-haiku-5-5', 512],
-  ['claude-sonnet-5-5@20260101', 'max'],
+  ['claude-sonnet-5-6@20260101', 'max'],
 ]) {
   test(`Cost refuses forbidden effort ${effort} on ${id} even on native fallback`, async () => {
     const h = fixture(id, { capability: {} });
@@ -92,9 +92,9 @@ for (const [id, effort] of [
 
 for (const id of [
   'example/claude-opus-local',
-  'unrelated.anthropic.claude-opus-5-5',
+  'unrelated.anthropic.claude-opus-5-6',
   'anthropic.other-sonnet',
-  'claude-sonnet-5-5@20260101',
+  'claude-sonnet-5-6@20260101',
 ]) {
   test(`Cost allows unrelated or admissible ${id}`, async () => {
     const h = fixture(id);
@@ -133,7 +133,7 @@ for (const [held, incoming, allowed] of [
 }
 
 test('an unavailable classifier cannot restore an excluded Cost fallback', async () => {
-  const id = 'anthropic.claude-opus-5-5-v1:0';
+  const id = 'anthropic.claude-opus-5-6-v1:0';
   const h = fixture(id);
   let calls = 0;
   h.http(async () => {

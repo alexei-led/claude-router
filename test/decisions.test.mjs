@@ -35,7 +35,7 @@ const decision = {
   tier: 'high',
   activity: 'code',
   reason: 'upgrade',
-  model: 'claude-opus-5-5',
+  model: 'claude-opus-5-6',
   effort: 'medium',
   lateral: null,
   pinned: false,
@@ -135,7 +135,7 @@ test('a decision row keeps labels, rounded shares and counts, never text', () =>
     tier: 'high',
     activity: 'code',
     reason: 'upgrade',
-    route: 'claude-opus-5-5@medium',
+    route: 'claude-opus-5-6@medium',
     lateral: null,
     pinned: false,
     same: false,
@@ -150,7 +150,7 @@ test('a decision row keeps labels, rounded shares and counts, never text', () =>
   });
   assert.equal(bare.cls, null);
   assert.equal(bare.err, 'timeout');
-  assert.equal(bare.route, 'claude-opus-5-5@session');
+  assert.equal(bare.route, 'claude-opus-5-6@session');
   assert.equal(bare.same, null);
   assert.equal(bare.ctx, null);
 });
@@ -246,7 +246,7 @@ test('malformed shadow fields cannot retain arbitrary text on read or write', ()
 
 test('a row of a weighed move keeps the mass compared and the bar it had to clear', () => {
   const config = loadConfig({});
-  const facts = (lastRoute) => ({ lastRoute, ...served('claude-sonnet-5-5', { at: T }) });
+  const facts = (lastRoute) => ({ lastRoute, ...served('claude-sonnet-5-6', { at: T }) });
   const tierStep = (lastRoute, answer) =>
     decide({
       config,
@@ -465,8 +465,8 @@ test('a long turn drops the reviews that changed nothing before the one that mov
   assert.deepEqual(
     rows.slice(0, 2).map((row) => [row.at, row.reason, row.route]),
     [
-      [T, 'upgrade', 'claude-opus-5-5@high'],
-      [T + 1, 'upgrade', 'claude-opus-5-5@xhigh'],
+      [T, 'upgrade', 'claude-opus-5-6@high'],
+      [T + 1, 'upgrade', 'claude-opus-5-6@xhigh'],
     ],
   );
 });
@@ -516,9 +516,9 @@ test('decision lines read as one routing step each, oldest first', () => {
   assert.match(lines[4], / {2}\(upgrade\)$/);
   assert.match(
     lines[0],
-    /start {5}task-notification {2}asked high 90% code 80% {2}same task {2}-> high code claude-opus-5-5@medium {2}\(upgrade\)$/,
+    /start {5}task-notification {2}asked high 90% code 80% {2}same task {2}-> high code claude-opus-5-6@medium {2}\(upgrade\)$/,
   );
-  assert.match(lines[1], /review {4}unknown {2}asked timeout {2}-> high code claude-opus-5-5@medium {2}\(no-advice\)$/);
+  assert.match(lines[1], /review {4}unknown {2}asked timeout {2}-> high code claude-opus-5-6@medium {2}\(no-advice\)$/);
   assert.match(lines[2], /end {7}tools code {2}1 request {2}0 priced {2}unpriced ttl 1$/);
   assert.equal(decisionLines(rows, 1).length, 1);
   assert.deepEqual(decisionLines([]), ['No routing decisions recorded in this session yet.']);
@@ -548,7 +548,7 @@ for (const [name, row, expected] of [
       engine: 'auto',
       auto: {
         demand: 'high',
-        route: 'claude-opus-5-5@high',
+        route: 'claude-opus-5-6@high',
         capability: 7,
         outcome: 'moved',
         move: 'up',
@@ -556,7 +556,7 @@ for (const [name, row, expected] of [
         maxUsd: null,
       },
     },
-    /demand high → target claude-opus-5-5@high cap 7; moved; move up; next-turn estimate unknown$/,
+    /demand high → target claude-opus-5-6@high cap 7; moved; move up; next-turn estimate unknown$/,
   ],
   [
     'an automatic move with a cost range',

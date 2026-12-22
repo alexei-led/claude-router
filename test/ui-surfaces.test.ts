@@ -11,9 +11,9 @@ const ROUTED = {
   phase: 'routed',
   mode: 'auto',
   tier: 'high',
-  nativeModel: 'claude-opus-5-5',
-  selectedModel: 'claude-opus-5-5',
-  actualModel: 'claude-opus-5-5',
+  nativeModel: 'claude-opus-5-6',
+  selectedModel: 'claude-opus-5-6',
+  actualModel: 'claude-opus-5-6',
   effort: 'xhigh',
   reason: 'upgrade',
   error: null,
@@ -31,7 +31,7 @@ const ROUTED = {
 function setup(on: Parameters<Parameters<typeof test>[1]>[1], initial: object) {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-surfaces' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.usage', () => ({
     value: {
       startedAt: 0,

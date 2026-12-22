@@ -8,7 +8,7 @@ const spawnInput = (extra) => ({
   description: 'Locate cache key',
   subagentType: 'Explore',
   provider: { plugin: 'engine', tier: 'core' },
-  parentModel: 'claude-opus-5-5',
+  parentModel: 'claude-opus-5-6',
   permissionMode: 'default',
   background: false,
   fork: false,

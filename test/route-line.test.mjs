@@ -5,8 +5,8 @@ import { lineOf, routeOf } from '../lib/route-line.mjs';
 
 test('a responding substitute has no reported effort; a resolved model keeps its own', () => {
   const view = { selectedModel: 'claude-haiku-5-5', effort: 'medium' };
-  assert.deepEqual(routeOf({ ...view, actualModel: 'claude-sonnet-5-5' }), {
-    model: 'claude-sonnet-5-5',
+  assert.deepEqual(routeOf({ ...view, actualModel: 'claude-sonnet-5-6' }), {
+    model: 'claude-sonnet-5-6',
     effort: null,
   });
   assert.deepEqual(routeOf({ ...view, actualModel: 'claude-haiku-5-5[1m]' }), {
@@ -23,7 +23,7 @@ test('a row for a refused activity move names the activity the band names, not t
     activityProbabilities: { debug: 0.81 },
     tier: 'medium',
   };
-  const route = { model: 'claude-sonnet-5-5', effort: 'high' };
+  const route = { model: 'claude-sonnet-5-6', effort: 'high' };
   assert.equal(lineOf(DEFAULTS, view, route).reasonActivity, 'debug');
   assert.equal(lineOf(DEFAULTS, { ...view, activityProbabilities: { debug: 0.1 } }, route).reasonActivity, null);
   assert.equal(lineOf(DEFAULTS, { reason: 'upgrade', activity: 'code' }, route).reasonActivity, 'code');

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Router's default Opus and Sonnet are now **Opus 5.6** and **Sonnet 5.6**, at the same prices and efforts as 5.5. Until a new benchmark snapshot measures them, they keep the ratings the 5.5 models had, and Router marks those as carried over, not measured. Update `id` in your profile's `models` if you pinned `claude-opus-5-5` or `claude-sonnet-5-5`.
+
 ## 2.1.0 (2026-12-21)
 
 ### Changes

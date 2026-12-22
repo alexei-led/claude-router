@@ -4,8 +4,8 @@ import { replayEffortFirst } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
-const sonnet = 'claude-sonnet-5-5',
-  opus = 'claude-opus-5-5';
+const sonnet = 'claude-sonnet-5-6',
+  opus = 'claude-opus-5-6';
 const incoming = { ...step, model: sonnet, effort: 'low' };
 const easy = jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce');
 const hard = (goal = 'code', phase = 'produce') => jevResponse('high', { high: 1 }, 1, { [goal]: 1 }, phase);

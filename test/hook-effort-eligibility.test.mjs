@@ -23,7 +23,7 @@ for (const replacement of [false, true]) {
     assert.equal(h.loop().decision.reason, 'effort-unavailable');
     assert.equal(Boolean(h.loop().decision.beforeEffortExternal), replacement);
     if (replacement) {
-      assert.deepEqual(h.loop().decision.beforeEffort, { model: 'claude-sonnet-5-5', effort: null });
+      assert.deepEqual(h.loop().decision.beforeEffort, { model: 'claude-sonnet-5-6', effort: null });
       h.settings({});
       await h.event('turn.complete', { turnId: 'refused' });
       await h.event('turn.start', { turnId: 'ordinary', text: 'Synthetic task.' });

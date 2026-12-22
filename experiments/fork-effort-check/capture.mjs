@@ -40,7 +40,7 @@ const BASE = {
   }),
   unset: (port) => ({ HTTPS_PROXY: `http://127.0.0.1:${port}`, NODE_EXTRA_CA_CERTS: tlsCa, SSL_CERT_FILE: tlsCa, NO_PROXY: '' }),
 };
-const MODEL = process.env.PROBE_MODEL ?? 'claude-opus-5-5';
+const MODEL = process.env.PROBE_MODEL ?? 'claude-opus-5-6';
 
 // ---- fake API ---------------------------------------------------------------------------------------------------
 let captured = [];

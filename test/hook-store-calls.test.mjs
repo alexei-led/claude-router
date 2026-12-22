@@ -42,7 +42,7 @@ test('a later turn writes no mode it already saved, and its requests read the ac
 
 test('a quiet turn while the watch is open adds no store calls with activity routing off', async () => {
   const preferences = new Recorded();
-  const model = 'claude-opus-5-5';
+  const model = 'claude-opus-5-6';
   const h = harness(JEV_KEY, preferences);
   h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
   h.model(model);

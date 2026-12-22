@@ -222,7 +222,7 @@ Box flexDirection="column"
       "  "
     Box flexShrink=0 width=22
       Text
-        "Sonnet 5.5"
+        "Sonnet 5.6"
     Text color="subtle"
       "█████████████"
     Text
@@ -236,7 +236,7 @@ Box flexDirection="column"
       "  "
     Box flexShrink=0 width=22
       Text
-        "Opus 5.5 · yours"
+        "Opus 5.6 · yours"
     Text color="subtle"
       "██████████████████████"
     Text
@@ -291,11 +291,11 @@ Box flexDirection="column"
     Text dimColor=true
       " · "
     Text color="#f78c6c"
-      "Sonnet 5.5 1"
+      "Sonnet 5.6 1"
     Text dimColor=true
       " · "
     Text color="#c792ea"
-      "Opus 5.5 2"
+      "Opus 5.6 2"
   Box
     Text
       "  7 agents"

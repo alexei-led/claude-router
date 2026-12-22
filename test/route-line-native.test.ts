@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing';
 import { MIN_CLAUDE_CODE } from '../lib/config.mjs';
 
 const LINE = {
-  model: 'claude-sonnet-5-5',
+  model: 'claude-sonnet-5-6',
   effort: 'high',
   tier: 'medium',
   reason: 'downgrade',
@@ -20,7 +20,7 @@ test('a placed route line draws on the terminal and desktop, and another pluginâ
   }));
   on('fs.exists', () => ({ value: false }));
   on('session.id', () => ({ value: 'route-line' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.cwd', () => ({ value: '/fixture/project' }));
   on('session.version', () => ({ value: { version: MIN_CLAUDE_CODE } }));
   on('ui.log', () => ({ value: undefined }));
@@ -39,7 +39,7 @@ test('a placed route line draws on the terminal and desktop, and another pluginâ
         viewport: { columns: 100, rows: 24 },
         props: { id, plugin },
       });
-      drawn[`${surface} ${id} ${plugin}`] = Boolean(await row.find({ text: 'Sonnet 5.5' }));
+      drawn[`${surface} ${id} ${plugin}`] = Boolean(await row.find({ text: 'Sonnet 5.6' }));
       await row.unmount();
     }
   }

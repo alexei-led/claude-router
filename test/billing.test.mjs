@@ -12,7 +12,7 @@ const PROXY = loadConfig({
   userFile: JSON.parse(readFileSync(new URL('./fixtures/model-proxy-router.json', import.meta.url), 'utf8')),
 });
 const DEEPSEEK = 'deepseek-flash[1m]';
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const NOW = Date.parse('2026-11-03T12:00:00Z');
 
 // A session record: `cells` as { 'tier|model@effort': [replies, routed, yours, cheaper, stronger, switch] }, every
@@ -73,7 +73,7 @@ const STARTS = {
 
 test('plan and credits models add up at API prices in one sum against no routing, whichever model is yours', () => {
   for (const [name, diff, yours] of [
-    ['started on Opus: DeepSeek turns are cheaper', '−$45.90 (−66%)', 'Opus 5.5'],
+    ['started on Opus: DeepSeek turns are cheaper', '−$45.90 (−66%)', 'Opus 5.6'],
     ['started on DeepSeek: Opus turns are stronger', '+$18.50 (×4.3)', 'DeepSeek Flash'],
   ]) {
     assert.equal(band(STARTS[name]), `session ≈$24.10 API estimate   ${diff} vs ${yours}   100 replies`, name);
@@ -89,11 +89,11 @@ test('on a plan /router labels the total and credits as API estimates, as the ba
   const props = STARTS['started on Opus: DeepSeek turns are cheaper'];
   assert.equal(
     savingsLine(PROXY, view(props), PLAN, NOW),
-    'Plan: 5h 37% · 7d 81%\nSession: ≈$24.10 API estimate · credits ≈$4.10 · −$45.90 (−66%) vs Opus 5.5 ≈$70.00 · 100 replies',
+    'Plan: 5h 37% · 7d 81%\nSession: ≈$24.10 API estimate · credits ≈$4.10 · −$45.90 (−66%) vs Opus 5.6 ≈$70.00 · 100 replies',
   );
   assert.equal(
     savingsLine(PROXY, view(props), null, NOW),
-    'Session: ≈$24.10 API estimate · −$45.90 (−66%) vs Opus 5.5 ≈$70.00 · 100 replies',
+    'Session: ≈$24.10 API estimate · −$45.90 (−66%) vs Opus 5.6 ≈$70.00 · 100 replies',
   );
 });
 

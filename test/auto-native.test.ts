@@ -77,7 +77,7 @@ test('auto opt-in rewrites real Mod requests, refits pins and preserves native n
   await $.command.run({ command: 'router', args: 'pin high' });
   await $.turn.start({ turnId: 'normal', text: 'Synthetic task.' });
   await request('normal');
-  expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' });
+  expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'xhigh' });
   await $.turn.complete({ turnId: 'normal', answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' });
   await $.command.run({ command: 'router', args: 'pin micro' });
   await $.turn.start({ turnId: 'pinned', text: 'Synthetic task.' });
@@ -85,7 +85,7 @@ test('auto opt-in rewrites real Mod requests, refits pins and preserves native n
   expect(sent.at(-1)).toEqual({ model: 'claude-haiku-5-5', effort: 'medium' });
   availableModels = ['opus'];
   await request('pinned', 1);
-  expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'low' });
+  expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'low' });
   availableModels = [];
   await request('pinned', 2);
   expect(sent.at(-1)).toEqual({ model: 'claude-haiku-5-5', effort: 'medium' });
@@ -97,7 +97,7 @@ test('auto opt-in rewrites real Mod requests, refits pins and preserves native n
   await $.turn.complete({ turnId: 'pinned', answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' });
   await $.turn.start({ turnId: 'reentry', text: 'Synthetic task.' });
   await request('reentry');
-  expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'low' });
+  expect(sent.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'low' });
   const reentered = state.get('loops:main')?.value as { decision: { reason: string } };
   expect(reentered.decision.reason).toBe('reentry');
   await $.turn.complete({ turnId: 'reentry', answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' });

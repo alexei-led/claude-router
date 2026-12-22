@@ -144,7 +144,7 @@ for (const surface of SURFACES) {
 
   test(`${surface}: the headline is the route with the why line, and a turn without a tier says so`, () => {
     const next = card(draw({ reason: 'upgrade' }, { surface }), 'Current route');
-    assert.ok(texts(next).includes('Opus 5.5 · xhigh'));
+    assert.ok(texts(next).includes('Opus 5.6 · xhigh'));
     assert.match(all(next), /Jev 88% ≥ 82% · switch ≈ \$0\.48/);
     const first = card(draw({ tier: null, reason: null, probabilities: null }, { surface }), 'Current route');
     assert.ok(texts(first).includes('No routed turn yet — the first reply sets the route.'));
@@ -389,7 +389,7 @@ const HELD = {
       plan: { kind: 'window', window: 'five_hour', error: 'rate_limit', since: NOW, until: NOW + 3600e3, streak: 1 },
     },
     models: {
-      'claude-sonnet-5-5': { kind: 'availability', error: 'overloaded', since: NOW, until: NOW + 600e3, streak: 2 },
+      'claude-sonnet-5-6': { kind: 'availability', error: 'overloaded', since: NOW, until: NOW + 600e3, streak: 2 },
     },
   },
 };
@@ -404,8 +404,8 @@ for (const surface of SURFACES) {
       'Routing skips these until they are back',
       'Claude plan',
       '5h limit · back 17:00',
-      'Covers Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5',
-      'Sonnet 5.5',
+      'Covers Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5',
+      'Sonnet 5.6',
       'overloaded ×2 · back 16:10',
     ])
       assert.ok(words.includes(line), line);
@@ -423,13 +423,13 @@ for (const surface of SURFACES) {
       buttons.map((b) => [b.props.key, b.props.label]),
       [
         ['release-account-plan', 'Release'],
-        ['release-model-claude-sonnet-5-5', 'Release'],
+        ['release-model-claude-sonnet-5-6', 'Release'],
       ],
     );
     for (const button of buttons) button.props.onPress();
     assert.deepEqual(calls, [
       ['release', 'account', 'plan'],
-      ['release', 'model', 'claude-sonnet-5-5'],
+      ['release', 'model', 'claude-sonnet-5-6'],
     ]);
   });
 
@@ -443,6 +443,6 @@ for (const surface of SURFACES) {
       draw({ ...HELD, reason: 'model-held', fallback: { from: 'opus', step: 1, of: 2 } }, { surface }),
       'Current route',
     );
-    assert.ok(texts(next).some((line) => line.startsWith('↷ Opus 5.5 held · fallback 1 of 2')));
+    assert.ok(texts(next).some((line) => line.startsWith('↷ Opus 5.6 held · fallback 1 of 2')));
   });
 }

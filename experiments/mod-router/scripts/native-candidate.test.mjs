@@ -13,8 +13,8 @@ test('launch plan keeps the native model of a resumed or explicitly modelled ses
     [['--continue'], false],
     [['-c'], false],
     [['--resume=abc'], false],
-    [['--model', 'claude-opus-5-5'], false],
-    [['--model=claude-opus-5-5'], false],
+    [['--model', 'claude-opus-5-6'], false],
+    [['--model=claude-opus-5-6'], false],
     [['--fork-session'], true],
   ]) {
     assert.equal(pinsModel(nativeLaunchPlan(argv)), pinned, argv.join(' '));

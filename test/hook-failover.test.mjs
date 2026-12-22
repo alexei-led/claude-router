@@ -8,7 +8,7 @@ import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 // Times in toasts print in the local zone.
 process.env.TZ = 'UTC';
 
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
 const MEDIUM = jevResponse('medium', { micro: 0, low: 0, medium: 0.97, high: 0.03, uncertain: 0 });
 
@@ -38,10 +38,10 @@ test('an overloaded model is held out: the next turn runs the nearest tier on an
   assert.deepEqual(h.loop().held, {
     [OPUS]: { kind: 'availability', error: 'overloaded', since: 1_000_000, until: 1_000_000 + 5 * 60_000, streak: 1 },
   });
-  assert.deepEqual(h.toasts, ['Opus 5.5 held out of routing: overloaded, 5 min']);
+  assert.deepEqual(h.toasts, ['Opus 5.6 held out of routing: overloaded, 5 min']);
   const next = await turn(h, 't2');
   assert.deepEqual([next.model, next.effort], [HAIKU, 'high']);
-  assert.equal(h.toasts.at(-1), 'Opus 5.5 overloaded · back 00:21 → Haiku 5.5 · high');
+  assert.equal(h.toasts.at(-1), 'Opus 5.6 overloaded · back 00:21 → Haiku 5.5 · high');
   assert.equal(h.state.get('lines:rl-t2').value.reason, 'model-held');
 });
 
@@ -144,7 +144,7 @@ test('the shadow engine routes as the table does, so it holds the model and says
   const h = await started(t, { routingEngine: 'shadow' });
   await turn(h, 't1', { error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-  assert.deepEqual(h.toasts, ['Opus 5.5 held out of routing: overloaded, 5 min']);
+  assert.deepEqual(h.toasts, ['Opus 5.6 held out of routing: overloaded, 5 min']);
 });
 
 test('the auto engine holds the failed model out and routes the next turn around it', async (t) => {
@@ -152,7 +152,7 @@ test('the auto engine holds the failed model out and routes the next turn around
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
   await turn(h, 't1', { error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-  assert.ok(h.toasts.includes('Opus 5.5 held out of routing: overloaded, 5 min'));
+  assert.ok(h.toasts.includes('Opus 5.6 held out of routing: overloaded, 5 min'));
   const next = await turn(h, 't2');
   assert.notEqual(next.model, OPUS);
   assert.equal(h.loop().decision.reason, 'forced');
@@ -200,7 +200,7 @@ test('a full window known before dispatch sends balanced to credits and never bl
   });
   h.usage(planReadings(['five_hour', 100, 3 * HOUR]));
   const sent = await failedTurn(h, 't1', { error: 'rate_limit' });
-  assert.equal(sent.model, 'claude-sonnet-5-5');
+  assert.equal(sent.model, 'claude-sonnet-5-6');
   assert.equal(h.preferences.has(HOLDS_PLAN), false);
   assert.equal(h.loop().held[sent.model]?.kind, 'availability');
 });
@@ -307,7 +307,7 @@ test('each failed retry of a model holds it twice as long, and the hold ends as 
     [5, 10, 20],
   );
   assert.deepEqual(h.loop().held[OPUS].streak, 3);
-  assert.equal(h.toasts.at(-1), 'Opus 5.5 held out of routing: overloaded, 20 min');
+  assert.equal(h.toasts.at(-1), 'Opus 5.6 held out of routing: overloaded, 20 min');
 });
 
 test('a reply from the model after its hold ends clears the streak, so its next failure holds five minutes', async (t) => {
@@ -606,7 +606,7 @@ test('/router decisions lists a failure without its text', async (t) => {
   await turn(h, 't1', { error: 'overloaded', error_details: 'secret text' });
   const listing = await h.event('command.run', { command: 'router', args: 'decisions' });
   const text = JSON.stringify(listing);
-  assert.match(text, /failure +overloaded {2}availability held model claude-opus-5-5/);
+  assert.match(text, /failure +overloaded {2}availability held model claude-opus-5-6/);
   assert.doesNotMatch(text, /secret text/);
 });
 
@@ -665,7 +665,7 @@ test('/router holds lists a plan hold and a model hold with scope, kind, cause a
   const { text } = await command(h, 'holds');
   assert.deepEqual(text.split('\n').slice(0, 3), [
     'Held out of routing:',
-    '  plan (account) · window: 5h limit · back 03:17 · holds out Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5',
+    '  plan (account) · window: 5h limit · back 03:17 · holds out Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5',
     '  opus (model) · availability: overloaded · back 00:21',
   ]);
 });
@@ -688,7 +688,7 @@ test('/router release opus ends a model hold, and says why a model held through 
   const h = await started(t);
   await turn(h, 't1', { error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-  assert.equal((await command(h, 'release opus')).text, 'Released Opus 5.5: routing may use it from the next turn.');
+  assert.equal((await command(h, 'release opus')).text, 'Released Opus 5.6: routing may use it from the next turn.');
   assert.equal(h.loop().held[OPUS], undefined);
   assert.equal((await turn(h, 't2')).model, OPUS);
   h.usage(planReadings(['five_hour', 100, 3 * HOUR]));
@@ -742,7 +742,7 @@ test('Undo of a release keeps a model hold set since, and says so', async (t) =>
   assert.ok(newer);
   await press(h, 'undo');
   assert.deepEqual(h.loop().held[OPUS], newer);
-  assert.equal(h.view().notice, 'Not undone: Opus 5.5 is held again.');
+  assert.equal(h.view().notice, 'Not undone: Opus 5.6 is held again.');
   assert.equal(h.view().lastWrite ?? null, null);
 });
 
@@ -771,7 +771,7 @@ test('a switch to a chain target is announced with the holder and its end, then 
   assert.deepEqual(await turn(h, 't2').then((r) => [r.model, r.effort]), [GLM_ID, 'max']);
   assert.equal(h.toasts.at(-1), 'Claude plan 5h limit · back 03:17 → GLM 5.4 · max');
   assert.deepEqual(h.view().fallback, { from: 'opus', step: 2, of: 2 });
-  assert.ok(texts(await h.render()).includes('↷ Opus 5.5 held · fallback 2 of 2'));
+  assert.ok(texts(await h.render()).includes('↷ Opus 5.6 held · fallback 2 of 2'));
   t.mock.timers.tick(3 * HOUR + MINUTE);
   await turn(h, 't3');
   assert.equal(h.view().fallback, null);
@@ -803,7 +803,7 @@ test('a release whose loop write loses to another write says so and keeps the ho
   const h = await started(t);
   await turn(h, 't1', { error: 'overloaded' });
   loseLoopWrites(h);
-  assert.equal((await command(h, 'release opus')).text, 'Opus 5.5 could not be released.');
+  assert.equal((await command(h, 'release opus')).text, 'Opus 5.6 could not be released.');
   assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
 });
 
@@ -978,7 +978,7 @@ test('a probe that gets no reply is sent again on the stand-in in the same step'
   assert.equal(h.view().selectedModel, GLM_ID);
   assert.deepEqual(
     h.toasts.filter((text) => text.includes('still limited')),
-    ['Opus 5.5 still limited → GLM 5.4'],
+    ['Opus 5.6 still limited → GLM 5.4'],
   );
   await h.event('turn.complete', { turnId: 't1', isAborted: false });
   const [row] = failureRows(h);
@@ -1165,7 +1165,7 @@ test('the shadow engine sends a failed probe again and marks its trace incomplet
 
 // The engine raises StopFailure and turn.complete in either order; seen live, turn.complete came first.
 const SPEND_TEXT = "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit";
-const RERUN = `The last request failed on Opus 5.5 (spend limit), so the router held it out of routing. Continue the task from where it stopped.`;
+const RERUN = `The last request failed on Opus 5.6 (spend limit), so the router held it out of routing. Continue the task from where it stopped.`;
 // A turn Opus runs on a spend-capped account, ready for the events that end it.
 async function spendCapped(t) {
   const h = await started(t, { models: { opus: { account: 'work-claude' } } });
@@ -1557,7 +1557,7 @@ test('a failure of a model held under another spelling of its id says how long i
   held.value.held = { [`${OPUS}[1m]`]: held.value.held[OPUS] };
   t.mock.timers.tick(5 * MINUTE);
   await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
-  assert.equal(h.toasts.at(-1), 'Opus 5.5 held out of routing: overloaded, 10 min');
+  assert.equal(h.toasts.at(-1), 'Opus 5.6 held out of routing: overloaded, 10 min');
 });
 
 test('Undo of a release keeps a hold set since under another spelling of the model’s id', async (t) => {

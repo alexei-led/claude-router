@@ -8,8 +8,8 @@ import { emptyUsage, summarize } from '../lib/usage.mjs';
 import { byKey, CONFIG, controls, drain, harness, JEV_KEY, press, step, switchModel, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
-const SONNET = 'claude-sonnet-5-5';
-const OPUS = 'claude-opus-5-5';
+const SONNET = 'claude-sonnet-5-6';
+const OPUS = 'claude-opus-5-6';
 const PROMPT = 'Do the hard work, fixture-prompt-canary.';
 const ADVICE = 'Plan, risks and checks, fixture-advice-canary.';
 const START = { cwd: '/fixture/project', surface: null, isInteractive: false };
@@ -165,7 +165,7 @@ for (const engine of ['table', 'auto']) {
     assert.equal(calls.completions.length, 1, JSON.stringify({ route: h.loop().decision, rows: rows(h) }));
     assert.equal(calls.completions[0].model, OPUS);
     assert.equal(Object.hasOwn(calls.completions[0], 'tools'), false);
-    assert.match(received.context.at(-1), /Unchecked advice from a consultant \(claude-opus-5-5\)/);
+    assert.match(received.context.at(-1), /Unchecked advice from a consultant \(claude-opus-5-6\)/);
     assert.match(received.context.at(-1), /fixture-advice-canary/);
     assert.equal(h.requests.at(-1).model, SONNET);
     assert.equal(h.requests.at(-1).effort, 'high');

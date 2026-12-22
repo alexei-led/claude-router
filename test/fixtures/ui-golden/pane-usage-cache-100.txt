@@ -64,7 +64,7 @@ Box flexDirection="column"
     Text dimColor=true
       "this session · your model "
     Text color="#e0708a" weight="semibold"
-      "Opus 5.5 · xhigh"
+      "Opus 5.6 · xhigh"
   Button dimColor=true key="delete-history" label="Delete history"
   Text
     " "
@@ -173,7 +173,7 @@ Box flexDirection="column"
     Text color="success"
       "         −$0.40"
     Text dimColor=true
-      "   Sonnet 5.5 · high"
+      "   Sonnet 5.6 · high"
   Text
     " "
   Box
@@ -238,7 +238,7 @@ Box flexDirection="column"
       "    "
     Box flexShrink=0 width=26
       Text
-        "Sonnet 5.5"
+        "Sonnet 5.6"
     Text
       "       2       0%       0%   ≈$0.70"
   Box
@@ -246,7 +246,7 @@ Box flexDirection="column"
       "    "
     Box flexShrink=0 width=26
       Text
-        "Opus 5.5"
+        "Opus 5.6"
     Text
       "       1      90%     100%   ≈$0.12"
   Text dimColor=true
@@ -276,11 +276,11 @@ Box flexDirection="column"
     Text dimColor=true
       " · "
     Text color="#f78c6c"
-      "Sonnet 5.5 1"
+      "Sonnet 5.6 1"
     Text dimColor=true
       " · "
     Text color="#c792ea"
-      "Opus 5.5 2"
+      "Opus 5.6 2"
   Box
     Text
       "  7 agents"

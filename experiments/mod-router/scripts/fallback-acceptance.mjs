@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { launchSession, startStub } from './cli-session.mjs';
 import { prepareNativeCandidate } from './native-candidate.mjs';
 
-const ROUTED = 'claude-opus-5-5';
+const ROUTED = 'claude-opus-5-6';
 const FALLBACK = 'claude-haiku-4-5';
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 

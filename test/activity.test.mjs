@@ -32,8 +32,8 @@ const ON = fixed({ activityRouting: 'on' });
 const NOW = T0 + 1_000_000;
 const WARM = NOW - 60_000;
 const HAIKU = 'claude-haiku-5-5';
-const SONNET = 'claude-sonnet-5-5';
-const OPUS = 'claude-opus-5-5';
+const SONNET = 'claude-sonnet-5-6';
+const OPUS = 'claude-opus-5-6';
 
 const labelOf = (choice, p = 0.9) => ({ choice, probabilities: { [choice]: p, uncertain: 1 - p } });
 

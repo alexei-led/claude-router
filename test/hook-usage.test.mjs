@@ -180,7 +180,7 @@ test('after a /model change the session stays against the model each reply ran a
   await turn(h, 't1', 'claude-haiku-5-5');
   const before = sessionOf(h);
   assert.equal(comparedModel(DEFAULTS, h.view(), before), 'Haiku 5.5 · medium');
-  await switchModel(h, 'claude-opus-5-5');
+  await switchModel(h, 'claude-opus-5-6');
   const after = sessionOf(h);
   assert.deepEqual([after.replies, after.yoursUsd], [before.replies, before.yoursUsd]);
   assert.equal(comparedModel(DEFAULTS, h.view(), after), 'Haiku 5.5');

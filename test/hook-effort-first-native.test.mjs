@@ -3,8 +3,8 @@ import test from 'node:test';
 import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 
-const sonnet = 'claude-sonnet-5-5';
-const opus = 'claude-opus-5-5';
+const sonnet = 'claude-sonnet-5-6';
+const opus = 'claude-opus-5-6';
 const tool = { ...step, index: 1, messageCount: 3 };
 
 function fixture(previous, haiku = {}) {

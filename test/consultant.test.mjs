@@ -202,7 +202,7 @@ test('a tool-less response has list-price usage and advice framed as unverified'
   assert.equal(result.outcome, 'advice');
   const { input, output } = ratesAt(config.models.opus, 10_000, now);
   assert.equal(result.usd, (input * 10_000 + output * 3_000) / 1e6);
-  assert.match(result.advice, /Unchecked advice from a consultant \(claude-opus-5-5\)/);
+  assert.match(result.advice, /Unchecked advice from a consultant \(claude-opus-5-6\)/);
   assert.equal(consultResult(config, pair, { isAnswered: true, text: ' ' }, now).outcome, 'failed:empty');
 });
 

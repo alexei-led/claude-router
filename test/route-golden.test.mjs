@@ -295,7 +295,7 @@ function scenarios({ configs = CONFIGS, activity, view = record } = {}) {
     ['available-haiku', { availableModels: ['haiku'] }],
     ['available-default', { availableModels: ['default'] }],
     ['available-none', { availableModels: [] }],
-    ['ineligible-opus', { ineligible: ['claude-opus-5-5'] }],
+    ['ineligible-opus', { ineligible: ['claude-opus-5-6'] }],
     ['ineligible-haiku', { ineligible: ['claude-haiku-5-5'] }],
   ])
     for (const configName of ['defaults', 'mixed'])
@@ -313,7 +313,7 @@ function scenarios({ configs = CONFIGS, activity, view = record } = {}) {
             pin,
             prior: true,
             cache: 'both',
-            nativeModel: 'claude-sonnet-5-5',
+            nativeModel: 'claude-sonnet-5-6',
             ...extra,
           }),
         );
@@ -330,9 +330,9 @@ function scenarios({ configs = CONFIGS, activity, view = record } = {}) {
         choice,
         prior: true,
         tokens: 150_000,
-        resolutions: { 'claude-opus-5-5': 'claude-opus-5-5-20260101' },
+        resolutions: { 'claude-opus-5-6': 'claude-opus-5-6-20260101' },
         models: {
-          'claude-opus-5-5-20260101': { lastAt: WARM, prefixTokens: 150_000 },
+          'claude-opus-5-6-20260101': { lastAt: WARM, prefixTokens: 150_000 },
           'claude-haiku-5-5': { lastAt: WARM, prefixTokens: 150_000 },
         },
       }),
@@ -356,7 +356,7 @@ function scenarios({ configs = CONFIGS, activity, view = record } = {}) {
       }
   // The session model a fresh loop starts from.
   for (const configName of ['defaults', 'mixed'])
-    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5', 'gpt-x'])
+    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-haiku-4-5', 'gpt-x'])
       add(`${configName} empty-loop ${model}`, { lastRoute: emptyLoop(configs[configName], model).lastRoute });
   // decide() on its own, with the default costs.
   for (const lastRoute of TIERS)

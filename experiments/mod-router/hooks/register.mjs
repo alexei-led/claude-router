@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import { registerProbe } from './runtime-probe.mjs';
 
-const MODEL_IDS = { haiku: 'claude-haiku-4-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
+const MODEL_IDS = { haiku: 'claude-haiku-4-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' };
 
 const route = atom(
   { plugin: 'router-mod-probe', key: 'route' },
