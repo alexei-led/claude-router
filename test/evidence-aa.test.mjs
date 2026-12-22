@@ -32,6 +32,27 @@ const calibrationRows = [
   },
 }));
 
+test('calibration uses the 5.6 anchor rows when AA lists both generations', () => {
+  const row = (name, intelligence, engineering) => ({
+    name,
+    model_creator: { name: 'Anthropic' },
+    evaluations: {
+      artificial_analysis_intelligence_index: intelligence,
+      artificial_analysis_engineering_index: engineering,
+    },
+  });
+  const rows = [
+    ...calibrationRows,
+    row('Claude Opus 5.6 (Medium, Default Fallback)', 50, 60),
+    row('Claude Opus 5.6 (Xhigh, Default Fallback)', 60, 70),
+    row('Claude Opus 5.6 (High, Default Fallback)', 55, 65),
+    row('Claude Sonnet 5.6 (High, Default Fallback)', 55, 65),
+  ];
+  const sonnet = aaOverlay(rows, { checked: '2026-12-22' }).entries['claude-sonnet-5-6'];
+  // 55 is halfway between the 5.6 anchors for 2 (Opus medium, 50) and 3 (Opus xhigh, 60); the 5.5 anchors (40, 60) would give 3.
+  assert.equal(sonnet.capability.high.default, 2.5);
+});
+
 test('a display name gives its base model and the effort it states', () => {
   const cases = [
     ['Claude Opus 5.6 (Max, Default Fallback)', 'claude-opus-5-6', 'max'],
