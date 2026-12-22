@@ -144,10 +144,10 @@ test('a bar turns yellow above 60% and red above 80%, clamps its fill and knows 
 
 test('a route label adds the effort only when there is one', () => {
   for (const [model, effort, expected] of [
-    ['claude-opus-5-5', 'high', 'Opus 5.5 · high'],
+    ['claude-opus-5-6', 'high', 'Opus 5.6 · high'],
     ['claude-haiku-4-5-20251001', null, 'Haiku 4.5'],
-    ['claude-sonnet-5-5', undefined, 'Sonnet 5.5'],
-    ['claude-sonnet-5-5', 0, 'Sonnet 5.5 · 0'],
+    ['claude-sonnet-5-6', undefined, 'Sonnet 5.6'],
+    ['claude-sonnet-5-6', 0, 'Sonnet 5.6 · 0'],
   ])
     assert.equal(routeLabel(model, effort), expected);
 });
@@ -225,7 +225,7 @@ test('Why names the cell for an activity move or a stay on an override, and keep
       'a move up to an override',
       on,
       { tier: 'low', activity: 'code', reason: 'activity-up' },
-      'code at low runs on Sonnet 5.5 · high',
+      'code at low runs on Sonnet 5.6 · high',
     ],
     [
       'a move down to an override',
@@ -249,7 +249,7 @@ test('Why names the cell for an activity move or a stay on an override, and keep
       'a stay on an override',
       on,
       { tier: 'low', activity: 'debug', reason: 'same-tier' },
-      'debug at low runs on Sonnet 5.5 · high',
+      'debug at low runs on Sonnet 5.6 · high',
     ],
     [
       'a stay on a cell without an override',
@@ -271,7 +271,7 @@ test('Why names the cell for an activity move or a stay on an override, and keep
         tier: 'low',
         activity: 'code',
         reason: 'downgrade-held',
-        selectedModel: 'claude-sonnet-5-5',
+        selectedModel: 'claude-sonnet-5-6',
         effort: 'high',
         routingMode: { mode: 'cost', source: 'session' },
       },
@@ -284,11 +284,11 @@ test('Why names the cell for an activity move or a stay on an override, and keep
         tier: 'medium',
         activity: 'code',
         reason: 'same-tier',
-        selectedModel: 'claude-sonnet-5-5',
+        selectedModel: 'claude-sonnet-5-6',
         effort: 'high',
         routingMode: { mode: 'cost', source: 'session' },
       },
-      'code at medium runs on Sonnet 5.5 · high',
+      'code at medium runs on Sonnet 5.6 · high',
     ],
     [
       'a tier move onto an override',
@@ -376,7 +376,7 @@ test('unpricedLine lists the routed replies left out of usage, by cause, and not
 
 test('modelName reads Claude and provider ids as names, without the context suffix', () => {
   for (const [id, expected] of [
-    ['claude-opus-5-5', 'Opus 5.5'],
+    ['claude-opus-5-6', 'Opus 5.6'],
     ['claude-haiku-5-5-20261001', 'Haiku 5.5'],
     ['deepseek-flash[1m]', 'DeepSeek Flash'],
     ['glm-5.4[1m]', 'GLM 5.4'],
@@ -391,7 +391,7 @@ test('modelName reads Claude and provider ids as names, without the context suff
 
 test('cardRoute names a route as a card does, and as a pin does with short', () => {
   const route = (model, effort) => ({ model, effort });
-  assert.equal(cardRoute(DEFAULTS, route('opus', 'medium')), 'Opus 5.5 · medium');
+  assert.equal(cardRoute(DEFAULTS, route('opus', 'medium')), 'Opus 5.6 · medium');
   assert.equal(cardRoute(DEFAULTS, route('opus', 'medium'), { short: true }), 'Opus · medium');
   assert.equal(cardRoute(DEFAULTS, route('haiku', null)), 'Haiku 5.5 · inherit');
   assert.equal(cardRoute(DEFAULTS, route('haiku', null), { short: true }), 'Haiku · inherit');

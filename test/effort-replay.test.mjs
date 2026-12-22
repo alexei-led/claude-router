@@ -19,14 +19,14 @@ const makeRecord = ({ routingEngine = 'table', held = [] } = {}) => {
       activity: null,
       floorActivity: null,
       route: { model: 'opus', effort: 'medium' },
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       effort: 'medium',
       reason: 'startup',
       pinned: false,
     },
     route: { model: 'opus', effort: 'medium' },
   };
-  const binding = bindEffort(config, { model: 'claude-opus-5-5', effort: 'medium' }, 'up');
+  const binding = bindEffort(config, { model: 'claude-opus-5-6', effort: 'medium' }, 'up');
   const facts = {
     turnKey: 'turn-1',
     effort: 'medium',
@@ -87,20 +87,20 @@ test('packed effort choose and continuation replay through Table and Auto withou
   const tableRecord = readTrace(storedTrace(makeRecord()));
   const table = replayTable(tableRecord);
   assert.deepEqual(table.mismatches, []);
-  assert.equal(table.rows[0].pair.model, 'claude-opus-5-5');
+  assert.equal(table.rows[0].pair.model, 'claude-opus-5-6');
   assert.equal(table.rows[0].pair.effort, 'high');
   const autoRecord = readTrace(storedTrace(makeRecord({ routingEngine: 'auto' })));
   const autoTable = replayTable(autoRecord);
   assert.deepEqual(autoTable.mismatches, []);
   const auto = replayAuto(autoRecord, autoTable.rows);
-  assert.equal(auto[0].pair.model, 'claude-opus-5-5');
+  assert.equal(auto[0].pair.model, 'claude-opus-5-6');
   assert.equal(auto[0].pair.effort, 'high');
   assert.equal(auto[0].pinned, true);
   assert.equal(auto[0].reason, 'effort-up');
 });
 
 test('refusal replays as native pass-through and survives continuation', () => {
-  const record = readTrace(storedTrace(makeRecord({ held: ['claude-opus-5-5'] })));
+  const record = readTrace(storedTrace(makeRecord({ held: ['claude-opus-5-6'] })));
   const table = replayTable(record);
   assert.deepEqual(table.mismatches, []);
   assert.equal(table.rows[0].pair.model, physical);
@@ -117,11 +117,11 @@ test('Auto effort eligibility follows the recorded session mode', () => {
   table.rows[0].mode = 'quality';
   const [row] = replayAuto(record, table.rows);
   assert.equal(row.reason, 'effort-up');
-  assert.equal(row.pair?.model, 'claude-opus-5-5');
+  assert.equal(row.pair?.model, 'claude-opus-5-6');
 });
 
 test('refused effort does not grant recovery eligibility to native passthrough', () => {
-  const record = readTrace(storedTrace(makeRecord({ routingEngine: 'auto', held: ['claude-opus-5-5'] })));
+  const record = readTrace(storedTrace(makeRecord({ routingEngine: 'auto', held: ['claude-opus-5-6'] })));
   record.events[0].configured.models.haiku.autoUse = { balanced: 'recovery' };
   const table = replayTable(record);
   const [row] = replayAuto(record, table.rows);

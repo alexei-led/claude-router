@@ -10,7 +10,7 @@ import { prepareNativeCandidate } from './native-candidate.mjs';
 const SCENARIOS = ['clear', 'circuit', 'reload', 'replace', 'unload', 'resume'];
 const scenario = process.argv[2] ?? 'clear';
 assert.ok(SCENARIOS.includes(scenario), `Use ${SCENARIOS.join(', ')}`);
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 // Measured: the host leaves an abandoned loopback request open for about 30 s after a reload.
 const HOST_SOCKET_LIMIT_MS = 31_000;
 const UNFINISHED_BOUND = 1;

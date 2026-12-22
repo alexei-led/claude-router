@@ -13,7 +13,7 @@ const overlayModule = (entries) =>
     entries,
   })};`;
 
-const OPUS = { aliases: ['claude-opus-5-5'], capability: { high: { default: 2, code: 2.5 } } };
+const OPUS = { aliases: ['claude-opus-5-6'], capability: { high: { default: 2, code: 2.5 } } };
 
 function fixture(text) {
   const h = harness();
@@ -40,7 +40,7 @@ async function turn(h) {
 }
 
 test('the hook seeds a configured model from a valid private overlay', async () => {
-  const record = await turn(fixture(overlayModule({ 'claude-opus-5-5': OPUS })));
+  const record = await turn(fixture(overlayModule({ 'claude-opus-5-6': OPUS })));
   const capability = record.events[0].config.models.opus.capability;
   assert.deepEqual(capability.high, { default: 2, code: 2.5 });
   assert.equal(capability.medium, 2);
@@ -58,7 +58,7 @@ test('a pane save keeps the overlay-filled capability on the adopted config', as
   h.files.set(
     OVERLAY,
     overlayModule({
-      'claude-opus-5-5': { aliases: ['claude-opus-5-5'], capability: { high: { default: 1, code: 1 } } },
+      'claude-opus-5-6': { aliases: ['claude-opus-5-6'], capability: { high: { default: 1, code: 1 } } },
     }),
   );
   // Every other model is too small for the turn's context, so the target can only be the incumbent opus.
@@ -71,8 +71,8 @@ test('a pane save keeps the overlay-filled capability on the adopted config', as
       policy: { reviewEveryRequests: 0 },
     }),
   );
-  h.model('claude-opus-5-5');
-  const native = { ...step, model: 'claude-opus-5-5', effort: 'high', contextTokens: 1000 };
+  h.model('claude-opus-5-6');
+  const native = { ...step, model: 'claude-opus-5-6', effort: 'high', contextTokens: 1000 };
   await h.event('session.start', { cwd: '/fixture' });
   await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
   await drain(h.step(native));

@@ -4,7 +4,7 @@ import { extractFacts } from '../lib/facts.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
-const sonnet = 'claude-sonnet-5-5';
+const sonnet = 'claude-sonnet-5-6';
 const dontAsk =
   "Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt a different approved action.";
 const edit = { file_path: '/fixture/source.mjs' };
@@ -62,7 +62,7 @@ test('Auto stays on Sonnet after two Don’t Ask refusals with an edit between',
 
 test('Table holds at high when escalation is exhausted and can move down after the hold expires', async () => {
   const h = harness(JEV_KEY);
-  const opus = 'claude-opus-5-5';
+  const opus = 'claude-opus-5-6';
   const worker = { model: 'opus', effort: 'xhigh' };
   h.model(opus);
   h.settings({ availableModels: ['opus', 'haiku'] });

@@ -17,9 +17,9 @@ import {
   unpricedCause,
 } from '../lib/savings.mjs';
 
-const OPUS = { model: 'claude-opus-5-5', effort: 'xhigh' };
-const OPUS_MEDIUM = { model: 'claude-opus-5-5', effort: 'medium' };
-const SONNET = { model: 'claude-sonnet-5-5', effort: 'medium' };
+const OPUS = { model: 'claude-opus-5-6', effort: 'xhigh' };
+const OPUS_MEDIUM = { model: 'claude-opus-5-6', effort: 'medium' };
+const SONNET = { model: 'claude-sonnet-5-6', effort: 'medium' };
 const HAIKU = { model: 'claude-haiku-5-5', effort: 'high' };
 const MINUTE = 60_000;
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
@@ -206,7 +206,7 @@ test('a new model for your model starts its cache cold, and so does a new effort
     const cold = (yours) => compareReply(config, null, { ...next, yours });
     const changed = [SONNET, ...(config === SPLIT ? [OPUS_MEDIUM] : [])];
     for (const yours of changed) assert.deepEqual(compareReply(config, state, { ...next, yours }), cold(yours));
-    const kept = [{ ...OPUS, model: 'claude-opus-5-5[1m]' }, ...(config === SPLIT ? [] : [OPUS_MEDIUM])];
+    const kept = [{ ...OPUS, model: 'claude-opus-5-6[1m]' }, ...(config === SPLIT ? [] : [OPUS_MEDIUM])];
     for (const yours of kept)
       assert.ok(compareReply(config, state, { ...next, yours }).reply.yoursUsd < cold(OPUS).reply.yoursUsd);
   }
@@ -275,10 +275,10 @@ test('a reply with an unknown cache lifetime is not compared, and the cache simu
 
 test('a served snapshot or a context suffix prices as its configured model', () => {
   for (const [id, expected] of [
-    ['claude-opus-5-5', 'claude-opus-5-5'],
-    ['claude-opus-5-5-20260101', 'claude-opus-5-5'],
-    ['claude-opus-5-5[1m]', 'claude-opus-5-5'],
-    ['claude-opus-5-5-preview', null],
+    ['claude-opus-5-6', 'claude-opus-5-6'],
+    ['claude-opus-5-6-20260101', 'claude-opus-5-6'],
+    ['claude-opus-5-6[1m]', 'claude-opus-5-6'],
+    ['claude-opus-5-6-preview', null],
     ['opus', null],
     [null, null],
   ])
@@ -383,14 +383,14 @@ test('a reply that cannot be priced against your model, one named after an Objec
 
 test('unpricedCause names why compareReply leaves a reply unpriced, and null when it prices it', () => {
   const usage = {
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     input_tokens: 10,
     cache_read_input_tokens: 800,
     cache_creation_input_tokens: 200,
     output_tokens: 50,
   };
-  const served = { model: 'claude-opus-5-5', effort: 'high' };
-  const yours = { model: 'claude-sonnet-5-5', effort: 'high' };
+  const served = { model: 'claude-opus-5-6', effort: 'high' };
+  const yours = { model: 'claude-sonnet-5-6', effort: 'high' };
   for (const [name, input, expected] of [
     ['priced', { usage, served, yours, ttl: '5m' }, null],
     ['priced at one hour', { usage, served, yours, ttl: '1h' }, null],
@@ -457,5 +457,5 @@ test('an observed reply is priced with the write price of the model that served 
   const reply = (model) =>
     observedReplyUsd(MIXED, { model, ...usage({ input: 0, write: 100_000, output: 0 }) }, '1h', 0);
   near(reply('deepseek-flash'), 0.03);
-  near(reply('claude-opus-5-5'), 0.8);
+  near(reply('claude-opus-5-6'), 0.8);
 });

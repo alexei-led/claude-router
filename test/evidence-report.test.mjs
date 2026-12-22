@@ -108,10 +108,10 @@ test('the overlay summary flattens missing and low-confidence cells and no-capab
 });
 
 test('a model id drops the long-context suffix the overlay aliases omit', () => {
-  const ids = ['zai-org/GLM-5.3[1m]', 'claude-opus-5-5', ' kimi-k3.1-pro ', 7];
+  const ids = ['zai-org/GLM-5.3[1m]', 'claude-opus-5-6', ' kimi-k3.1-pro ', 7];
   assert.deepEqual(
     ids.map((id) => canonicalModelId(id)),
-    ['zai-org/GLM-5.3', 'claude-opus-5-5', 'kimi-k3.1-pro', ''],
+    ['zai-org/GLM-5.3', 'claude-opus-5-6', 'kimi-k3.1-pro', ''],
   );
 });
 

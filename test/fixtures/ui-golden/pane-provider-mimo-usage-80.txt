@@ -63,7 +63,7 @@ Box flexDirection="column"
     Text dimColor=true
       "  p next"
   Text dimColor=true
-    "this session · your model Opus 5.5"
+    "this session · your model Opus 5.6"
   Button dimColor=true key="delete-history" label="Delete history"
   Text
     " "
@@ -170,7 +170,7 @@ Box flexDirection="column"
     Text color="success"
       "         −$1.20"
     Text dimColor=true
-      "   Sonnet 5.5 · high"
+      "   Sonnet 5.6 · high"
   Box
     Text
       "  "
@@ -242,11 +242,11 @@ Box flexDirection="column"
     Text dimColor=true
       " · "
     Text color="#f78c6c"
-      "Sonnet 5.5 1"
+      "Sonnet 5.6 1"
     Text dimColor=true
       " · "
     Text color="#c792ea"
-      "Opus 5.5 2"
+      "Opus 5.6 2"
   Box
     Text
       "  7 agents"

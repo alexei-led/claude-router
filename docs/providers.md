@@ -95,8 +95,8 @@ These routes are starting policies. They are not measured quality or savings. Se
 | Profile | Alias | Model ID | Efforts |
 | --- | --- | --- | --- |
 | Anthropic | `haiku` | `claude-haiku-5-5` | low, medium, high, xhigh, max |
-| Anthropic | `sonnet` | `claude-sonnet-5-5` | low, medium, high, xhigh, max |
-| Anthropic | `opus` | `claude-opus-5-5` | low, medium, high, xhigh, max |
+| Anthropic | `sonnet` | `claude-sonnet-5-6` | low, medium, high, xhigh, max |
+| Anthropic | `opus` | `claude-opus-5-6` | low, medium, high, xhigh, max |
 | Anthropic | `fable` | `claude-fable-5-2` | low, medium, high, xhigh, max |
 | DeepSeek | `flash` | `deepseek-flash[1m]` | low, high, max |
 | z.ai | `flash` | `glm-5.3-flash[1m]` | low, high, max |
@@ -234,8 +234,8 @@ Save this as `~/.config/claude-proxy/personal.json`:
     }
   },
   "models": {
-    "claude-opus-5-5": { "upstream": "anthropic" },
-    "claude-sonnet-5-5": { "upstream": "anthropic" },
+    "claude-opus-5-6": { "upstream": "anthropic" },
+    "claude-sonnet-5-6": { "upstream": "anthropic" },
     "claude-haiku-5-5": { "upstream": "anthropic" },
     "claude-sonnet-5": { "upstream": "anthropic" },
     "deepseek-flash": { "upstream": "deepseek" }
@@ -282,7 +282,7 @@ Save this as `model-proxy-router.json` in your Claude Code configuration directo
       "imageInput": true
     },
     "claude": {
-      "id": "claude-opus-5-5",
+      "id": "claude-opus-5-6",
       "input": 4,
       "output": 20,
       "cacheRead": 0.2,
@@ -385,7 +385,7 @@ The `--model` you launch with serves the turns that routing does not choose. Usa
 | Launch model | Routing starts | Usage compares with |
 | --- | --- | --- |
 | `deepseek-flash[1m]` | At `low`, on DeepSeek | Nothing for Opus turns: DeepSeek's cache hits are unknown. |
-| `claude-opus-5-5` | At `high`, on Opus, until the classifier supports a cheaper tier | Opus. DeepSeek turns show as cheaper. |
+| `claude-opus-5-6` | At `high`, on Opus, until the classifier supports a cheaper tier | Opus. DeepSeek turns show as cheaper. |
 
 With the `table` or `shadow` engine, launch on a model that a route runs. On any other model a fresh session starts with routing off. The `auto` engine starts on for any model in `models`. To launch on Sonnet, add it to `models`, put it on a route, and list it in the proxy file.
 

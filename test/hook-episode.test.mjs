@@ -4,8 +4,8 @@ import { replayEffortFirst, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
-const sonnet = 'claude-sonnet-5-5';
-const opus = 'claude-opus-5-5';
+const sonnet = 'claude-sonnet-5-6';
+const opus = 'claude-opus-5-6';
 const answer = (tier) => jevResponse(tier, { [tier]: 1 }, 1, { code: 1 }, 'produce');
 async function run({
   engine = 'auto',

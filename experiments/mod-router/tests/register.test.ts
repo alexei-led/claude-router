@@ -32,8 +32,8 @@ test('routes once per turn, keeps tool continuations, preserves chunks and actua
     expect(step.value.usage?.cache_read_input_tokens).toBe(2);
   }
   expect(requests).toEqual([
-    { model: 'claude-sonnet-5-5', effort: 'low', index: 0 },
-    { model: 'claude-sonnet-5-5', effort: 'low', index: 1 },
+    { model: 'claude-sonnet-5-6', effort: 'low', index: 0 },
+    { model: 'claude-sonnet-5-6', effort: 'low', index: 1 },
   ]);
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({

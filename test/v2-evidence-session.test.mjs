@@ -8,7 +8,7 @@ const seeded = (id, efforts, capability, autoPolicy = 'session', userFile = null
     .capability;
 
 test('bundled Anthropic ratings require session policy', () => {
-  const id = 'claude-sonnet-5-5';
+  const id = 'claude-sonnet-5-6';
   assert.deepEqual(seeded(id, ['high', 'xhigh', 'max'], {}), EVIDENCE[id].capability);
   assert.deepEqual(seeded(id, ['high', 'xhigh', 'max'], {}, 'classic'), {});
 });
@@ -17,7 +17,7 @@ test('bundled current-model coverage is exact and limited to supported efforts',
   for (const [id, effort] of [
     ['claude-fable-5-2', 'xhigh'],
     ['claude-haiku-5-5', 'high'],
-    ['claude-opus-5-5', 'high'],
+    ['claude-opus-5-6', 'high'],
     ['gpt-6.2-astra', 'max'],
     ['glm-5.3', 'max'],
     ['kimi-k3.1-pro', 'max'],
@@ -30,15 +30,15 @@ test('bundled current-model coverage is exact and limited to supported efforts',
     seeded('deepseek-ai/DeepSeek-V4.1-Flash-1017', ['max'], {}).max,
     EVIDENCE['deepseek-flash'].capability.max,
   );
-  assert.deepEqual(seeded('claude-sonnet-5-5', ['low'], {}), {});
-  assert.deepEqual(seeded('claude-sonnet-5-5-fast', ['high'], {}), {});
+  assert.deepEqual(seeded('claude-sonnet-5-6', ['low'], {}), {});
+  assert.deepEqual(seeded('claude-sonnet-5-6-fast', ['high'], {}), {});
 });
 
 test('existing preset efforts are retained and bundled data fills only missing efforts', () => {
   const existing = { high: { default: 0, code: 0 } };
-  const result = seeded('claude-sonnet-5-5', ['high', 'max'], existing);
+  const result = seeded('claude-sonnet-5-6', ['high', 'max'], existing);
   assert.deepEqual(result.high, existing.high);
-  assert.deepEqual(result.max, EVIDENCE['claude-sonnet-5-5'].capability.max);
+  assert.deepEqual(result.max, EVIDENCE['claude-sonnet-5-6'].capability.max);
 });
 
 test('a profile declaration including an empty capability map denies all bundled cells', () => {
@@ -71,7 +71,7 @@ test('unversioned DeepSeek Flash cannot inherit the 1017 bundled or alias overla
 });
 
 test('overlay outranks bundled cells while untouched bundled efforts remain', () => {
-  const id = 'claude-sonnet-5-5';
+  const id = 'claude-sonnet-5-6';
   const config = { autoPolicy: 'session', models: { model: { id, efforts: ['high', 'max'], capability: {} } } };
   const bundled = applyBundledEvidence(config);
   const overlay = { entries: { [id]: { capability: { high: { default: 0.5 } } } } };
@@ -119,9 +119,9 @@ test('session profile declarations including empty maps override every heuristic
   const config = {
     autoPolicy: 'session',
     provider: 'anthropic',
-    models: { sonnet: { id: 'claude-sonnet-5-5', efforts: ['low', 'high'], capability: {} } },
+    models: { sonnet: { id: 'claude-sonnet-5-6', efforts: ['low', 'high'], capability: {} } },
   };
-  const overlay = { entries: { 'claude-sonnet-5-5': { capability: { low: 1, high: 3 } } } };
+  const overlay = { entries: { 'claude-sonnet-5-6': { capability: { low: 1, high: 3 } } } };
   const explicit = applyEvidenceOverlay(applyBundledEvidence(config, userFile), overlay, userFile);
   assert.deepEqual(explicit.models.sonnet.capability, {});
   assert.equal(explicit.models.sonnet.provisional, undefined);

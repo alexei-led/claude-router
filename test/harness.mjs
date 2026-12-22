@@ -634,7 +634,7 @@ export function controls(tree) {
 
 export const substituted = {
   usage: {
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     input_tokens: 100,
     cache_read_input_tokens: 800,
     cache_creation_input_tokens: 200,

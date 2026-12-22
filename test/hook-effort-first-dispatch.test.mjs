@@ -91,7 +91,7 @@ for (const interrupt of ['turn.start', 'off/on']) {
     assert.ok(!h.loop()?.hasRoutedDecision);
     if (interrupt !== 'turn.start') await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
     await drain(h.step(replacement));
-    assert.equal(h.requests[1].model, 'claude-opus-5-5');
+    assert.equal(h.requests[1].model, 'claude-opus-5-6');
     assert.equal(h.view().pendingPin, null);
   });
 }
@@ -244,7 +244,7 @@ for (const [from, to] of [
         { ...step, turnId: 'override' },
         {
           usage: {
-            model: 'claude-sonnet-5-5',
+            model: 'claude-sonnet-5-6',
             input_tokens: 100,
             cache_read_input_tokens: 800,
             cache_creation_input_tokens: 200,

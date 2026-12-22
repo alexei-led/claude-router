@@ -82,14 +82,14 @@ for (const surface of SURFACES) {
     for (const tier of TIERS) assert.ok(texts(head).includes(tierLabel(tier)), tier);
     assert.equal(find(head, (n) => n.type === 'Svg').length, TIERS.length);
     assert.deepEqual(texts(kids(byKey(tree, 'grid-tier'))[0]), ['Default']);
-    assert.deepEqual(texts(byKey(tree, 'cell-tier-medium')), ['Opus 5.5 · medium']);
+    assert.deepEqual(texts(byKey(tree, 'cell-tier-medium')), ['Opus 5.6 · medium']);
     assert.deepEqual(texts(byKey(tree, 'cell-tier-low')), ['Haiku 5.5 · high']);
   });
 
   test(`${surface}: an activity cell shows its override, or a muted dash where it runs the tier's model`, () => {
     const tree = draw({}, { surface });
     // code at low is a built-in default: marked °.
-    assert.deepEqual(texts(byKey(tree, 'cell-code-low')), ['Sonnet 5.5 · high', '°']);
+    assert.deepEqual(texts(byKey(tree, 'cell-code-low')), ['Sonnet 5.6 · high', '°']);
     const inherits = byKey(tree, 'cell-code-medium');
     assert.deepEqual(texts(inherits), ['—']);
     assert.equal(kids(inherits)[0].props.color, toneColor('muted', 'graphical'));
@@ -252,7 +252,7 @@ for (const surface of SURFACES) {
         assert.equal(kids(cells).length, TIERS.length);
       }
       // Without the header, each Button names its tier by its bars.
-      assert.deepEqual(texts(byKey(tree, 'cell-tier-medium')), ['▂▄▆', 'Opus 5.5 · medium']);
+      assert.deepEqual(texts(byKey(tree, 'cell-tier-medium')), ['▂▄▆', 'Opus 5.6 · medium']);
     });
 
   test(`${surface}: the body uses tones, never terminal colours or dim text`, () => {
@@ -324,7 +324,7 @@ const PLAN_HELD = {
   streak: 1,
 };
 const opusHeld = {
-  holds: { accounts: {}, models: { 'claude-opus-5-5': { ...PLAN_HELD, kind: 'availability', error: 'overloaded' } } },
+  holds: { accounts: {}, models: { 'claude-opus-5-6': { ...PLAN_HELD, kind: 'availability', error: 'overloaded' } } },
 };
 
 for (const surface of SURFACES) {

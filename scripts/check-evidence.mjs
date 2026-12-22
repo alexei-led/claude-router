@@ -767,6 +767,27 @@ function assembleEvidence({ models, scores, capabilities, date }) {
   return evidence;
 }
 
+// Opus 5.6 and Sonnet 5.6 came out on 2026-12-21 and no snapshot measures them. Each takes its predecessor's record
+// under its own ids, marked `carriedFrom`, so the routes that name it stay rated at the same level until a snapshot
+// measures the new model. A carried cell is the old model's reading, never a measurement of the new one.
+export const CARRIED = { 'claude-opus-5-5': 'claude-opus-5-6', 'claude-sonnet-5-5': 'claude-sonnet-5-6' };
+
+/** @param {Record<string, any>} evidence */
+function carryEvidence(evidence) {
+  const out = { ...evidence };
+  for (const [from, to] of Object.entries(CARRIED)) {
+    const record = out[from];
+    if (!record) continue;
+    delete out[from];
+    out[to] = {
+      ...record,
+      aliases: record.aliases.map((alias) => alias.replaceAll(from, to)),
+      carriedFrom: from,
+    };
+  }
+  return out;
+}
+
 /**
  * Build the checked-in evidence from the snapshots on disk. Pure apart from reading the snapshot directory, so the
  * check and the tests call the same function.
@@ -828,7 +849,7 @@ export function buildEvidence({ root = SNAPSHOT_DIR, date = SNAPSHOT } = {}) {
 
   return {
     sources: buildSources(snapshots, date),
-    evidence: assembleEvidence({ models: catalog.models, scores, capabilities, date }),
+    evidence: carryEvidence(assembleEvidence({ models: catalog.models, scores, capabilities, date })),
     warnings,
     date,
   };

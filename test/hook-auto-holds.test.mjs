@@ -26,7 +26,7 @@ for (const [configured, held, native, blocked] of [
   [id, 'haiku', 'haiku[1m]', true],
   ['claude-haiku-4-5', 'haiku', 'claude-haiku-4-5-20251001', true],
   ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'haiku', true],
-  [id, 'claude-opus-5-5', id, false],
+  [id, 'claude-opus-5-6', id, false],
   ['claude-haiku-4-5', 'claude-haiku-4-5-20251002', 'claude-haiku-4-5-20251001', false],
 ]) {
   test(`reservation conflict held ${held} against native ${native}`, async () => {
@@ -146,16 +146,16 @@ test('classifier outage checks the engine request as well as the session model',
     const turnId = `engine-${i}`;
     await h.event('turn.start', { turnId, text: 'Next' });
     const before = h.requests.length;
-    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5' }));
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-6' }));
     assert.equal(h.requests.length, before + 1);
-    assert.notEqual(h.requests.at(-1).model, 'claude-opus-5-5', `turn ${i}`);
+    assert.notEqual(h.requests.at(-1).model, 'claude-opus-5-6', `turn ${i}`);
   }
 });
 
 test('Auto outage accounts for resolved IDs, account holds, ineligible IDs and both request identities', () => {
   const config = { ...DEFAULTS, routingEngine: 'auto' };
   const loop = emptyLoop(config, id);
-  const chosen = { decision: { model: 'claude-sonnet-5-5', keyword: null } };
+  const chosen = { decision: { model: 'claude-sonnet-5-6', keyword: null } };
   const input = { facts: { effort: 'medium' }, nativeModel: id, engineModel: id, now: 1000, contextKnown: false };
   assert.equal(onOwnModel(config, loop, chosen, input).decision.reason, 'classifier-unavailable');
   for (const [name, changes, facts] of [
@@ -167,7 +167,7 @@ test('Auto outage accounts for resolved IDs, account holds, ineligible IDs and b
     [
       'resolved engine',
       { resolutions: { [id]: `${id}-20261218` }, held: { haiku: { until: 2000 } } },
-      { nativeModel: 'claude-sonnet-5-5', engineModel: `${id}-20261218` },
+      { nativeModel: 'claude-sonnet-5-6', engineModel: `${id}-20261218` },
     ],
     ['ineligible alias', { ineligible: ['haiku'] }, {}],
   ]) {

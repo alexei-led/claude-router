@@ -4,12 +4,12 @@ import { emptyUsage, mergeUsage, recordUsage, replyEntry } from '../lib/usage.mj
 export const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
 export const NOW = at(2026, 10, 13, 16);
 const USAGE = { input_tokens: 100, cache_read_input_tokens: 800, cache_creation_input_tokens: 200, output_tokens: 10 };
-// Per reply, against Opus 5.5 · xhigh as yours; each adds up: yours + cheaper + stronger + switch = routed.
+// Per reply, against Opus 5.6 · xhigh as yours; each adds up: yours + cheaper + stronger + switch = routed.
 const KINDS = {
   code: {
     activity: 'code',
     tier: 'medium',
-    route: 'claude-sonnet-5-5@high',
+    route: 'claude-sonnet-5-6@high',
     routedUsd: 0.3,
     yoursUsd: 0.5,
     cheaperUsd: -0.22,
@@ -27,7 +27,7 @@ const KINDS = {
   hard: {
     activity: 'code',
     tier: 'high',
-    route: 'claude-opus-5-5@xhigh',
+    route: 'claude-opus-5-6@xhigh',
     routedUsd: 0.5,
     yoursUsd: 0.5,
     cheaperUsd: 0,
@@ -42,12 +42,12 @@ export const reply = (when, kind, cacheLoss = null) => {
     activity,
     tier,
     route,
-    yours: 'claude-opus-5-5',
+    yours: 'claude-opus-5-6',
     reply: { strongerUsd: 0, ...prices },
     replies: {
       'claude-haiku-5-5': { yoursUsd: prices.yoursUsd * 0.2 },
-      'claude-sonnet-5-5': { yoursUsd: prices.yoursUsd * 0.6 },
-      'claude-opus-5-5': { yoursUsd: prices.yoursUsd },
+      'claude-sonnet-5-6': { yoursUsd: prices.yoursUsd * 0.6 },
+      'claude-opus-5-6': { yoursUsd: prices.yoursUsd },
     },
     usage: USAGE,
     cacheLoss,
@@ -81,9 +81,9 @@ export const CACHE_SESSION = (() => {
   return recordUsage(
     emptyUsage(),
     [
-      reply(when, 'code', loss('claude-sonnet-5-5', 'first', false, 90_000, 0.34)),
-      reply(when, 'code', loss('claude-sonnet-5-5', 'ttl', false, 95_000, 0.36)),
-      reply(when, 'hard', loss('claude-opus-5-5', 'growth', true, 4_000, 0.12, 36_000)),
+      reply(when, 'code', loss('claude-sonnet-5-6', 'first', false, 90_000, 0.34)),
+      reply(when, 'code', loss('claude-sonnet-5-6', 'ttl', false, 95_000, 0.36)),
+      reply(when, 'hard', loss('claude-opus-5-6', 'growth', true, 4_000, 0.12, 36_000)),
     ],
     { now: when },
   );

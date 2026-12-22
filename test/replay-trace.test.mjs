@@ -144,13 +144,13 @@ test('projected advice/facts/loop suffice to call the real table decision withou
     NOW,
     {
       ...input,
-      effortOverride: { model: 'opus', id: 'claude-opus-5-5', from: 'medium', effort: 'high', cache: 'shared' },
+      effortOverride: { model: 'opus', id: 'claude-opus-5-6', from: 'medium', effort: 'high', cache: 'shared' },
     },
     selected,
   );
   assert.deepEqual(override.effortOverride, {
     model: 'opus',
-    id: 'claude-opus-5-5',
+    id: 'claude-opus-5-6',
     from: 'medium',
     effort: 'high',
     cache: 'shared',
@@ -204,7 +204,7 @@ test('response includes served model, effective effort and all four token counte
     { model: 'claude-haiku-5-5', effort: 123 },
     {
       usage: {
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         input_tokens: 1,
         cache_read_input_tokens: 2,
         cache_creation_input_tokens: 3,
@@ -217,7 +217,7 @@ test('response includes served model, effective effort and all four token counte
     },
     '1h',
   );
-  assert.equal(response.servedModel, 'claude-sonnet-5-5');
+  assert.equal(response.servedModel, 'claude-sonnet-5-6');
   assert.equal(response.effort, 123);
   assert.deepEqual(response.usage, {
     input_tokens: 1,
@@ -637,14 +637,14 @@ function syntheticTurn(turn, steps, state) {
             continuation: 0.4,
             activity: { choice: 'code', probabilities: { code: 0.8, debug: (turn % 3) / 10, review: 0.1 } },
           },
-      nativeModel: 'claude-sonnet-5-5',
+      nativeModel: 'claude-sonnet-5-6',
       contextKnown: true,
       contextTokens: context,
       hasImages: false,
       ...(index ? { actualHasImages: false } : {}),
       effort: 'medium',
     };
-    const decision = { tier: 'medium', activity: 'code', model: 'claude-sonnet-5-5', effort: 'high', reason: 'same' };
+    const decision = { tier: 'medium', activity: 'code', model: 'claude-sonnet-5-6', effort: 'high', reason: 'same' };
     const place = { turn, index };
     events.push(
       {
@@ -652,10 +652,10 @@ function syntheticTurn(turn, steps, state) {
         at: state.at,
         ...place,
         messageCount: state.messages,
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         effort: 'high',
         mode: 'auto',
-        engineModel: 'claude-sonnet-5-5',
+        engineModel: 'claude-sonnet-5-6',
         engineEffort: 'medium',
         reviewedAt: 0,
         observedFrom: 0,
@@ -665,8 +665,8 @@ function syntheticTurn(turn, steps, state) {
         type: 'response',
         at: state.at + 2100,
         ...place,
-        requestedModel: 'claude-sonnet-5-5',
-        servedModel: 'claude-sonnet-5-5',
+        requestedModel: 'claude-sonnet-5-6',
+        servedModel: 'claude-sonnet-5-6',
         effort: 'high',
         usage: {
           input_tokens: 3 + (index % 5),
@@ -746,7 +746,7 @@ test('a completed turn’s unanswered request is settled, an answered one is lef
 });
 
 test('a stored loop keeps the last request’s effort, and adds none to a loop saved without one', () => {
-  const reply = { model: 'claude-sonnet-5-5', tokens: 10, outputTokens: 2 };
+  const reply = { model: 'claude-sonnet-5-6', tokens: 10, outputTokens: 2 };
   for (const [name, saved, expected] of [
     ['a named effort', { effort: 'max' }, { effort: 'max' }],
     ['a numeric effort', { effort: 4000 }, { effort: 4000 }],

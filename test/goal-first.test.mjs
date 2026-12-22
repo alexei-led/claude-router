@@ -12,7 +12,7 @@ const profile = {
   models: { sonnet: { capability: { high: 2, xhigh: 2.5, max: 3 } } },
   policy: { reviewEveryRequests: 0 },
 };
-const model = 'claude-sonnet-5-5';
+const model = 'claude-sonnet-5-6';
 const label = (choice) => ({ choice, probabilities: { [choice]: 1 } });
 function fixture() {
   return {

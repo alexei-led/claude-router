@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareSpeed, expectedMs, recordSpeed } from '../lib/session-speed.mjs';
 
-const observation = (elapsedMs, at, model = 'claude-sonnet-5-5', effort = 'high') => ({
+const observation = (elapsedMs, at, model = 'claude-sonnet-5-6', effort = 'high') => ({
   model,
   effort,
   elapsedMs,
@@ -13,7 +13,7 @@ const observation = (elapsedMs, at, model = 'claude-sonnet-5-5', effort = 'high'
   outputTokens: 200,
   cacheReadTokens: 900,
 });
-const estimate = (samples, at, model = 'claude-sonnet-5-5', effort = 'high') =>
+const estimate = (samples, at, model = 'claude-sonnet-5-6', effort = 'high') =>
   expectedMs(samples, {
     model,
     effort,
@@ -34,9 +34,9 @@ test('needs three recent replies and returns the median by exact model and effor
   assert.deepEqual(samples, old);
   assert.notEqual(next, samples);
   assert.equal(estimate(next, 102), 20);
-  assert.equal(estimate(next, 102, 'claude-sonnet-5-5[1m]'), null);
-  assert.equal(estimate(next, 102, 'claude-sonnet-5-5', 'medium'), null);
-  assert.equal(estimate(next, 102, 'claude-sonnet-5-5', null), null);
+  assert.equal(estimate(next, 102, 'claude-sonnet-5-6[1m]'), null);
+  assert.equal(estimate(next, 102, 'claude-sonnet-5-6', 'medium'), null);
+  assert.equal(estimate(next, 102, 'claude-sonnet-5-6', null), null);
 });
 
 test('round trips through JSON and isolates null and numeric effort', () => {

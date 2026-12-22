@@ -76,8 +76,8 @@ test('router.json off-peak settings are checked', () => {
 });
 
 function twoHighVotesFromSonnetWithOpusWarm(config, mass) {
-  const sonnet = served('claude-sonnet-5-5', { tokens: 400_000, output: 0, at: T0 });
-  const opus = served('claude-opus-5-5', { tokens: 400_000, output: 0, at: T0, effort: 'xhigh' });
+  const sonnet = served('claude-sonnet-5-6', { tokens: 400_000, output: 0, at: T0 });
+  const opus = served('claude-opus-5-6', { tokens: 400_000, output: 0, at: T0, effort: 'xhigh' });
   const facts = { lastRoute: 'low', lastRequest: sonnet.lastRequest, models: { ...sonnet.models, ...opus.models } };
   let state = initialState();
   let d;

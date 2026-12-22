@@ -176,8 +176,8 @@ The experimental `session` policy builds on effort-first, not goal-first. Table 
 | Mode | Easy Claude start | Requirement before clamping | Hard Claude limit |
 | --- | --- | --- | --- |
 | Cost | Haiku 5.5 high | Demand minus `costDiscount` (0.5 by default) | No Opus or Fable. Haiku and Sonnet through xhigh only |
-| Balanced | Sonnet 5.5 low | Demand | No extra limit |
-| Quality | Sonnet 5.5 high | Demand plus 0.5, then the quality headroom preference | No extra limit |
+| Balanced | Sonnet 5.6 low | Demand | No extra limit |
+| Quality | Sonnet 5.6 high | Demand plus 0.5, then the quality headroom preference | No extra limit |
 
 The start is a preference inside the already qualified pool. It applies only to the first routed request in a fresh, Claude-only catalog with an accepted `micro` or `low` answer at or above `upgradeBase`. Hard tasks skip it. A manual prefix, progress report, wire hold, explicit change, pin, recovery, payment preference or missing rating cannot force a discovery choice. Other catalogs use their own eligible routes and prices.
 
@@ -205,7 +205,7 @@ An actual return has move reason `episode-return`. A target with reason `episode
 
 When you select **Auto**, Balanced can try a higher effort on the current model for one hard coding turn. The diagnostic reason is `effort-step`. This is a step toward the chosen target, not a new policy. Router never resends a prompt.
 
-- The classifier must confidently raise demand to high for producing code. The current model must be confirmed Sonnet 5.5 at low, medium or high. The normal upgrade must already qualify for Opus 5.5 xhigh.
+- The classifier must confidently raise demand to high for producing code. The current model must be confirmed Sonnet 5.6 at low, medium or high. The normal upgrade must already qualify for Opus 5.6 xhigh.
 - Both routes must be on the plan. Sonnet xhigh must be eligible, cost less at the upper estimate and rate 2.5 for code. The [bundled rating](plans/router-2.0/rating-sources.md#anthropic-preset) of 1.5 does **not** qualify. The [development screen](plans/router-2.0/stage8-screen.md) uses a separate explicit rating, not a new default.
 - The step does not apply on startup, direct reasoning or debugging requests, near the context limit, under plan pressure, or during recovery. Quality does not take this step. Cost keeps its hard exclusions.
 - Demand and the Opus target stay at 3. The accepted level is only 2.5. An ordinary tool continuation keeps the eligible trial route. A fresh review, repeated failure or another hard prompt can take the stronger model. A later drop and new rise in demand can qualify again.

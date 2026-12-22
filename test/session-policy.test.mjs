@@ -58,7 +58,7 @@ test('a missing rating, hold, or image restriction cannot be bypassed by startup
     input.facts.hasImages = true;
     assert.notEqual(proposeAutoRoute(input).move.route.model, 'sonnet');
   }
-  assert.notEqual(proposeAutoRoute({ ...setup(), held: ['claude-sonnet-5-5'] }).move.route.model, 'sonnet');
+  assert.notEqual(proposeAutoRoute({ ...setup(), held: ['claude-sonnet-5-6'] }).move.route.model, 'sonnet');
 });
 test('missing advice cannot trigger an optional discovery move', () => {
   const input = setup();

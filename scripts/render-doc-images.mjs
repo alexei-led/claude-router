@@ -259,7 +259,7 @@ pane(
 pane(
   paneViews.usageWhatIf,
   'Router pane, Usage tab, What if',
-  'This session by tier, with What if: the same tokens on Haiku 5.5, Sonnet 5.5 and Opus 5.5 alone against what routing spent.',
+  'This session by tier, with What if: the same tokens on Haiku 5.5, Sonnet 5.6 and Opus 5.6 alone against what routing spent.',
   'router-pane-usage-whatif.svg',
   config,
   null,

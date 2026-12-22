@@ -4,8 +4,8 @@ import { replayEffortFirst } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
-const sonnet = 'claude-sonnet-5-5';
-const opus = 'claude-opus-5-5';
+const sonnet = 'claude-sonnet-5-6';
+const opus = 'claude-opus-5-6';
 const failed = { usage: null, stopReason: null };
 
 async function fixture(routingEngine, autoPolicy) {

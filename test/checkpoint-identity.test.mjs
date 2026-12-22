@@ -138,13 +138,13 @@ for (const replace of [false, true]) {
     await h.event('turn.start', { turnId: 'first', text: 'A' });
     await drain(h.step({ ...step, turnId: 'first' }));
     await h.event('turn.complete', { turnId: 'first' });
-    assert.equal(h.requests[0].model, 'claude-opus-5-5');
+    assert.equal(h.requests[0].model, 'claude-opus-5-6');
     const generation = h.loop().generation;
     h.usage({ context: { tokens: 200000, breakdown: { totalTokens: 200000 } }, rateLimits: [] });
     messages = [user(replace ? 'B' : 'A'), assistant('reply'), user('Next')];
     await h.event('turn.start', { turnId: 'next', text: 'Next' });
     await drain(h.step({ ...step, turnId: 'next', messageCount: messages.length }));
-    assert.equal(h.requests[1].model, replace ? step.model : 'claude-opus-5-5');
+    assert.equal(h.requests[1].model, replace ? step.model : 'claude-opus-5-6');
     assert.equal(h.loop().decision.auto.outcome, replace ? 'cash-capped' : 'meets-demand');
     assert.equal(h.loop().generation, generation + Number(replace));
     assert.deepEqual(h.loop().auto.state.votes, replace ? [3] : [3, 3]);

@@ -180,7 +180,7 @@ Box flexDirection="column"
         Text color="#d7af5f" weight="semibold"
           "medium"
     Box flexShrink=0 width=14
-      Select key="activity-ops-medium-model" options=[{"value":"fable","label":"Fable 5.2"},{"value":"opus","label":"Opus 5.5"},{"value":"sonnet","label":"Sonnet 5.5"},{"value":"haiku","label":"Haiku 5.5"}] value="haiku"
+      Select key="activity-ops-medium-model" options=[{"value":"fable","label":"Fable 5.2"},{"value":"opus","label":"Opus 5.6"},{"value":"sonnet","label":"Sonnet 5.6"},{"value":"haiku","label":"Haiku 5.5"}] value="haiku"
     Box flexShrink=0 width=12
       Select key="activity-ops-medium-effort" options=[{"value":"session","label":"inherit"},{"value":"low","label":"low"},{"value":"medium","label":"medium"},{"value":"high","label":"high"},{"value":"xhigh","label":"xhigh"},{"value":"max","label":"max"}] value="high"
     Box flexShrink=0 width=2
@@ -196,7 +196,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=22
       Text
         ""
-    Button key="activity-tier-ops-medium" label="Use tier model: Opus 5.5 · medium"
+    Button key="activity-tier-ops-medium" label="Use tier model: Opus 5.6 · medium"
   Text
     " "
   Text dimColor=true

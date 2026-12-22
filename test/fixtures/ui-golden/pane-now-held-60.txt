@@ -60,7 +60,7 @@ Box flexDirection="column"
     Text dimColor=true
       "  why   "
     Text
-      "↷ Opus 5.5 held · fallback 1 of 2"
+      "↷ Opus 5.6 held · fallback 1 of 2"
   Text dimColor=true
     "        Jev 88% ≥ 82% · switch ≈ $0.48"
   Text color="suggestion" weight="semibold"
@@ -92,7 +92,7 @@ Box flexDirection="column"
       "  "
     Button key="release-account-plan" label="Release"
   Text dimColor=true
-    "    covers Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5"
+    "    covers Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5"
   Box
     Text weight="semibold"
       "  GLM 5.4"
@@ -120,7 +120,7 @@ Box flexDirection="column"
     Text
       "  "
     Text
-      "Sonnet 5.5 · high"
+      "Sonnet 5.6 · high"
     Text
       "  "
     Text color="#d77757" italic=true
@@ -139,7 +139,7 @@ Box flexDirection="column"
     Text
       "  "
     Text
-      "Sonnet 5.5 · high"
+      "Sonnet 5.6 · high"
     Text
       "  "
     Text

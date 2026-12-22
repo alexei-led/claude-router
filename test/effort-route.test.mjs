@@ -26,7 +26,7 @@ test('an effort override without a valid bound route refuses rather than substit
 
 test('an effort override may route Opus on a Haiku session without changing normal route state', () => {
   const config = DEFAULTS;
-  const binding = bindEffort(config, { model: 'claude-opus-5-5', effort: 'medium' }, 'up');
+  const binding = bindEffort(config, { model: 'claude-opus-5-6', effort: 'medium' }, 'up');
   const loop = {
     turnId: 'old',
     route: { model: 'haiku', effort: 'high' },
@@ -35,7 +35,7 @@ test('an effort override may route Opus on a Haiku session without changing norm
     ineligible: [],
     resolutions: {},
     held: {},
-    decision: { model: 'claude-opus-5-5', effort: 'medium', route: { model: 'opus', effort: 'medium' } },
+    decision: { model: 'claude-opus-5-6', effort: 'medium', route: { model: 'opus', effort: 'medium' } },
   };
   const result = effortRoute(config, loop, {
     effortOverride: binding,
@@ -58,14 +58,14 @@ test('a refused effort remains refused on the same turn continuation', () => {
 });
 
 test('a held target refuses an effort override', () => {
-  const binding = bindEffort(DEFAULTS, { model: 'claude-opus-5-5', effort: 'medium' }, 'up');
+  const binding = bindEffort(DEFAULTS, { model: 'claude-opus-5-6', effort: 'medium' }, 'up');
   const result = effortRoute(
     DEFAULTS,
     { ineligible: [], resolutions: {}, decision: {} },
     {
       effortOverride: binding,
       nativeModel: 'claude-haiku-5-5',
-      held: ['claude-opus-5-5'],
+      held: ['claude-opus-5-6'],
       now: 1000,
       facts: { turnKey: 'held', effort: 'medium', contextTokens: 1000, models: {}, lastRequest: null },
     },
@@ -78,7 +78,7 @@ test('binding steps to the next supported effort when intermediate levels are ab
     ...DEFAULTS,
     models: { ...DEFAULTS.models, opus: { ...DEFAULTS.models.opus, efforts: ['medium', 'xhigh'] } },
   };
-  assert.equal(bindEffort(config, { model: 'claude-opus-5-5', effort: 'medium' }, 'up').effort, 'xhigh');
+  assert.equal(bindEffort(config, { model: 'claude-opus-5-6', effort: 'medium' }, 'up').effort, 'xhigh');
 });
 
 test('Table effort candidates ignore Auto-only exclusions', () => {
@@ -87,7 +87,7 @@ test('Table effort candidates ignore Auto-only exclusions', () => {
     routingEngine: 'table',
     models: { ...DEFAULTS.models, opus: { ...DEFAULTS.models.opus, autoUse: { balanced: 'never' } } },
   };
-  const binding = bindEffort(config, { model: 'claude-opus-5-5', effort: 'medium' }, 'up');
+  const binding = bindEffort(config, { model: 'claude-opus-5-6', effort: 'medium' }, 'up');
   const result = effortRoute(
     config,
     { ineligible: [], resolutions: {}, decision: {} },
@@ -107,7 +107,7 @@ test('Auto effort candidates honor Auto-only exclusions', () => {
     routingEngine: 'auto',
     models: { ...DEFAULTS.models, opus: { ...DEFAULTS.models.opus, autoUse: { balanced: 'never' } } },
   };
-  const binding = bindEffort(config, { model: 'claude-opus-5-5', effort: 'medium' }, 'up');
+  const binding = bindEffort(config, { model: 'claude-opus-5-6', effort: 'medium' }, 'up');
   const result = effortRoute(
     config,
     { ineligible: [], resolutions: {}, decision: {} },
@@ -234,8 +234,8 @@ test('a first Auto effort substitution preserves the actual model and unknown ef
   const observed = observeAutoFallback(config, loop, {
     requestedModel: 'claude-haiku-5-5',
     effort: 'high',
-    usage: { model: 'claude-sonnet-5-5' },
+    usage: { model: 'claude-sonnet-5-6' },
   });
-  assert.deepEqual(observed.decision.beforeEffort, { model: 'claude-sonnet-5-5', effort: null });
+  assert.deepEqual(observed.decision.beforeEffort, { model: 'claude-sonnet-5-6', effort: null });
   assert.equal(observed.decision.beforeEffortExternal, true);
 });

@@ -7,7 +7,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-band-annotated-dark.png">
-  <img src="docs/images/desktop-band-annotated-light.png" alt="The desktop Router band with a label under each part: the tier meter; model and effort, Opus 5.5 xhigh; activity, code; reason, clearly stronger; routing mode, balanced; the context and cache readings; and the Pin to a tier and Router controls." width="900">
+  <img src="docs/images/desktop-band-annotated-light.png" alt="The desktop Router band with a label under each part: the tier meter; model and effort, Opus 5.6 xhigh; activity, code; reason, clearly stronger; routing mode, balanced; the context and cache readings; and the Pin to a tier and Router controls." width="900">
 </picture>
 
 ## The problem
@@ -37,9 +37,9 @@ flowchart LR
 | Tier     | Default route     | Exception by activity                             |
 | -------- | ----------------- | ------------------------------------------------- |
 | `micro`  | Haiku 5.5 · medium |                                                   |
-| `low`    | Haiku 5.5 · high   | Code, debug, plan and review: Sonnet 5.5 · high   |
-| `medium` | Opus 5.5 · medium  | Ops, such as running commands: Haiku 5.5 · high   |
-| `high`   | Opus 5.5 · xhigh   |                                                   |
+| `low`    | Haiku 5.5 · high   | Code, debug, plan and review: Sonnet 5.6 · high   |
+| `medium` | Opus 5.6 · medium  | Ops, such as running commands: Haiku 5.5 · high   |
+| `high`   | Opus 5.6 · xhigh   |                                                   |
 
 You can [change every route](docs/user-guide.md#edit-routes-and-policy). [How routing works](docs/routing.md) explains the choices.
 

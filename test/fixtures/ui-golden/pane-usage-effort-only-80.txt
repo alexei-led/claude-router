@@ -64,7 +64,7 @@ Box flexDirection="column"
     Text dimColor=true
       "this session · your model "
     Text color="#e0708a" weight="semibold"
-      "Opus 5.5 · xhigh"
+      "Opus 5.6 · xhigh"
   Button dimColor=true key="delete-history" label="Delete history"
   Text
     " "
@@ -126,7 +126,7 @@ Box flexDirection="column"
     Text
       "      10    ≈$3.80"
     Text dimColor=true
-      "   Sonnet 5.5 · high"
+      "   Sonnet 5.6 · high"
   Box
     Text
       "  "

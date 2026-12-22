@@ -13,7 +13,7 @@ const facts = {
   effort: 'xhigh',
   lastRoute: 'medium',
   lastRequest: { tokens: 150_000, outputTokens: 1500 },
-  models: { 'claude-sonnet-5-5': { prefixTokens: 148_000, lastAt: now } },
+  models: { 'claude-sonnet-5-6': { prefixTokens: 148_000, lastAt: now } },
 };
 const tiny = {
   id: 'claude-haiku-4-5',
@@ -55,10 +55,10 @@ test('cache identity preserves model snapshots and separates efforts only where 
     [config, 'micro', 'xhigh', 'claude-haiku-5-5-20260101', 'claude-haiku-5-5-20260101@medium'],
     [DEFAULTS, 'low', 'medium', 'claude-haiku-5-5', 'claude-haiku-5-5@high'],
     [SONNET_MEDIUM, 'micro', 'xhigh', 'claude-haiku-4-5', 'claude-haiku-4-5'],
-    [config, 'medium', 'low', 'claude-opus-5-5', 'claude-opus-5-5@medium'],
-    [SONNET_MEDIUM, 'medium', 'low', 'claude-sonnet-5-5', 'claude-sonnet-5-5@xhigh'],
-    [config, 'low', 'medium', 'claude-sonnet-5-5', 'claude-sonnet-5-5@medium'],
-    [config, 'low', 2000, 'claude-sonnet-5-5', 'claude-sonnet-5-5@2000'],
+    [config, 'medium', 'low', 'claude-opus-5-6', 'claude-opus-5-6@medium'],
+    [SONNET_MEDIUM, 'medium', 'low', 'claude-sonnet-5-6', 'claude-sonnet-5-6@xhigh'],
+    [config, 'low', 'medium', 'claude-sonnet-5-6', 'claude-sonnet-5-6@medium'],
+    [config, 'low', 2000, 'claude-sonnet-5-6', 'claude-sonnet-5-6@2000'],
   ]) {
     assert.equal(key(cfg, tier, sent), shared, `${tier} ${sent}`);
     assert.equal(key(split(cfg), tier, sent), separate, `${tier} ${sent} split`);
@@ -67,8 +67,8 @@ test('cache identity preserves model snapshots and separates efforts only where 
 
 test('only the models that keep one cache across efforts share it, and never where the provider splits it', () => {
   for (const [id, shares] of [
-    ['claude-opus-5-5', true],
-    ['claude-sonnet-5-5[1m]', true],
+    ['claude-opus-5-6', true],
+    ['claude-sonnet-5-6[1m]', true],
     ['claude-haiku-5-5-20260101', true],
     ['claude-fable-5-1', true],
     ['claude-fable-5-2', true],
@@ -91,12 +91,12 @@ test('every default model is checked against the shared-cache list', () => {
 
 for (const [name, cache, id, shares] of [
   ['shared scope shares a model the list does not know', { effortScope: 'shared' }, 'claude-haiku-4-5', true],
-  ['separate scope splits a model the list shares', { effortScope: 'separate' }, 'claude-opus-5-5', false],
-  ['unknown scope splits a model the list shares', { effortScope: 'unknown' }, 'claude-opus-5-5', false],
+  ['separate scope splits a model the list shares', { effortScope: 'separate' }, 'claude-opus-5-6', false],
+  ['unknown scope splits a model the list shares', { effortScope: 'unknown' }, 'claude-opus-5-6', false],
   [
     'a disabled cache shares nothing, whatever the scope',
     { mode: 'disabled', effortScope: 'shared' },
-    'claude-opus-5-5',
+    'claude-opus-5-6',
     false,
   ],
 ])
@@ -121,7 +121,7 @@ test('unknown TTL keeps an optimistic incumbent scenario and a cold candidate up
   near(estimate.nextTurnUsd, 0.2737);
   near(estimate.laterTurnUsd, -0.0075);
   assert.equal(estimate.paybackTurns, 37);
-  assert.equal(native.cacheState(facts.models['claude-sonnet-5-5'], later, SONNET_MEDIUM.cache), 'unknown');
+  assert.equal(native.cacheState(facts.models['claude-sonnet-5-6'], later, SONNET_MEDIUM.cache), 'unknown');
 });
 
 test('the default policy accounts for bounded native switching costs', () => {
@@ -259,11 +259,11 @@ test('a model’s own cache policy keeps the profile’s fields it does not set'
   const config = loadConfig({
     userFile: { models: { opus: { cache: { writeMultiplier: { '1h': 3 }, effortScope: 'separate' } } } },
   });
-  const policy = native.cachePolicy(config, 'claude-opus-5-5');
+  const policy = native.cachePolicy(config, 'claude-opus-5-6');
   assert.deepEqual(policy.writeMultiplier, { '5m': 1.25, '1h': 3 });
   assert.deepEqual([policy.mode, policy.ttlMs], ['explicit', DEFAULTS.cache.ttlMs]);
-  assert.equal(native.effortSharesCache(config, 'claude-opus-5-5'), false);
-  assert.equal(native.effortSharesCache(config, 'claude-sonnet-5-5'), true);
+  assert.equal(native.effortSharesCache(config, 'claude-opus-5-6'), false);
+  assert.equal(native.effortSharesCache(config, 'claude-sonnet-5-6'), true);
 });
 
 test('a cache policy follows the model, through a snapshot, a context suffix or a second alias', () => {
@@ -280,7 +280,7 @@ test('a cache policy follows the model, through a snapshot, a context suffix or 
 test('an automatic cache counts as warm within its lifetime, beside an explicit one', () => {
   const state = { prefixTokens: 100_000, lastAt: now };
   const fresh = (id) => native.cacheState(state, now, native.cachePolicy(MIXED, id));
-  assert.deepEqual([fresh('claude-opus-5-5'), fresh('deepseek-flash')], ['fresh', 'fresh']);
+  assert.deepEqual([fresh('claude-opus-5-6'), fresh('deepseek-flash')], ['fresh', 'fresh']);
 });
 
 test('a mixed switch compares the warm incumbent with one miss, then reads on both sides', () => {
@@ -288,7 +288,7 @@ test('a mixed switch compares the warm incumbent with one miss, then reads on bo
   const warm = {
     effort: 'medium',
     lastRequest: { tokens, outputTokens: 0 },
-    models: { 'claude-opus-5-5': { prefixTokens: tokens, lastAt: now } },
+    models: { 'claude-opus-5-6': { prefixTokens: tokens, lastAt: now } },
   };
   const economics = native.switchEconomics(MIXED, FLASH, OPUS, warm, now);
   near(economics.nextTurnUsd, 0.03 - 0.02);
@@ -307,7 +307,7 @@ test('a switch to or from a model that caches nothing repeats its whole input on
   const facts = {
     effort: 'medium',
     lastRequest: { tokens, outputTokens: 0 },
-    models: { 'claude-opus-5-5': { prefixTokens: tokens, lastAt: now } },
+    models: { 'claude-opus-5-6': { prefixTokens: tokens, lastAt: now } },
   };
   const down = native.switchEconomics(UNCACHED_FLASH, FLASH, OPUS, facts, now);
   near(down.nextTurnUsd, 0.03 - 0.02);
@@ -346,7 +346,7 @@ test('a non-Claude model with no cache of its own is priced as automatic in a pr
     assert.equal(native.cachePolicy(config, id).mode, 'automatic', id);
   // A cache the user wrote, a Claude ID with a gateway prefix and an alias that names no family keep the profile's.
   assert.equal(native.cachePolicy(config, 'kimi-k3.1-pro[1m]').mode, 'explicit');
-  for (const id of ['anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5@20260101', 'my-gateway-model'])
+  for (const id of ['anthropic.claude-opus-5-6-v1:0', 'claude-opus-5-6@20260101', 'my-gateway-model'])
     assert.equal(native.cachePolicy(config, id), config.cache, id);
   // A family matches at the start or after a separator, never inside another word. The config drops the kimi model
   // with its own cache, which would decide for every alias of `kimi-k3.1-pro`.
@@ -382,7 +382,7 @@ test('equal non-zero input and creation count as one miss unless the cache is ex
   for (const same of [
     usage('deepseek-flash', 517, 9000),
     usage('deepseek-flash', 0, 0),
-    usage('claude-opus-5-5', 5, 5),
+    usage('claude-opus-5-6', 5, 5),
   ])
     assert.equal(native.reportedUsage(MIXED, same), same);
   assert.equal(native.reportedUsage(MIXED, undefined), undefined);
@@ -391,7 +391,7 @@ test('equal non-zero input and creation count as one miss unless the cache is ex
 // Main-conversation replies through observeResponse, so the cache states are the ones the hook records.
 const MIN = 60_000;
 function replies(config, steps, ttl) {
-  let loop = emptyLoop(config, 'claude-sonnet-5-5');
+  let loop = emptyLoop(config, 'claude-sonnet-5-6');
   for (const [model, at, tokens = 320_000] of steps)
     loop = observeResponse(config, loop, {
       usage: {
@@ -421,15 +421,15 @@ test('a subscription session keeps a model warm for its hour, one request away',
   const loop = replies(
     DEFAULTS,
     [
-      ['claude-sonnet-5-5', now],
-      ['claude-opus-5-5', now + 7 * MIN],
+      ['claude-sonnet-5-6', now],
+      ['claude-opus-5-6', now + 7 * MIN],
     ],
     '1h',
   );
-  assert.equal(warmAt(DEFAULTS, loop, 'claude-sonnet-5-5', now + 8 * MIN), 'fresh');
+  assert.equal(warmAt(DEFAULTS, loop, 'claude-sonnet-5-6', now + 8 * MIN), 'fresh');
   // The five-minute session of an API key does not.
-  const api = replies(DEFAULTS, [['claude-sonnet-5-5', now]], '5m');
-  assert.equal(warmAt(DEFAULTS, api, 'claude-sonnet-5-5', now + 8 * MIN), 'unknown');
+  const api = replies(DEFAULTS, [['claude-sonnet-5-6', now]], '5m');
+  assert.equal(warmAt(DEFAULTS, api, 'claude-sonnet-5-6', now + 8 * MIN), 'unknown');
 });
 
 test('an explicit cache is lost after more than six requests on other models, within its lifetime', () => {
@@ -437,13 +437,13 @@ test('an explicit cache is lost after more than six requests on other models, wi
     replies(
       DEFAULTS,
       [
-        ['claude-sonnet-5-5', now],
-        ...Array.from({ length: count }, (_, i) => ['claude-opus-5-5', now + (i + 1) * 15_000]),
+        ['claude-sonnet-5-6', now],
+        ...Array.from({ length: count }, (_, i) => ['claude-opus-5-6', now + (i + 1) * 15_000]),
       ],
       '1h',
     );
-  assert.equal(warmAt(DEFAULTS, away(6), 'claude-sonnet-5-5', now + 4 * MIN), 'fresh');
-  assert.equal(warmAt(DEFAULTS, away(15), 'claude-sonnet-5-5', now + 4 * MIN), 'unknown');
+  assert.equal(warmAt(DEFAULTS, away(6), 'claude-sonnet-5-6', now + 4 * MIN), 'fresh');
+  assert.equal(warmAt(DEFAULTS, away(15), 'claude-sonnet-5-6', now + 4 * MIN), 'unknown');
 });
 
 // claude-proxy marks the old boundary on a return to Claude, so its profiles set no lookback limit.
@@ -451,11 +451,11 @@ test('an explicit cache without a lookback limit stays warm however many request
   const config = loadConfig({ userFile: { cache: { lookbackRequests: null } } });
   const loop = replies(
     config,
-    [['claude-sonnet-5-5', now], ...Array.from({ length: 15 }, (_, i) => ['claude-opus-5-5', now + (i + 1) * 15_000])],
+    [['claude-sonnet-5-6', now], ...Array.from({ length: 15 }, (_, i) => ['claude-opus-5-6', now + (i + 1) * 15_000])],
     '1h',
   );
-  assert.equal(native.cachePolicy(config, 'claude-sonnet-5-5').lookbackRequests, null);
-  assert.equal(warmAt(config, loop, 'claude-sonnet-5-5', now + 4 * MIN), 'fresh');
+  assert.equal(native.cachePolicy(config, 'claude-sonnet-5-6').lookbackRequests, null);
+  assert.equal(warmAt(config, loop, 'claude-sonnet-5-6', now + 4 * MIN), 'fresh');
 });
 
 test('an automatic cache is priced the same after fifteen requests away', () => {
@@ -550,7 +550,7 @@ test('a cache with a lookback of ten requests is cold after fifteen others and w
   const away = (count) =>
     autoReplies(config, 'gpt-6.2-sol', [
       ['gpt-6.2-sol', now],
-      ...Array.from({ length: count }, (_, i) => ['claude-opus-5-5', now + (i + 1) * 5_000]),
+      ...Array.from({ length: count }, (_, i) => ['claude-opus-5-6', now + (i + 1) * 5_000]),
     ]);
   assert.equal(autoWarm(config, away(5), 'gpt-6.2-sol', now + MIN), 'fresh');
   assert.equal(autoWarm(config, away(15), 'gpt-6.2-sol', now + MIN), 'unknown');
@@ -641,7 +641,7 @@ const sonnetAt = (requests) => ({
   effort: 'xhigh',
   requests,
   lastRequest: { tokens: 100_000, outputTokens: 1000 },
-  models: { 'claude-sonnet-5-5': { prefixTokens: 100_000, lastAt: now, requests: 10, ttl: '1h' } },
+  models: { 'claude-sonnet-5-6': { prefixTokens: 100_000, lastAt: now, requests: 10, ttl: '1h' } },
 });
 
 test('leaving a warm explicit cache costs the expected late rewrite, only when the rule applies', () => {

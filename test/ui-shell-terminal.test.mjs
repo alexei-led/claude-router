@@ -140,7 +140,7 @@ for (const columns of [50, 60, 100, null])
 const SESSION_VIEWS = {
   routed: { credentials: KEYS_SET },
   empty: { credentials: KEYS_SET, usageSession: null, strip: null },
-  off: { mode: 'manual', phase: 'manual', nativeModel: 'claude-opus-5-5' },
+  off: { mode: 'manual', phase: 'manual', nativeModel: 'claude-opus-5-6' },
   unavailable: { phase: 'unavailable', error: 'bad router.json' },
 };
 

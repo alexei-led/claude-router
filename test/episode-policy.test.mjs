@@ -120,14 +120,14 @@ test('authorization, weak signals and hard failures take precedence over optiona
     { changeCause: 'mode' },
     { incumbentOrigin: 'external-fallback' },
     { contextKnown: false },
-    { held: ['claude-sonnet-5-5'] },
+    { held: ['claude-sonnet-5-6'] },
     { wireHold: { effort: 'medium' } },
   ]) {
     assert.notEqual(proposeAutoRoute({ ...input, ...patch }).target.reason, 'episode');
   }
   const forced = proposeAutoRoute({
     ...input,
-    held: ['claude-opus-5-5'],
+    held: ['claude-opus-5-6'],
     facts: { ...input.facts, downAllowed: false },
   });
   assert.equal(forced.move.reason, 'forced');
@@ -142,9 +142,9 @@ test('a second hard prompt makes the promoted model the worker; tool use does no
   const tool = reply(cfg, first, strong, 'same-route', 3, {
     episodeStep: { reason: 'same-route', demand: 3, first: false, choice: 'high' },
   });
-  assert.equal(tool.episode.home, 'claude-sonnet-5-5');
+  assert.equal(tool.episode.home, 'claude-sonnet-5-6');
   const sustained = reply(cfg, tool, strong, 'same-route', 3);
-  assert.equal(sustained.episode.home, 'claude-opus-5-5');
+  assert.equal(sustained.episode.home, 'claude-opus-5-6');
   assert.equal(sustained.episode.peak, null);
 });
 test('manual steps, substitutions, incomplete replies and compaction discard return evidence', () => {

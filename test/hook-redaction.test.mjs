@@ -36,14 +36,14 @@ for (const [name, context, requestText, dialogueText] of [
 
 test('a background review masks its retained prompt, active goal, current step and recent dialogue', async () => {
   const h = harness(JEV_KEY);
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   const bodies = answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }));
   const phase = 'Current step: Bearer step-fixture-value';
   const messages = [user('Earlier request.'), assistant(prior), user(prompt)];
   await startTurn(h, messages, { policy: { reviewEveryRequests: 1 } });
   messages.push(assistant(phase));
   for (let index = 1; index < 4; index += 1) {
-    await drain(h.step({ ...step, model: 'claude-opus-5-5', index, messageCount: messages.length }));
+    await drain(h.step({ ...step, model: 'claude-opus-5-6', index, messageCount: messages.length }));
   }
   assert.ok(bodies.length > 1, 'background review sends a classifier request');
   const review = bodies[1].state;

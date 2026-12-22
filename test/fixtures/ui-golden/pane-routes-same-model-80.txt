@@ -188,9 +188,9 @@ Box flexDirection="column"
   Text dimColor=true
     "Project routing changes:"
   Text color="error"
-    "- routes.high                    Opus 5.5 · xhigh"
+    "- routes.high                    Opus 5.6 · xhigh"
   Text color="success"
-    "+ routes.high                    Opus 5.5 · medium"
+    "+ routes.high                    Opus 5.6 · medium"
   Box
     Text color="warning"
       "● 1 unsaved routing change  "

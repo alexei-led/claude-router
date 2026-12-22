@@ -12,7 +12,7 @@
 <text x="31.8" y="56" fill="#e0708a" xml:space="preserve">▄</text>
 <text x="39.6" y="56" fill="#e0708a" xml:space="preserve">▆</text>
 <text x="47.4" y="56" fill="#e0708a" xml:space="preserve">█</text>
-<text x="63.0" y="56" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.5</text>
+<text x="63.0" y="56" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.6</text>
 <text x="125.4" y="56" fill="#d0d0d0" xml:space="preserve"> · xhigh</text>
 <text x="211.2" y="56" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="265.8" y="56" fill="#7c7c7c" xml:space="preserve">↑ clearly stronger</text>
@@ -33,7 +33,7 @@
 <text x="31.8" y="121" fill="#e0708a" xml:space="preserve">▄</text>
 <text x="39.6" y="121" fill="#e0708a" xml:space="preserve">▆</text>
 <text x="47.4" y="121" fill="#e0708a" xml:space="preserve">█</text>
-<text x="63.0" y="121" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.5</text>
+<text x="63.0" y="121" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.6</text>
 <text x="125.4" y="121" fill="#d0d0d0" xml:space="preserve"> · xhigh</text>
 <text x="211.2" y="121" fill="#7c7c7c" xml:space="preserve">pin </text>
 <rect x="242.4" y="107" width="39.0" height="18" rx="4" fill="#2e3340"/>
@@ -61,7 +61,7 @@
 <text x="390.6" y="140" fill="#d0d0d0" font-weight="700" xml:space="preserve">≈$6.40</text>
 <text x="437.4" y="140" fill="#7c7c7c" xml:space="preserve"> API estimate</text>
 <text x="562.2" y="140" fill="#87d787" font-weight="700" xml:space="preserve">−$1.84 (−22%)</text>
-<text x="663.6" y="140" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.5</text>
+<text x="663.6" y="140" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.6</text>
 <text x="780.6" y="140" fill="#7c7c7c" xml:space="preserve">64 replies</text>
 <text class="cap" x="20" y="179">Two rows on an API key: the session as a configured-rate API estimate, not an invoice, against your model</text>
 <rect x="12" y="187" width="897.6" height="48" rx="5" fill="#232323"/>
@@ -69,7 +69,7 @@
 <text x="31.8" y="205" fill="#e0708a" xml:space="preserve">▄</text>
 <text x="39.6" y="205" fill="#e0708a" xml:space="preserve">▆</text>
 <text x="47.4" y="205" fill="#e0708a" xml:space="preserve">█</text>
-<text x="63.0" y="205" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.5</text>
+<text x="63.0" y="205" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.6</text>
 <text x="125.4" y="205" fill="#d0d0d0" xml:space="preserve"> · xhigh</text>
 <text x="211.2" y="205" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="265.8" y="205" fill="#7c7c7c" xml:space="preserve">↑ clearly stronger</text>
@@ -88,7 +88,7 @@
 <text x="86.4" y="224" fill="#d0d0d0" font-weight="700" xml:space="preserve">≈$6.40</text>
 <text x="133.2" y="224" fill="#7c7c7c" xml:space="preserve"> API estimate</text>
 <text x="258.0" y="224" fill="#87d787" font-weight="700" xml:space="preserve">−$1.84 (−22%)</text>
-<text x="359.4" y="224" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.5</text>
+<text x="359.4" y="224" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.6</text>
 <text x="476.4" y="224" fill="#7c7c7c" xml:space="preserve">64 replies</text>
 <text class="cap" x="20" y="263">A pin waits for the next turn; ✕ cancels it</text>
 <rect x="12" y="271" width="897.6" height="29" rx="5" fill="#232323"/>
@@ -128,7 +128,7 @@
 <text class="cap" x="20" y="393">Routing off: /model chose the model; Turn on resumes routing</text>
 <rect x="12" y="401" width="897.6" height="29" rx="5" fill="#232323"/>
 <text x="24.0" y="419" fill="#7c7c7c" xml:space="preserve">○ </text>
-<text x="39.6" y="419" fill="#d0d0d0" font-weight="700" xml:space="preserve">Sonnet 5.5</text>
+<text x="39.6" y="419" fill="#d0d0d0" font-weight="700" xml:space="preserve">Sonnet 5.6</text>
 <rect x="125.4" y="405" width="85.8" height="18" rx="4" fill="#87afff"/>
 <text x="125.4" y="419" fill="#0d1016" font-weight="700" xml:space="preserve">[ Turn on ]</text>
 <text x="234.6" y="419" fill="#7c7c7c" xml:space="preserve">routing off · /model</text>
@@ -160,7 +160,7 @@
 <text x="31.8" y="549" fill="#e0708a" xml:space="preserve">▄</text>
 <text x="39.6" y="549" fill="#e0708a" xml:space="preserve">▆</text>
 <text x="47.4" y="549" fill="#e0708a" xml:space="preserve">█</text>
-<text x="63.0" y="549" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.5</text>
+<text x="63.0" y="549" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.6</text>
 <text x="125.4" y="549" fill="#d0d0d0" xml:space="preserve"> · high</text>
 <text x="203.4" y="549" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="258.0" y="549" fill="#7c7c7c" xml:space="preserve">= fits</text>
@@ -179,7 +179,7 @@
 <text class="cap" x="20" y="588">The consultant is answering a hard prompt; Skip continues without advice</text>
 <rect x="12" y="596" width="897.6" height="29" rx="5" fill="#232323"/>
 <text x="24.0" y="614" fill="#5fafd7" xml:space="preserve">◆ consulting </text>
-<text x="125.4" y="614" fill="#c792ea" font-weight="700" xml:space="preserve">Opus 5.5</text>
+<text x="125.4" y="614" fill="#c792ea" font-weight="700" xml:space="preserve">Opus 5.6</text>
 <text x="187.8" y="614" fill="#d0d0d0" xml:space="preserve"> · xhigh</text>
 <text x="250.2" y="614" fill="#7c7c7c" xml:space="preserve">  hard prompt ·</text>
 <text x="367.2" y="614" fill="#7c7c7c" xml:space="preserve"> 34 s</text>

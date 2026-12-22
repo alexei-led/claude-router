@@ -46,7 +46,7 @@ Box flexDirection="column"
       Text dimColor=true
         "  ○ "
       Text weight="semibold"
-        "Opus 5.5 · xhigh"
+        "Opus 5.6 · xhigh"
       Text dimColor=true
         "   routing off · /model choice"
     Box
@@ -72,7 +72,7 @@ Box flexDirection="column"
       Text
         "  "
       Text
-        "Sonnet 5.5 · high"
+        "Sonnet 5.6 · high"
       Text
         "  "
       Text color="#d77757" italic=true
@@ -93,7 +93,7 @@ Box flexDirection="column"
       Text
         "  "
       Text
-        "Sonnet 5.5 · high"
+        "Sonnet 5.6 · high"
       Text
         "  "
       Text
@@ -182,7 +182,7 @@ Box flexDirection="column"
         Text color="success"
           "−$4.70"
         Text dimColor=true
-          " vs Opus 5.5 · xhigh"
+          " vs Opus 5.6 · xhigh"
     Box
       Text
         "  agents"

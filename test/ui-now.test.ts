@@ -10,7 +10,7 @@ type View = PluginState['router']['view'];
 test('desktop Now: every card draws in the engine and its controls answer', async ($, on) => {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-now' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.usage', () => ({
     value: {
       startedAt: 0,
@@ -27,9 +27,9 @@ test('desktop Now: every card draws in the engine and its controls answer', asyn
       phase: 'routed',
       mode: 'auto',
       tier: 'high',
-      nativeModel: 'claude-opus-5-5',
-      selectedModel: 'claude-opus-5-5',
-      actualModel: 'claude-opus-5-5',
+      nativeModel: 'claude-opus-5-6',
+      selectedModel: 'claude-opus-5-6',
+      actualModel: 'claude-opus-5-6',
       effort: 'xhigh',
       reason: 'upgrade',
       error: null,

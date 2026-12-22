@@ -36,7 +36,7 @@ test('a first-use effort substitution gives the next ordinary Auto decision exte
       { ...step, turnId: 'override' },
       {
         usage: {
-          model: 'claude-sonnet-5-5',
+          model: 'claude-sonnet-5-6',
           input_tokens: 100,
           cache_read_input_tokens: 800,
           cache_creation_input_tokens: 200,

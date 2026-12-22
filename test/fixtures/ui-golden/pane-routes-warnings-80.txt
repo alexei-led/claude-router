@@ -42,7 +42,7 @@ Box flexDirection="column"
       "  Ignored: router.json: unknown model"
   Box
     Text color="warning"
-      "  ! served by Sonnet 5.5 · native fallback"
+      "  ! served by Sonnet 5.6 · native fallback"
   Box
     Text color="warning"
       "  Jev: no API key, keeping the model  "

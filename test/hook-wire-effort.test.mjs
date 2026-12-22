@@ -9,7 +9,7 @@ import { answering, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
 const MEDIUM = { micro: 0, low: 0, medium: 0.95, high: 0.05, uncertain: 0 };
-const model = 'claude-sonnet-5-5';
+const model = 'claude-sonnet-5-6';
 
 // The ops turn of hook-activity.test.mjs: Haiku at high, then Opus at medium once its own edits show it is coding.
 async function opsTurn(h) {
@@ -37,13 +37,13 @@ test('on a 5.x Claude model a tool step keeps the effort the turn began with, an
   assert.deepEqual(await opsTurn(h), [
     'claude-haiku-5-5@high',
     'claude-haiku-5-5@high',
-    'claude-opus-5-5@high',
-    'claude-opus-5-5@high',
+    'claude-opus-5-6@high',
+    'claude-opus-5-6@high',
   ]);
-  assert.equal(h.loop().decision.model, 'claude-opus-5-5');
+  assert.equal(h.loop().decision.model, 'claude-opus-5-6');
   assert.equal(h.loop().decision.effort, 'high');
-  assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.5 · high/);
-  assert.deepEqual(h.view().lastSwitch.to, { tier: 'medium', model: 'claude-opus-5-5', effort: 'high' });
+  assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.6 · high/);
+  assert.deepEqual(h.view().lastSwitch.to, { tier: 'medium', model: 'claude-opus-5-6', effort: 'high' });
 });
 
 test('an observed move that only strengthens the effort is not announced when the wire keeps the old one', async () => {
@@ -71,8 +71,8 @@ test('with the experimental betas off every step takes the effort the router cho
   assert.deepEqual(await opsTurn(h), [
     'claude-haiku-5-5@high',
     'claude-haiku-5-5@high',
-    'claude-opus-5-5@medium',
-    'claude-opus-5-5@medium',
+    'claude-opus-5-6@medium',
+    'claude-opus-5-6@medium',
   ]);
   assert.equal(h.loop().decision.effort, 'medium');
 });
@@ -81,7 +81,7 @@ test('the dwell and the served route follow the effort that was sent', async () 
   const h = harness(JEV_KEY);
   h.version(WIRE_EFFORT_FROM);
   await opsTurn(h);
-  assert.equal(h.loop().servedRoute, 'claude-opus-5-5@high');
+  assert.equal(h.loop().servedRoute, 'claude-opus-5-6@high');
 });
 
 test('a shadow trace of the held turn replays with no mismatch', async () => {
@@ -95,9 +95,9 @@ test('a shadow trace of the held turn replays with no mismatch', async () => {
 
 test('only a model Claude Code states per message keeps the first effort', () => {
   const config = { effortPerMessage: true };
-  const first = { turnId: 't', model: 'claude-sonnet-5-5', effort: 'low' };
+  const first = { turnId: 't', model: 'claude-sonnet-5-6', effort: 'low' };
   const step = { index: 1, turnId: 't', first };
-  assert.deepEqual(wireHoldOf(config, step), { model: 'claude-sonnet-5-5', effort: 'low' });
+  assert.deepEqual(wireHoldOf(config, step), { model: 'claude-sonnet-5-6', effort: 'low' });
   // The first step, another turn, a first request on another kind of model, and the betas off take any effort.
   assert.equal(wireHoldOf(config, { ...step, index: 0 }), null);
   assert.equal(wireHoldOf(config, { ...step, turnId: 'u' }), null);
@@ -105,7 +105,7 @@ test('only a model Claude Code states per message keeps the first effort', () =>
   assert.equal(wireHoldOf({ effortPerMessage: false }, step), null);
   const hold = wireHoldOf(config, step);
   const loop = (model) => ({ decision: { model, effort: 'high' } });
-  assert.equal(holdWireEffort(loop('claude-opus-5-5'), hold).decision.effort, 'low');
+  assert.equal(holdWireEffort(loop('claude-opus-5-6'), hold).decision.effort, 'low');
   assert.equal(holdWireEffort(loop('claude-opus-4-8'), hold).decision.effort, 'high');
   assert.equal(holdWireEffort(loop('kimi-k3'), hold).decision.effort, 'high');
 });

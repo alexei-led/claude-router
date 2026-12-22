@@ -12,7 +12,7 @@ import {
 } from '../lib/route.mjs';
 import { advice, toolResult, user } from './helpers.mjs';
 
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
 const T0 = 1_000_000;
 const base = loadConfig();
@@ -182,7 +182,7 @@ for (const models of [{}, { haiku: { contextWindow: 200_000 } }])
       contextKnown: true,
       effort: 'high',
     });
-    assert.deepEqual([next.decision.reason, next.decision.model], ['context-fit', 'claude-sonnet-5-5']);
+    assert.deepEqual([next.decision.reason, next.decision.model], ['context-fit', 'claude-sonnet-5-6']);
   });
 
 test('a turn whose route in use fits the context stays on it when the configured route would not', () => {
@@ -240,7 +240,7 @@ test('balanced keeps running the route in use when the configured route changes,
   assert.deepEqual([ran_(loop), loop.decision.reason], [`${OPUS}@xhigh`, 'downgrade-held']);
 });
 
-const SONNET = 'claude-sonnet-5-5';
+const SONNET = 'claude-sonnet-5-6';
 const withActivity = (tier, activity, p, continuation = 0) => ({
   ...advice(tier, { [tier]: 0.99, uncertain: 0.01 }, { continuation }),
   activity: { choice: activity, probabilities: { [activity]: p, explore: 1 - p } },

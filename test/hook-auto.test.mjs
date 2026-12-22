@@ -201,7 +201,7 @@ test('session reload fences an in-flight table answer before a new automatic dec
   assert.deepEqual(h.requests[0], step);
   answering(h, jevResponse('high', { high: 1 }));
   await drain(h.step({ ...step, index: 1 }));
-  assert.equal(h.requests[1].model, 'claude-opus-5-5');
+  assert.equal(h.requests[1].model, 'claude-opus-5-6');
   assert.equal(h.requests[1].effort, 'xhigh');
   await h.event('turn.complete', { turnId: step.turnId });
   const rows = readDecisions(h.preferences.get('decisions:v1:s1')).rows.filter((row) => row.kind !== 'end');
@@ -222,7 +222,7 @@ test('same-turn config reload into auto cannot retain a table route or table-sha
   });
   await reload(h);
   await drain(h.step({ ...step, index: 1 }));
-  assert.equal(h.requests[1].model, 'claude-opus-5-5');
+  assert.equal(h.requests[1].model, 'claude-opus-5-6');
   assert.equal(h.requests[1].effort, 'xhigh');
   assert.equal(h.loop().activeEngine, 'auto');
   assert.ok(h.loop().decision.auto);
@@ -239,7 +239,7 @@ test('auto opt-in sends the catalog target model and effort, not the high route 
   await start(h);
   await drain(h.step(step));
   assert.equal(h.view().phase, 'routed');
-  assert.equal(h.requests[0].model, 'claude-opus-5-5');
+  assert.equal(h.requests[0].model, 'claude-opus-5-6');
   assert.equal(h.requests[0].effort, 'xhigh');
   assert.equal(h.loop().auto.state.demand, 3);
   assert.equal(h.loop().auto.state.routedDemand, 3);
@@ -530,7 +530,7 @@ test('an explicit allowlist expansion supplies catalog evidence at unchanged rou
   h.settings({ availableModels: ['haiku', 'opus'] });
   await nextTurn(h, 'expanded');
   assert.equal(h.loop().decision.reason, 'explicit-up');
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.loop().auto.state.routeCause, 'catalog');
   assert.equal(h.loop().auto.state.demand, previous.demand);
   assert.equal(h.loop().auto.state.routedDemand, previous.routedDemand);
@@ -608,7 +608,7 @@ test('every continuation refits context, images and provider availability, inclu
         h.messages(async () => [user('Look'), { role: 'user', content: [{ type: 'image' }] }]);
       if (constraint === 'availability') h.settings({ availableModels: ['sonnet'] });
       await drain(h.step({ ...step, index: 1, messageCount: constraint === 'images' ? 2 : 1 }));
-      assert.equal(h.requests[1].model, 'claude-sonnet-5-5', `${constraint}/${pinned}`);
+      assert.equal(h.requests[1].model, 'claude-sonnet-5-6', `${constraint}/${pinned}`);
       assert.equal(h.loop().decision.reason, pinned ? 'pinned' : 'forced');
       assert.deepEqual(h.loop().auto.state.votes, state.votes);
       assert.equal(h.loop().auto.state.turn, state.turn);
@@ -630,7 +630,7 @@ test('pinned no-route consumes the pin once and suspends the rest of its turn', 
   assert.equal(h.loop().auto.state.turn, 0);
   assert.equal(h.loop().auto.fallback.incumbentOrigin, 'external-fallback');
   await nextTurn(h, 'unpinned');
-  assert.equal(h.requests.at(-1).model, 'claude-sonnet-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-sonnet-5-6');
   assert.equal(h.loop().decision.reason, 'reentry');
 });
 
@@ -642,14 +642,14 @@ test('no-route native response preserves demand and reenters immediately when el
   const demand = structuredClone(h.loop().auto.state);
   h.settings({ availableModels: [] });
   await h.event('turn.start', { turnId: 'native-only', text: 'Continue.' });
-  const native = { ...step, turnId: 'native-only', model: 'claude-sonnet-5-5', effort: 'medium' };
+  const native = { ...step, turnId: 'native-only', model: 'claude-sonnet-5-6', effort: 'medium' };
   await drain(h.step(native));
   assert.deepEqual(h.requests.at(-1), native);
   assert.equal(h.loop().decision.reason, 'no-route-native');
   assert.equal(h.loop().lastRequest.model, native.model);
-  assert.equal(h.loop().servedRoute, 'claude-sonnet-5-5@medium');
-  assert.equal(h.loop().models['claude-sonnet-5-5'].prefixTokens, 1000);
-  assert.equal(h.loop().models['claude-opus-5-5'].prefixTokens, 1000);
+  assert.equal(h.loop().servedRoute, 'claude-sonnet-5-6@medium');
+  assert.equal(h.loop().models['claude-sonnet-5-6'].prefixTokens, 1000);
+  assert.equal(h.loop().models['claude-opus-5-6'].prefixTokens, 1000);
   const fallbackDemand = structuredClone(h.loop().auto.state);
   for (const field of ['demand', 'routedDemand', 'routeCause', 'holdUntilTurn', 'headroom'])
     assert.equal(fallbackDemand[field], demand[field], field);
@@ -662,7 +662,7 @@ test('no-route native response preserves demand and reenters immediately when el
   assert.equal(h.view().reason, 'native-fallback');
   await nextTurn(h, 'eligible-again');
   assert.deepEqual(h.loop().auto.incumbent, { model: 'opus', effort: 'xhigh' });
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.loop().decision.reason, 'reentry');
   assert.equal(h.loop().auto.state.routeCause, 'reentry');
   assert.equal(h.loop().auto.incumbentOrigin, null);
@@ -675,9 +675,9 @@ test('no-route native response preserves demand and reenters immediately when el
 test('external reentry preserves escalation hold and does not count the fallback as a policy move', async () => {
   const h = setup({ baselineTier: 'medium' });
   answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce'));
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   await start(h);
-  await drain(h.step({ ...step, model: 'claude-opus-5-5', effort: 'medium' }));
+  await drain(h.step({ ...step, model: 'claude-opus-5-6', effort: 'medium' }));
   const failure = [
     user('fix'),
     assistant('running', ['Bash']),
@@ -737,7 +737,7 @@ test('substituted response rebases external model with unknown effort and suspen
   await drain(
     h.step(step, {
       usage: {
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         input_tokens: 100,
         cache_read_input_tokens: 800,
         cache_creation_input_tokens: 200,
@@ -747,13 +747,13 @@ test('substituted response rebases external model with unknown effort and suspen
   );
   assert.deepEqual(h.loop().auto.incumbent, { model: 'sonnet', effort: null });
   assert.equal(h.loop().auto.incumbentOrigin, 'external-fallback');
-  assert.equal(h.loop().models['claude-sonnet-5-5'], undefined);
-  const incoming = { ...step, index: 1, model: 'claude-sonnet-5-5', effort: 23 };
+  assert.equal(h.loop().models['claude-sonnet-5-6'], undefined);
+  const incoming = { ...step, index: 1, model: 'claude-sonnet-5-6', effort: 23 };
   await drain(h.step(incoming));
   assert.deepEqual(h.requests.at(-1), incoming);
   await nextTurn(h, 'next-turn');
   assert.equal(h.loop().decision.reason, 'reentry');
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
 });
 
 test('reentry never bypasses a cold cash cap', async () => {
@@ -780,7 +780,7 @@ test('in-flight auto fallback keeps its frozen engine and cache semantics across
   await drain(h.step(step));
   h.settings({ availableModels: [] });
   await h.event('turn.start', { turnId: 'paused-native', text: 'Continue.' });
-  const native = { ...step, turnId: 'paused-native', model: 'claude-sonnet-5-5', effort: 'medium' };
+  const native = { ...step, turnId: 'paused-native', model: 'claude-sonnet-5-6', effort: 'medium' };
   const stream = h.step(native);
   assert.equal((await stream.next()).done, false);
   patch(h, (c) => {
@@ -791,8 +791,8 @@ test('in-flight auto fallback keeps its frozen engine and cache semantics across
   assert.equal((await stream.next()).done, true);
   assert.equal(h.loop().auto.incumbentOrigin, 'external-fallback');
   assert.deepEqual(h.loop().auto.incumbent, { model: 'sonnet', effort: 'medium' });
-  assert.ok(h.loop().models['claude-sonnet-5-5']);
-  assert.equal(h.loop().models['claude-sonnet-5-5@medium'], undefined);
+  assert.ok(h.loop().models['claude-sonnet-5-6']);
+  assert.equal(h.loop().models['claude-sonnet-5-6@medium'], undefined);
   patch(h, (c) => {
     c.routingEngine = 'auto';
     delete c.cache;
@@ -801,7 +801,7 @@ test('in-flight auto fallback keeps its frozen engine and cache semantics across
   h.settings({ availableModels: ['sonnet', 'opus'] });
   await nextTurn(h, 'reentry-after-save');
   assert.equal(h.loop().decision.reason, 'reentry');
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
 });
 
 test('manual interval fences an in-flight frozen auto response after the profile switches to table', async () => {
@@ -848,7 +848,7 @@ test('usage-read failure retains the measured context lower bound for listed and
     await drain(
       h.step(native, {
         usage: {
-          model: unlisted ? native.model : 'claude-opus-5-5',
+          model: unlisted ? native.model : 'claude-opus-5-6',
           input_tokens: 1000,
           cache_read_input_tokens: 899_000,
           cache_creation_input_tokens: 0,
@@ -874,9 +874,9 @@ test('context-window failure excludes the served model and refits the next conti
   const h = setup();
   await start(h);
   await drain(h.step(step, { usage: null, stopReason: 'model_context_window_exceeded' }));
-  assert.ok(h.loop().ineligible.includes('claude-opus-5-5'));
+  assert.ok(h.loop().ineligible.includes('claude-opus-5-6'));
   await drain(h.step({ ...step, index: 1 }));
-  assert.notEqual(h.requests[1].model, 'claude-opus-5-5');
+  assert.notEqual(h.requests[1].model, 'claude-opus-5-6');
   assert.equal(h.loop().decision.reason, 'forced');
 });
 
@@ -884,11 +884,11 @@ test('native fallback and manual exact model/effort remain outside auto selectio
   const h = setup();
   await start(h);
   await drain(h.step(step, { usage: null, stopReason: null }));
-  const fallback = { ...step, index: 1, model: 'claude-sonnet-5-5', effort: 17 };
+  const fallback = { ...step, index: 1, model: 'claude-sonnet-5-6', effort: 17 };
   await drain(h.step(fallback));
   assert.deepEqual(h.requests[1], fallback);
   assert.equal(h.view().reason, 'native-fallback');
-  await switchModel(h, 'claude-sonnet-5-5');
+  await switchModel(h, 'claude-sonnet-5-6');
   const manual = { ...fallback, turnId: 'manual', index: 0 };
   await drain(h.step(manual));
   assert.deepEqual(h.requests[2], manual);
@@ -898,10 +898,10 @@ test('native fallback and manual exact model/effort remain outside auto selectio
 test('failure occurrences escalate strictly stronger and do not repeat for the same index', async () => {
   const h = setup({ baselineTier: 'medium' });
   answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce'));
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   h.settings({ availableModels: ['opus'] });
   await start(h);
-  await drain(h.step({ ...step, model: 'claude-opus-5-5', effort: 'medium' }));
+  await drain(h.step({ ...step, model: 'claude-opus-5-6', effort: 'medium' }));
   assert.equal(h.requests[0].effort, 'medium');
   const failure = [
     user('fix'),
@@ -913,7 +913,7 @@ test('failure occurrences escalate strictly stronger and do not repeat for the s
     toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
   ];
   await nextTurn(h, 'failed', failure);
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.requests.at(-1).effort, 'xhigh');
   assert.equal(h.loop().decision.reason, 'escalation');
   const index = h.loop().auto.state.escalatedIndex;
@@ -938,10 +938,10 @@ test('exhausted headroom counts only a fresh failure or a later actual escalatio
     c.models.opus.capability.xhigh = 2.5;
     c.models.opus.capability.max = 2.5;
   });
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   h.settings({ availableModels: ['opus'] });
   await start(h);
-  await drain(h.step({ ...step, model: 'claude-opus-5-5', effort: 'xhigh' }));
+  await drain(h.step({ ...step, model: 'claude-opus-5-6', effort: 'xhigh' }));
   const failure = [
     user('fix'),
     assistant('running', ['Bash']),
@@ -986,7 +986,7 @@ test('auto → table → auto discards incompatible decisions/votes but retains 
   assert.equal(h.loop().auto, null);
   assert.equal(h.loop().activeEngine, 'table');
   const table = h.loop();
-  assert.ok(table.models['claude-opus-5-5']);
+  assert.ok(table.models['claude-opus-5-6']);
   patch(h, (c) => {
     c.routingEngine = 'auto';
   });
@@ -995,7 +995,7 @@ test('auto → table → auto discards incompatible decisions/votes but retains 
   assert.equal(h.loop().auto.state.demand, 1);
   assert.equal(h.loop().auto.state.turn, 1);
   assert.equal(h.loop().decision.model, step.model);
-  assert.ok(h.loop().models['claude-opus-5-5']);
+  assert.ok(h.loop().models['claude-opus-5-6']);
   assert.ok(h.loop().generation > first.generation);
   assert.ok(h.loop().requests > table.requests);
 });
@@ -1085,7 +1085,7 @@ test('review advances auto demand without routing tables and stale async answer 
     await tick();
     await drain(h.step({ ...step, index: 2 }));
     assert.equal(h.loop().auto.state.demand, reset ? 1 : 3);
-    assert.equal(h.requests.at(-1).model, reset ? step.model : 'claude-opus-5-5');
+    assert.equal(h.requests.at(-1).model, reset ? step.model : 'claude-opus-5-6');
   }
 });
 
@@ -1105,7 +1105,7 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
   await drain(h.step({ ...step, model: 'claude-haiku-5-5', effort: 'medium' }));
   assert.equal(h.loop().decision.auto.outcome, 'cash-capped');
   assert.equal(h.loop().decision.auto.targetReason, 'plan-equivalent');
-  assert.equal(h.requests[0].model, 'claude-sonnet-5-5');
+  assert.equal(h.requests[0].model, 'claude-sonnet-5-6');
   await h.event('turn.complete', { turnId: step.turnId });
   const listing = await command(h, 'decisions');
   assert.match(listing.text, /cash-capped \(plan-equivalent\); move forced/);

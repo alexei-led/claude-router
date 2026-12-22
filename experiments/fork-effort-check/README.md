@@ -28,7 +28,7 @@ Scenarios: `between-turns-cli`, `between-turns-step`, `tool-loop`, `tool-loop-th
 | --- | --- |
 | `PROBE_AUTH` | `api-key` (default), `token` (`ANTHROPIC_AUTH_TOKEN`), `oauth` (`CLAUDE_CODE_OAUTH_TOKEN`, the plan-like path) |
 | `PROBE_BASE` | `loopback` (default: `ANTHROPIC_BASE_URL` is a local URL), `firstparty-http` (base URL `http://api.anthropic.com` through the local proxy), `unset` (no `ANTHROPIC_BASE_URL`: HTTPS to `api.anthropic.com` through a local CONNECT proxy and a throwaway CA, so the client believes it talks to Anthropic), `bedrock` (request shape only) |
-| `PROBE_MODEL` | model id sent, default `claude-opus-5-5` |
+| `PROBE_MODEL` | model id sent, default `claude-opus-5-6` |
 | `PROBE_EXTRA` | JSON of extra environment, such as `{"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS":"1"}` |
 
 The proxy refuses every CONNECT target except `api.anthropic.com:443`, which it answers itself, so a honored proxy
@@ -110,7 +110,7 @@ What decides whether the rows exist is the **model and the experimental-beta swi
 
 | Case (`between-turns-step`, levels low, high, medium) | Rows? | Betas seen |
 | --- | --- | --- |
-| `claude-opus-5-5`, `sonnet-5-5`, `haiku-5-5`; api-key, token or oauth; loopback, `http://api.anthropic.com`, or no base URL | **yes**; the same rows and top-level values in every combination run (api-key, token and oauth on loopback; api-key on `http://api.anthropic.com`; api-key on no base URL; oauth on no base URL for the fork scenarios); the other two models were run on loopback with an API key only | `per-turn-control-2026-07-01`, `mid-conversation-tool-changes-2026-07-01`, `effort-2025-11-24`; oauth adds `extended-cache-ttl-2025-04-11`; the two first-party runs add `mid-conversation-system-clear-at-2026-08-21`, `cache-diagnosis-2026-04-07` |
+| `claude-opus-5-6`, `sonnet-5-5`, `haiku-5-5`; api-key, token or oauth; loopback, `http://api.anthropic.com`, or no base URL | **yes**; the same rows and top-level values in every combination run (api-key, token and oauth on loopback; api-key on `http://api.anthropic.com`; api-key on no base URL; oauth on no base URL for the fork scenarios); the other two models were run on loopback with an API key only | `per-turn-control-2026-07-01`, `mid-conversation-tool-changes-2026-07-01`, `effort-2025-11-24`; oauth adds `extended-cache-ttl-2025-04-11`; the two first-party runs add `mid-conversation-system-clear-at-2026-08-21`, `cache-diagnosis-2026-04-07` |
 | `claude-opus-4-8` | no, top-level only | `mid-conversation-tool-changes`, `effort-2025-11-24` |
 | Non-Claude ids (`kimi-k3`, `glm-5.2`) on a loopback base URL | no, top-level only | same |
 | `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, any model | no, top-level only | `effort-2025-11-24` only |
@@ -133,7 +133,7 @@ from the client; a real call with `usage.cache_read_input_tokens` can).
 
 | Model | Request 0 (user input) | Request 1 (tool result) | Request 2 (next user turn) | Request 3 (its tool result) |
 | --- | --- | --- | --- | --- |
-| `claude-opus-5-5` (rows) | low | **low** (the step asked for `high`; not sent) | max | **max** (asked `medium`; not sent) |
+| `claude-opus-5-6` (rows) | low | **low** (the step asked for `high`; not sent) | max | **max** (asked `medium`; not sent) |
 | `claude-opus-4-8`, `kimi-k3` (no rows) | low | **high** | max | **medium** |
 
 So where the model takes effort per message, a new effort reaches the wire only on a request that carries user input, the next turn.

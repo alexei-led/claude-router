@@ -140,7 +140,16 @@ test('reconstructed deltas match both committed reports without pooling', () => 
 });
 
 test('the live cost gate refuses both observed turn-16 contexts even with long, output-heavy work', () => {
-  const config = loadConfig({ provider: 'stage7', userFile: profile('episode') });
+  // The recorded run was on 5.5; the live gate knows only the current ids, so run its contexts through those.
+  const recorded = profile('episode');
+  const userFile = {
+    ...recorded,
+    models: {
+      sonnet: { ...recorded.models.sonnet, id: 'claude-sonnet-5-6' },
+      opus: { ...recorded.models.opus, id: 'claude-opus-5-6' },
+    },
+  };
+  const config = loadConfig({ provider: 'stage7', userFile });
   const from = { model: 'opus', effort: 'xhigh' },
     to = { model: 'sonnet', effort: 'low' };
   const now = 100000;

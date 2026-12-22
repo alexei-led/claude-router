@@ -47,7 +47,7 @@ test('a held downgrade would serve the incumbent, with the reason auto holds it'
   assert.equal(row.route, first.route);
   assert.equal(row.alt.move, 'dwell-held');
   assert.equal(row.alt.serve, 'opus@xhigh');
-  assert.equal(row.route, 'claude-opus-5-5@xhigh');
+  assert.equal(row.route, 'claude-opus-5-6@xhigh');
   assert.notEqual(row.alt.serve, row.alt.route, 'the ungated target differs from what auto would serve');
 });
 
@@ -112,7 +112,7 @@ test('a row with every stronger candidate eligible has no blocked field', async 
 
 test('the profile tag splits rows by model catalog and holds no path', async () => {
   const tags = [];
-  for (const id of ['claude-opus-5-5', 'claude-opus-5-5', 'acme/opus-next']) {
+  for (const id of ['claude-opus-5-6', 'claude-opus-5-6', 'acme/opus-next']) {
     const h = await shadowSession({ models: { ...MODELS, opus: { ...MODELS.opus, id } } });
     tags.push((await turn(h, 't1')).alt.profile);
   }
@@ -159,7 +159,7 @@ test('shadow and replay retain the plan-equivalent cash-capped fallback', async 
   const table = replayTable(trace);
   assert.deepEqual(table.mismatches, []);
   const auto = replayAuto(trace, table.rows);
-  assert.equal(auto.at(-1).pair.model, 'claude-sonnet-5-5');
+  assert.equal(auto.at(-1).pair.model, 'claude-sonnet-5-6');
 });
 
 test('shadow continuation records the progress-origin downgrade veto without replacing operation facts', async () => {

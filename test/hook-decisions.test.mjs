@@ -103,7 +103,7 @@ test('bounded execute demand does not depend on table pricing, cache or a held a
       CONFIG,
       JSON.stringify({ routingEngine: 'shadow', models: { haiku: { input, cacheRead: input / 10 } } }),
     );
-    h.model('claude-opus-5-5');
+    h.model('claude-opus-5-6');
     answering(
       h,
       jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce'),
@@ -214,7 +214,7 @@ test('a shadow failure cannot change the table route or poison its state', async
   await turn(h, 't2', 'Next task.', 'composer', {
     messages: [user('First task.'), assistant('done'), user('Next task.')],
   });
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.loop().shadow, undefined);
   assert.equal(
     decisions(h)
@@ -273,7 +273,7 @@ test('a manual interval fences stale shadow votes', async () => {
 test('fresh shadow demand starts at the configured baseline, not the accepted table tier', async () => {
   const h = harness(JEV_KEY);
   h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   answering(h, jevResponse('uncertain', { uncertain: 1 }));
   await h.event('session.start', { cwd: '/fixture' });
   await turn(h, 't1', 'Task.', 'composer');
@@ -439,7 +439,7 @@ test('each turn writes its decision rows and its end, with unpriced replies by c
   await h.event('turn.complete', { turnId: 't1' });
   const [start, end] = decisions(h).rows;
   assert.equal(start.kind, 'start');
-  assert.equal(start.route, 'claude-opus-5-5@xhigh');
+  assert.equal(start.route, 'claude-opus-5-6@xhigh');
   assert.ok(start.reason === 'jump' && !('mass' in start) && !('bar' in start));
   assert.deepEqual(end, {
     at: end.at,
@@ -460,7 +460,7 @@ test('each turn writes its decision rows and its end, with unpriced replies by c
   const listed = await h.event('command.run', { command: 'router', args: 'decisions 5' });
   assert.match(
     listed.text,
-    /start {5}composer {2}asked high 95% {2}new task {2}-> high claude-opus-5-5@xhigh {2}\(jump\)/,
+    /start {5}composer {2}asked high 95% {2}new task {2}-> high claude-opus-5-6@xhigh {2}\(jump\)/,
   );
   assert.match(listed.text, /end {7}tools check {2}1 request {2}0 priced {2}unpriced ttl 1$/);
 });

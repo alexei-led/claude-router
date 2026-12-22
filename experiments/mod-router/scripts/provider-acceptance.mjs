@@ -317,7 +317,7 @@ async function runAuto(root, url, autoPolicy, reasoning = false) {
   const file = join(dir, 'probe.txt');
   await writeFile(file, 'Synthetic Auto fixture.\n');
   active = { requests: [], file, advice: ['medium', 'high'], adviceCalls: 0, reasoning };
-  const model = 'claude-opus-5-5';
+  const model = 'claude-opus-5-6';
   const results = await runSession(dir, url, {
     model,
     effort: 'medium',
@@ -348,7 +348,7 @@ async function runAuto(root, url, autoPolicy, reasoning = false) {
 async function runDiscovery(root, url, arm, split = false) {
   const dir = join(root, `discovery-${arm}-${split}`);
   const config = join(dir, 'home', '.claude');
-  const model = 'claude-sonnet-5-5';
+  const model = 'claude-sonnet-5-6';
   const native = arm === 'native';
   await mkdir(config, { recursive: true });
   if (!native)
@@ -428,8 +428,8 @@ async function runEffortStep(root, url, rated) {
     inspectHistory: true,
     answers: advice.map((t) => jevResponse(t, { [t]: 1 }, 1, { code: 1 }, 'produce')),
   };
-  const sonnet = 'claude-sonnet-5-5',
-    opus = 'claude-opus-5-5';
+  const sonnet = 'claude-sonnet-5-6',
+    opus = 'claude-opus-5-6';
   const results = await runSession(dir, url, {
     model: sonnet,
     effort: 'xhigh',
@@ -495,8 +495,8 @@ async function runExcursion(root, url, arm, cache) {
     inspectHistory: true,
     answers: advice.map((t) => jevResponse(t, { [t]: 1 }, 1, { code: 1 }, t === 'high' ? 'reason' : 'produce')),
   };
-  const model = 'claude-sonnet-5-5',
-    opus = 'claude-opus-5-5';
+  const model = 'claude-sonnet-5-6',
+    opus = 'claude-opus-5-6';
   const events = [];
   const results = await runSession(dir, url, {
     model,
@@ -532,7 +532,7 @@ async function runNativeFallback(root, url) {
   const config = join(dir, 'home', '.claude');
   await mkdir(config, { recursive: true });
   const model = 'claude-sol-fixture';
-  const nativeFallback = 'claude-sonnet-5-5';
+  const nativeFallback = 'claude-sonnet-5-6';
   await writeFile(join(config, 'router.json'), JSON.stringify({ models: { opus: { id: model } } }));
   const spendCap = "You've hit your individual spend limit";
   active = {

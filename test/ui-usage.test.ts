@@ -22,7 +22,7 @@ function record(now: number) {
 test('desktop Usage: the cards draw in the engine and their controls answer', async ($, on) => {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-usage' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }));
   on('session.cwd', () => ({ value: '/fixture/project' }));
   on('command.register', () => ({ value: { command: 'router' } }));
@@ -38,7 +38,7 @@ test('desktop Usage: the cards draw in the engine and their controls answer', as
       mode: 'auto',
       tab: 'usage',
       usagePeriod: '7d',
-      nativeModel: 'claude-opus-5-5',
+      nativeModel: 'claude-opus-5-6',
       nativeEffort: 'xhigh',
       credentials: { jev: null },
       usageSession: usage,
@@ -94,8 +94,8 @@ test('desktop Usage: the cards draw in the engine and their controls answer', as
   expect(state.view.usageCompare).toBe(true);
   await pane.redraw();
   await need(pane, { type: 'Text', text: 'Routed' });
-  await pane.press({ key: 'row-model:claude-sonnet-5-5' });
-  expect(state.view.usageOpen).toBe('model:claude-sonnet-5-5');
+  await pane.press({ key: 'row-model:claude-sonnet-5-6' });
+  expect(state.view.usageOpen).toBe('model:claude-sonnet-5-6');
   await pane.redraw();
   await need(pane, { type: 'Text', text: /^Cheaper / });
 

@@ -3,7 +3,7 @@ Box flexDirection="column" key="router-band"
     Text color="error"
       "✕ "
     Text weight="semibold"
-      "Opus 5.5"
+      "Opus 5.6"
     Text
       " · xhigh"
     Text

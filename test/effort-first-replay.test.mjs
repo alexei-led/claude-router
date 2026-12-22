@@ -84,7 +84,7 @@ test('candidate first request can differ from Table without changing Table repla
 
 test('integrated candidate keeps the current model where classic Auto switches for the same demand', async () => {
   const h = harness(JEV_KEY);
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   h.files.set(
     CONFIG,
     JSON.stringify({
@@ -101,7 +101,7 @@ test('integrated candidate keeps the current model where classic Auto switches f
     h.messages(async () =>
       i === 1 ? [user('Synthetic task')] : [user('Synthetic task'), assistant('done'), user('Continue')],
     );
-    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-5', effort: 'medium', messageCount: i === 1 ? 1 : 3 }));
+    await drain(h.step({ ...step, turnId, model: 'claude-opus-5-6', effort: 'medium', messageCount: i === 1 ? 1 : 3 }));
     await h.event('turn.complete', { turnId });
   }
   const record = traceOf(h);
@@ -111,12 +111,12 @@ test('integrated candidate keeps the current model where classic Auto switches f
   const candidate = replayEffortFirst(record, evidence(record));
   assert.equal(candidate.status, 'ok');
   assert.deepEqual(classic[1].pair, { model: 'claude-haiku-5-5', effort: 'high' });
-  assert.deepEqual(candidate.rows[1].pair, { model: 'claude-opus-5-5', effort: 'xhigh' });
+  assert.deepEqual(candidate.rows[1].pair, { model: 'claude-opus-5-6', effort: 'xhigh' });
 });
 
 test('candidate continuation uses its own 5.x first effort when Table started on a non-message model', async () => {
   const h = harness(JEV_KEY);
-  h.model('claude-sonnet-5-5');
+  h.model('claude-sonnet-5-6');
   h.files.set(
     CONFIG,
     JSON.stringify({
@@ -138,9 +138,9 @@ test('candidate continuation uses its own 5.x first effort when Table started on
   answering(h, jevResponse('medium', { medium: 0.95, high: 0.05 }, 0, { ops: 0.9, code: 0.1 }, 'execute'));
   await h.event('session.start', { cwd: '/fixture' });
   await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
-  await drain(h.step({ ...step, model: 'claude-sonnet-5-5' }));
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-6' }));
   h.messages(async () => [user('Synthetic'), assistant('running', ['Bash']), toolResult('ok')]);
-  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', index: 1, messageCount: 3 }));
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-6', index: 1, messageCount: 3 }));
   h.messages(async () => [
     user('Synthetic'),
     assistant('running', ['Bash']),
@@ -148,7 +148,7 @@ test('candidate continuation uses its own 5.x first effort when Table started on
     assistant('fixing', ['Edit']),
     toolResult('ok'),
   ]);
-  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', index: 2, messageCount: 5 }));
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-6', index: 2, messageCount: 5 }));
   await h.event('turn.complete', { turnId: 't1' });
   const record = traceOf(h);
   const table = replayTable(record);
@@ -163,14 +163,14 @@ test('candidate continuation uses its own 5.x first effort when Table started on
   const side = evidence(record);
   const held = replayEffortFirst(record, side);
   assert.equal(held.status, 'ok');
-  assert.deepEqual(held.rows[0].pair, { model: 'claude-opus-5-5', effort: 'medium' });
-  assert.deepEqual(held.rows[2].pair, { model: 'claude-sonnet-5-5', effort: 'medium' });
+  assert.deepEqual(held.rows[0].pair, { model: 'claude-opus-5-6', effort: 'medium' });
+  assert.deepEqual(held.rows[2].pair, { model: 'claude-sonnet-5-6', effort: 'medium' });
   // Without per-message control, high on Opus is eligible; applying a hold after ranking would send an under-rated pair.
   const unheldSide = structuredClone(side);
   for (const entry of unheldSide[last.seq]) entry.effortPerMessage = false;
   const unheld = replayEffortFirst(record, unheldSide);
   assert.equal(unheld.status, 'ok');
-  assert.deepEqual(unheld.rows[2].pair, { model: 'claude-opus-5-5', effort: 'high' });
+  assert.deepEqual(unheld.rows[2].pair, { model: 'claude-opus-5-6', effort: 'high' });
   delete side[last.seq][0].effortPerMessage;
   const missing = replayEffortFirst(record, side);
   assert.equal(missing.status, 'unsupported');
@@ -181,7 +181,7 @@ for (const excluded of [true, false])
   test(`an operation-free outage continuation ${excluded ? 'blocks reassessment' : 'allows native pass-through'}`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
     const h = harness(JEV_KEY);
-    h.model('claude-opus-5-5');
+    h.model('claude-opus-5-6');
     h.files.set(
       CONFIG,
       JSON.stringify({
@@ -199,7 +199,7 @@ for (const excluded of [true, false])
         h.event('turn.start', { turnId: id, text }),
       );
       for (let index = 0; index < steps; index++)
-        await drain(h.step({ ...step, turnId: id, index, model: 'claude-opus-5-5' }));
+        await drain(h.step({ ...step, turnId: id, index, model: 'claude-opus-5-6' }));
       await h.event('turn.complete', { turnId: id, isAborted: false });
     }
     await turn('first');
@@ -222,7 +222,7 @@ for (const excluded of [true, false])
     } else {
       assert.equal(result.status, 'ok');
       assert.equal(result.rows.at(-1).reason, 'classifier-unavailable');
-      assert.equal(result.rows.at(-1).pair.model, 'claude-opus-5-5');
+      assert.equal(result.rows.at(-1).pair.model, 'claude-opus-5-6');
     }
   });
 
@@ -293,7 +293,7 @@ for (const [change, pin] of [
 ]) {
   test(`blocked ${change} change outlasts dwell${pin ? ' and a pin' : ''}`, async () => {
     const h = harness(JEV_KEY);
-    const model = 'claude-opus-5-5';
+    const model = 'claude-opus-5-6';
     h.model(model);
     // With a constant catalog, only the lower cost-mode requirement admits Haiku.
     const modeOnly = change === 'mode';
@@ -386,7 +386,7 @@ test('off and on without a manual request reinitializes candidate from the nativ
   assert.deepEqual(replayTable(record).mismatches, []);
   const result = replayEffortFirst(record, evidence(record));
   assert.equal(result.status, 'ok');
-  assert.equal(result.rows[0].pair.model, 'claude-sonnet-5-5');
+  assert.equal(result.rows[0].pair.model, 'claude-sonnet-5-6');
   assert.equal(result.rows[1].pair.model, 'claude-haiku-5-5');
   assert.equal(result.rows[0].activity, 'code');
   assert.equal(result.rows[1].activity, null);
@@ -595,7 +595,7 @@ test('mid-turn off/on loses the candidate decision rather than replaying a Table
 test('fresh candidate startup does not inherit the Table inferred activity', async () => {
   async function run(engine) {
     const h = harness(JEV_KEY);
-    h.model('claude-sonnet-5-5');
+    h.model('claude-sonnet-5-6');
     h.files.set(
       CONFIG,
       JSON.stringify({
@@ -608,7 +608,7 @@ test('fresh candidate startup does not inherit the Table inferred activity', asy
     answering(h, jevResponse('medium', { medium: 1 }));
     await h.event('session.start', { cwd: '/fixture' });
     await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
-    await drain(h.step({ ...step, model: 'claude-sonnet-5-5', effort: 'medium' }));
+    await drain(h.step({ ...step, model: 'claude-sonnet-5-6', effort: 'medium' }));
     await h.event('turn.complete', { turnId: 't1' });
     return h;
   }
@@ -658,7 +658,7 @@ test('enabling routing after a manual first request does not authorize that turn
 
 test('unverified history blocks a candidate cross-model selection without changing Table replay', async () => {
   const h = harness(JEV_KEY);
-  h.model('claude-sonnet-5-5');
+  h.model('claude-sonnet-5-6');
   h.files.set(
     CONFIG,
     JSON.stringify({
@@ -670,14 +670,14 @@ test('unverified history blocks a candidate cross-model selection without changi
   answering(h, jevResponse('medium', { medium: 1 }));
   await h.event('session.start', { cwd: '/fixture' });
   await h.event('turn.start', { turnId: 't1', text: 'Synthetic' });
-  await drain(h.step({ ...step, model: 'claude-sonnet-5-5', effort: 'medium' }));
+  await drain(h.step({ ...step, model: 'claude-sonnet-5-6', effort: 'medium' }));
   await h.event('turn.complete', { turnId: 't1' });
   const record = traceOf(h);
   const table = replayTable(record);
   assert.deepEqual(table.mismatches, []);
   const verified = replayEffortFirst(record, evidence(record));
   assert.equal(verified.status, 'ok');
-  assert.equal(verified.rows[0].pair.model, 'claude-opus-5-5');
+  assert.equal(verified.rows[0].pair.model, 'claude-opus-5-6');
   delete record.events[0].historyVerified;
   assert.deepEqual(replayTable(record), table);
   const result = replayEffortFirst(record, evidence(record));
@@ -705,7 +705,7 @@ test('a candidate native fallback cannot claim the incoming effort over a differ
   const record = traceOf(h);
   const result = replayEffortFirst(record, evidence(record));
   assert.equal(result.status, 'ok');
-  assert.deepEqual(result.rows[0].pair, { model: 'claude-sonnet-5-5', effort: 'high' });
+  assert.deepEqual(result.rows[0].pair, { model: 'claude-sonnet-5-6', effort: 'high' });
   assert.equal(result.rows[1].reason, 'no-route-native');
   assert.deepEqual(result.rows[1].pair, { model: step.model, effort: 'high' });
 });
@@ -719,7 +719,7 @@ for (const [spent, manualEffort, nextEffort] of [
   test(`manual ${spent ? 'interval' : 'prefix'} at ${manualEffort} does not replace the next ${nextEffort} candidate effort`, async () => {
     async function run(engine) {
       const h = harness(JEV_KEY);
-      const model = 'claude-sonnet-5-5';
+      const model = 'claude-sonnet-5-6';
       h.model(model);
       h.settings({ availableModels: ['sonnet'] });
       h.files.set(
@@ -763,7 +763,7 @@ for (const [spent, manualEffort, nextEffort] of [
 test('a manual prefix does not replace the next native model in candidate replay', async () => {
   async function run(engine) {
     const h = harness(JEV_KEY);
-    h.model('claude-sonnet-5-5');
+    h.model('claude-sonnet-5-6');
     h.settings({ availableModels: ['sonnet', 'opus'] });
     h.files.set(
       CONFIG,
@@ -778,12 +778,12 @@ test('a manual prefix does not replace the next native model in candidate replay
     await h.event('session.start', { cwd: '/fixture' });
     await h.event('command.run', { command: 'router', args: 'off' });
     await h.event('turn.start', { turnId: 'manual', text: 'Synthetic' });
-    await drain(h.step({ ...step, turnId: 'manual', model: 'claude-sonnet-5-5', effort: 'high' }));
+    await drain(h.step({ ...step, turnId: 'manual', model: 'claude-sonnet-5-6', effort: 'high' }));
     await h.event('turn.complete', { turnId: 'manual' });
-    h.model('claude-opus-5-5');
+    h.model('claude-opus-5-6');
     await h.event('command.run', { command: 'router', args: 'on' });
     await h.event('turn.start', { turnId: 'next', text: 'Synthetic' });
-    await drain(h.step({ ...step, turnId: 'next', model: 'claude-opus-5-5', effort: 'medium' }));
+    await drain(h.step({ ...step, turnId: 'next', model: 'claude-opus-5-6', effort: 'medium' }));
     await h.event('turn.complete', { turnId: 'next' });
     return h;
   }
@@ -794,13 +794,13 @@ test('a manual prefix does not replace the next native model in candidate replay
   const result = replayEffortFirst(record, evidence(record));
   assert.equal(result.status, 'ok');
   assert.deepEqual(result.rows.at(-1).pair, { model: live.requests.at(-1).model, effort: live.requests.at(-1).effort });
-  assert.equal(live.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(live.requests.at(-1).model, 'claude-opus-5-6');
 });
 
 test('an explicit effort command after a manual prefix still binds the served model', async () => {
   async function run(engine) {
     const h = harness(JEV_KEY);
-    const model = 'claude-sonnet-5-5';
+    const model = 'claude-sonnet-5-6';
     h.model(model);
     h.settings({ availableModels: ['sonnet'] });
     h.files.set(
@@ -845,7 +845,7 @@ for (const [from, direction, incoming, refused] of [
   test(`first-use effort ${direction}${refused ? ' refused' : ''} restores ${from} after a manual prefix`, async () => {
     async function run(engine) {
       const h = harness(JEV_KEY);
-      const model = 'claude-sonnet-5-5';
+      const model = 'claude-sonnet-5-6';
       h.model(model);
       h.settings({ availableModels: ['sonnet'] });
       h.files.set(
@@ -899,7 +899,7 @@ for (const [from, direction, incoming] of [
   test(`a substituted first-use effort ${direction} preserves responding-model fallback authority`, async () => {
     async function run(engine) {
       const h = harness(JEV_KEY);
-      const model = 'claude-sonnet-5-5';
+      const model = 'claude-sonnet-5-6';
       h.model(model);
       h.settings({ availableModels: ['sonnet', 'opus'] });
       h.files.set(
@@ -925,7 +925,7 @@ for (const [from, direction, incoming] of [
           { ...step, turnId: 'override', model, effort: incoming },
           {
             usage: {
-              model: 'claude-opus-5-5',
+              model: 'claude-opus-5-6',
               input_tokens: 100,
               cache_read_input_tokens: 800,
               cache_creation_input_tokens: 200,
@@ -960,7 +960,7 @@ for (const [from, direction, incoming] of [
 test('successive first-use effort commands keep the original manual restoration pair', async () => {
   async function run(engine) {
     const h = harness(JEV_KEY);
-    const model = 'claude-sonnet-5-5';
+    const model = 'claude-sonnet-5-6';
     h.model(model);
     h.settings({ availableModels: ['sonnet'] });
     h.files.set(

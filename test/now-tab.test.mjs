@@ -12,9 +12,9 @@ const view = (props = {}) => ({
   credentials: { jev: null },
   tab: 'now',
   tier: 'high',
-  selectedModel: 'claude-opus-5-5',
+  selectedModel: 'claude-opus-5-6',
   effort: 'xhigh',
-  nativeModel: 'claude-opus-5-5',
+  nativeModel: 'claude-opus-5-6',
   usageSession: SESSION,
   usageStore: STORE,
   strip: { per: 1, cells: [{ low: 2 }, { medium: 1 }, { high: 1, low: 1 }, { none: 1 }] },
@@ -42,7 +42,7 @@ test('Current route names the tier meter, the route and why, then pins from one 
   const probabilities = { high: 0.88, medium: 0.07, low: 0.03 };
   assert.deepEqual(after(lines({ probabilities, reason: 'upgrade' }), 'CURRENT ROUTE', 8), [
     'CURRENT ROUTE',
-    '  ▂▄▆█  Opus 5.5 · xhigh · plan',
+    '  ▂▄▆█  Opus 5.6 · xhigh · plan',
     '  why   ↑ needs stronger',
     'NEXT TURN',
     '  Effort    [ − ][ + ]',
@@ -111,7 +111,7 @@ test('at 40 columns the current route wraps switch support and the phase without
 test('a narrow pane keeps the pin dropdown on one line, and a turn without a reason shows no why', () => {
   assert.deepEqual(after(lines({}, { columns: 60 }), 'CURRENT ROUTE', 7), [
     'CURRENT ROUTE',
-    '  ▂▄▆█  Opus 5.5 · xhigh · plan',
+    '  ▂▄▆█  Opus 5.6 · xhigh · plan',
     'NEXT TURN',
     '  Effort    [ − ][ + ]',
     '  Pin tier  none ▾',
@@ -124,11 +124,11 @@ test('with routing off or unavailable the next turn says which model runs, and o
   for (const [props, expected] of [
     [
       { mode: 'manual', nativeEffort: 'xhigh' },
-      ['  ○ Opus 5.5 · xhigh   routing off · /model choice', '  pin   needs routing on (o)'],
+      ['  ○ Opus 5.6 · xhigh   routing off · /model choice', '  pin   needs routing on (o)'],
     ],
     [
       { phase: 'unavailable', error: 'bad', nativeEffort: 'xhigh' },
-      ['  ✕ Opus 5.5 · xhigh   routing unavailable · Claude’s model', '  pin   needs routing'],
+      ['  ✕ Opus 5.6 · xhigh   routing unavailable · Claude’s model', '  pin   needs routing'],
     ],
   ]) {
     // A reason, an activity and a classifier reading from an earlier routed turn no longer apply.
@@ -141,12 +141,12 @@ test('with routing off or unavailable the next turn says which model runs, and o
 test('with routing off the next turn names the model you chose, not the last routed one', () => {
   for (const [props, expected] of [
     [
-      { selectedModel: 'claude-haiku-5-5', effort: 'high', nativeModel: 'claude-sonnet-5-5', nativeEffort: 'medium' },
-      '  ○ Sonnet 5.5 · medium   routing off · /model choice',
+      { selectedModel: 'claude-haiku-5-5', effort: 'high', nativeModel: 'claude-sonnet-5-6', nativeEffort: 'medium' },
+      '  ○ Sonnet 5.6 · medium   routing off · /model choice',
     ],
     [
-      { selectedModel: 'claude-sonnet-5-5', effort: 'high', nativeModel: 'claude-sonnet-5-5', nativeEffort: 'high' },
-      '  ○ Sonnet 5.5 · high   routing off · /model choice',
+      { selectedModel: 'claude-sonnet-5-6', effort: 'high', nativeModel: 'claude-sonnet-5-6', nativeEffort: 'high' },
+      '  ○ Sonnet 5.6 · high   routing off · /model choice',
     ],
   ]) {
     assert.equal(after(lines({ mode: 'manual', ...props }), 'NEXT TURN', 4)[1], expected);
@@ -159,8 +159,8 @@ test('the session leads with its total and how it is paid, then the difference a
   assert.deepEqual(block(unboxed(screen(tree)), 'SESSION'), [
     SESSION_HEAD,
     '  ≈$4.30  API estimate · configured rates, not an invoice  [ Usage ]',
-    '  −$4.70 (−52%) vs Opus 5.5 ≈$9.00',
-    '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.5',
+    '  −$4.70 (−52%) vs Opus 5.6 ≈$9.00',
+    '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.6',
     '  tiers ███·',
     '        ▂▄ 3   ▂▄▆ 1   ▂▄▆█ 1   · not routed 1',
   ]);
@@ -179,8 +179,8 @@ test('on a plan the pane shows the plan windows and the session as API estimate 
   ]);
   assert.deepEqual(block(all, 'SESSION').slice(1, 4), [
     '  ≈$4.30  API estimate · plan quota, not a charge  [ Usage ]',
-    '  −$4.70 (−52%) vs Opus 5.5 ≈$9.00',
-    '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.5',
+    '  −$4.70 (−52%) vs Opus 5.6 ≈$9.00',
+    '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.6',
   ]);
   assert.ok(!all.some((line) => line.includes('/cost')));
 });
@@ -201,8 +201,8 @@ test('a session without replies says so, and replies without a list price keep t
 test('an early session names its replies so far and why, and a narrow pane drops the unrouted amount first', () => {
   const early = recordUsage(emptyUsage(), [reply(at(2026, 10, 13, 10), 'code')], { now: NOW });
   for (const [columns, expected] of [
-    [100, '  −$0.20 (−40%) vs Opus 5.5 ≈$0.50'],
-    [30, '  −$0.20 (−40%) vs Opus 5.5'],
+    [100, '  −$0.20 (−40%) vs Opus 5.6 ≈$0.50'],
+    [30, '  −$0.20 (−40%) vs Opus 5.6'],
   ])
     assert.deepEqual(
       block(lines({ usageSession: early }, { columns }), 'SESSION').slice(2, 4),
@@ -217,7 +217,7 @@ test('the session counts the running turn’s replies and warns when the switche
   assert.deepEqual(block(lines({ usageSession: emptyUsage(), usageLive: [lost, lost] }), 'SESSION').slice(0, 3), [
     'SESSION  2 replies  [ band: 2 rows ]',
     '  ≈$2.00  API estimate · configured rates, not an invoice  [ Usage ]',
-    '  +$1.00 (+100%) vs Opus 5.5 ≈$1.00',
+    '  +$1.00 (+100%) vs Opus 5.6 ≈$1.00',
   ]);
   const warned = render({ usageSession: emptyUsage(), usageLive: Array(10).fill(lost) }, { actions });
   assert.ok(unboxed(screen(warned)).includes('  ▲ switches cost more than they saved  [ Policy ]'));
@@ -291,7 +291,7 @@ for (const [columns, heads] of [
   });
 
 for (const [columns, main] of [
-  [60, '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.5'],
+  [60, '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.6'],
   [52, '  main   ≈$4.30  ████████████████'],
 ])
   test(`at ${columns} columns the main cost bar ${main.includes(' vs ') ? 'keeps' : 'drops'} its note against no routing`, () => {
@@ -308,15 +308,15 @@ const planWindow = {
   streak: 1,
 };
 const overloaded = { kind: 'availability', error: 'overloaded', since: NOW, until: NOW + 600e3, streak: 2 };
-const HELD = { holds: { accounts: { plan: planWindow }, models: { 'claude-sonnet-5-5': overloaded } } };
+const HELD = { holds: { accounts: { plan: planWindow }, models: { 'claude-sonnet-5-6': overloaded } } };
 
 test('a held account and a held model get a HELD OUT section after NEXT TURN: cause, end, what is covered, Release', () => {
   const all = lines(HELD, { usage: PLAN });
   assert.deepEqual(block(all, 'HELD OUT'), [
     'HELD OUT  routing skips these until they are back',
     `  Claude plan  5h limit · back ${clock(NOW + 3600e3)}  [ Release ]`,
-    '    covers Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5',
-    `  Sonnet 5.5  overloaded ×2 · back ${clock(NOW + 600e3)}  [ Release ]`,
+    '    covers Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5',
+    `  Sonnet 5.6  overloaded ×2 · back ${clock(NOW + 600e3)}  [ Release ]`,
     '  chains: router.json → fallbacks · /router holds',
   ]);
   assert.ok(all.indexOf('NEXT TURN') < all.indexOf('HELD OUT  routing skips these until they are back'));
@@ -333,7 +333,7 @@ test('a hold until released says so, and nothing held or only ended holds draw n
     undefined,
     null,
     { accounts: {}, models: {} },
-    { models: { 'claude-opus-5-5': { ...overloaded, until: NOW } } },
+    { models: { 'claude-opus-5-6': { ...overloaded, until: NOW } } },
   ])
     assert.ok(!lines({ holds }).some((line) => line.startsWith('HELD OUT')), JSON.stringify(holds));
 });
@@ -346,13 +346,13 @@ test('Release on a row asks to release that account or model, and no other', () 
     released.map((c) => [c.key, c.label]),
     [
       ['release-account-plan', 'Release'],
-      ['release-model-claude-sonnet-5-5', 'Release'],
+      ['release-model-claude-sonnet-5-6', 'Release'],
     ],
   );
   for (const control of released) control.onPress();
   assert.deepEqual(calls, [
     ['release', 'account', 'plan'],
-    ['release', 'model', 'claude-sonnet-5-5'],
+    ['release', 'model', 'claude-sonnet-5-6'],
   ]);
 });
 
@@ -388,7 +388,7 @@ test('a row too long for Release beside it puts the button on its own line', () 
 
 test('the why names the held model and the chain step when a fallback runs, else the reason', () => {
   const held = { reason: 'model-held', fallback: { from: 'opus', step: 1, of: 2 }, ...HELD };
-  assert.equal(after(lines(held), 'CURRENT ROUTE', 3)[2], '  why   ↷ Opus 5.5 held · fallback 1 of 2');
+  assert.equal(after(lines(held), 'CURRENT ROUTE', 3)[2], '  why   ↷ Opus 5.6 held · fallback 1 of 2');
   assert.equal(after(lines({ ...held, fallback: null }), 'CURRENT ROUTE', 3)[2], '  why   ! held out');
 });
 
@@ -399,10 +399,10 @@ test('a session amount wider than its column still fits the pane: the difference
     at: when,
     activity: 'code',
     tier: 'medium',
-    route: 'claude-sonnet-5-5@high',
-    yours: 'claude-opus-5-5',
+    route: 'claude-sonnet-5-6@high',
+    yours: 'claude-opus-5-6',
     reply: { strongerUsd: 0, routedUsd: 250, yoursUsd: 400, cheaperUsd: -150, switchUsd: 0 },
-    replies: { 'claude-opus-5-5': { yoursUsd: 400 } },
+    replies: { 'claude-opus-5-6': { yoursUsd: 400 } },
     usage: { input_tokens: 100, cache_read_input_tokens: 800, cache_creation_input_tokens: 200, output_tokens: 10 },
   });
   const usageSession = recordUsage(emptyUsage(), [big], { now: when });

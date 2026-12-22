@@ -16,10 +16,10 @@ const pane = (props, usage = null, paneActions = quiet) =>
 
 test('the band, the pane and the router agree on which served model is a fallback', () => {
   for (const [selectedModel, actualModel, fallback] of [
-    ['claude-sonnet-5-5', 'claude-sonnet-5-5', false],
+    ['claude-sonnet-5-6', 'claude-sonnet-5-6', false],
     ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', false],
-    ['claude-sonnet-5-5', 'claude-sonnet-5-5-20260101', true],
-    ['claude-sonnet-5-5', 'claude-opus-5-5', true],
+    ['claude-sonnet-5-6', 'claude-sonnet-5-6-20260101', true],
+    ['claude-sonnet-5-6', 'claude-opus-5-6', true],
   ]) {
     const routed = { tier: 'low', selectedModel, actualModel, effort: 'medium' };
     const band = bandSegments(DEFAULTS, view(routed), null, quiet).flatMap((s) => s.parts);
@@ -140,10 +140,10 @@ test('help explains what the numbers are and that savings are not measured', () 
 
 test('the Now tab says what ran and why: the tier, the model, the support it weighed and the switch cost', () => {
   const estimate = { threshold: 0.82, upgradeMass: 0.88, taxUsd: 0.476 };
-  const routed = { tier: 'high', selectedModel: 'claude-opus-5-5', effort: 'xhigh', reason: 'jump', estimate };
+  const routed = { tier: 'high', selectedModel: 'claude-opus-5-6', effort: 'xhigh', reason: 'jump', estimate };
   assert.deepEqual(unboxed(screen(pane(routed))).slice(3, 6), [
     'CURRENT ROUTE',
-    '  ▂▄▆█  Opus 5.5 · xhigh · plan',
+    '  ▂▄▆█  Opus 5.6 · xhigh · plan',
     '  why   ↑ clearly stronger   Jev 88% ≥ 82% · switch ≈ $0.48',
   ]);
   const down = { ...routed, reason: 'downgrade', estimate: { threshold: 0.9, downgradeMass: 0.93 } };
@@ -151,17 +151,17 @@ test('the Now tab says what ran and why: the tier, the model, the support it wei
   // Routing off: the /model choice runs, no support line, and the pins say what they need.
   const off = unboxed(
     screen(
-      pane({ ...routed, mode: 'manual', selectedModel: null, nativeModel: 'claude-opus-5-5', nativeEffort: 'xhigh' }),
+      pane({ ...routed, mode: 'manual', selectedModel: null, nativeModel: 'claude-opus-5-6', nativeEffort: 'xhigh' }),
     ),
   );
   assert.deepEqual(off.slice(4, 6), [
-    '  ○ Opus 5.5 · xhigh   routing off · /model choice',
+    '  ○ Opus 5.6 · xhigh   routing off · /model choice',
     '  pin   needs routing on (o)',
   ]);
   assert.ok(!off.some((line) => line.includes('82%')));
 });
 
-const sonnetLow = { tier: 'low', selectedModel: 'claude-sonnet-5-5', effort: 'high', activity: 'code' };
+const sonnetLow = { tier: 'low', selectedModel: 'claude-sonnet-5-6', effort: 'high', activity: 'code' };
 const haikuLow = { tier: 'low', selectedModel: 'claude-haiku-5-5', effort: 'high', activity: 'code' };
 const reading = { activityChoice: 'code', activityProbabilities: { code: 0.81, ops: 0.09, explore: 0.06, plan: 0 } };
 
@@ -170,8 +170,8 @@ test('the Now tab names the activity with its share and marks an override with t
     [
       'on',
       sonnetLow,
-      '  ▂▄  Sonnet 5.5 · high · plan   code 81%  ops 9%',
-      '        code at low runs on Sonnet 5.5 · high · tier route Haiku 5.5 · high',
+      '  ▂▄  Sonnet 5.6 · high · plan   code 81%  ops 9%',
+      '        code at low runs on Sonnet 5.6 · high · tier route Haiku 5.5 · high',
     ],
     ['on', { ...haikuLow, activity: 'ops' }, '  ▂▄  Haiku 5.5 · high · plan   code 81%  ops 9%', null],
     ['off', haikuLow, '  ▂▄  Haiku 5.5 · high · plan', null],
@@ -191,9 +191,9 @@ test('the Now tab names the activity with its share and marks an override with t
   );
   const routeStart = narrow.indexOf('CURRENT ROUTE') + 1;
   assert.deepEqual(narrow.slice(routeStart, routeStart + 5), [
-    '  ▂▄  Sonnet 5.5 · high · plan',
+    '  ▂▄  Sonnet 5.6 · high · plan',
     '        code 81%  ops 9%',
-    '        code at low runs on Sonnet 5.5 ·',
+    '        code at low runs on Sonnet 5.6 ·',
     '        high · tier route Haiku 5.5 ·',
     '        high',
   ]);
@@ -360,7 +360,7 @@ test('a selected activity cell edits its model and effort, says what it is, and 
   assert.deepEqual(editor(reviewing), [
     'review at low         opus ▾        high ▾      ●',
     '                      your override',
-    '                      [ Use tier model: Haiku 5.5 · high ] [ Restore default: Sonnet 5.5 · high ]',
+    '                      [ Use tier model: Haiku 5.5 · high ] [ Restore default: Sonnet 5.6 · high ]',
     '                      ! stronger than the tier above',
   ]);
   // Opus at a new effort is one more cache only where the provider caches each effort apart.
@@ -394,7 +394,7 @@ test('a removed built-in override shows the tier’s model and can be restored',
   assert.deepEqual(editor(tree), [
     'code at low           haiku ▾       high ▾',
     '                      runs the tier’s model; the built-in default is removed',
-    '                      [ Use tier model: Haiku 5.5 · high ] [ Restore default: Sonnet 5.5 · high ]',
+    '                      [ Use tier model: Haiku 5.5 · high ] [ Restore default: Sonnet 5.6 · high ]',
   ]);
   assert.equal(routingChanges(config, view()).count, 0);
 });
@@ -515,8 +515,8 @@ test('the draft lists activity edits and the mode in the router.json diff on Rou
       lines.slice(at + 1, at + 8),
       [
         '- activities.code.high           no override',
-        '+ activities.code.high           Opus 5.5 · max',
-        '- activities.review.low          Sonnet 5.5 · high',
+        '+ activities.code.high           Opus 5.6 · max',
+        '- activities.review.low          Sonnet 5.6 · high',
         '+ activities.review.low          tier model (explicit)',
         '- activityRouting                on',
         '+ activityRouting                off',
@@ -916,7 +916,7 @@ test('the FALLBACKS lines fit a 60 column pane', () => {
 test('a held model’s cells in the grid get ↷, those that only run the tier’s model do not, and the legend says it', () => {
   const holds = {
     accounts: {},
-    models: { 'claude-opus-5-5': { ...planHeld, kind: 'availability', error: 'overloaded' } },
+    models: { 'claude-opus-5-6': { ...planHeld, kind: 'availability', error: 'overloaded' } },
   };
   const lines = screen(routesTab(CHAINED, null, { holds }, quiet, { columns: 100, now: ROUTES_NOW }));
   const row = lines.find((line) => line.startsWith('every turn')) ?? '';

@@ -15,8 +15,8 @@ export const DEFAULTS = {
   // the hooks start it again before the next prompt. Two hours outlast /loop wakeups and Monitor waits (up to one
   // hour), which reach the gateway without a prompt. 0 keeps it running.
   gateway: { port: 43170, alias: 'jev-router', baselineTier: 'low', auxiliaryTier: 'low', idleShutdownMs: 7_200_000 },
-  // Sonnet 5.5 is the worker: `low` at the effort the user picked, `medium` at xhigh, so an escalation from `low`
-  // stays on Sonnet's cache instead of a cold write to Opus. `high` is Opus 5.5 at xhigh, the strongest setting this
+  // Sonnet 5.6 is the worker: `low` at the effort the user picked, `medium` at xhigh, so an escalation from `low`
+  // stays on Sonnet's cache instead of a cold write to Opus. `high` is Opus 5.6 at xhigh, the strongest setting this
   // router asks for: Anthropic keeps Opus for open-ended, long-horizon work. xhigh on Sonnet is not yet measured
   // against Opus at high; the `observed` lines in decisions.jsonl are the input for that.
   routes: {
@@ -26,7 +26,7 @@ export const DEFAULTS = {
     micro: { model: 'haiku' },
   },
   // `id` is sent upstream verbatim. List prices in USD per million tokens; `cacheRead` is absolute,
-  // not a multiplier (Opus 5.5 reads at 0.05x input, the rest at the standard 0.1x). A price change must also change
+  // not a multiplier (Opus 5.6 reads at 0.05x input, the rest at the standard 0.1x). A price change must also change
   // test/fixtures/list-prices.json, with its source and date. `output` feeds the shadow estimate and the downgrade tax.
   // `efforts` lists what the model accepts; an empty list means no effort field and no adaptive thinking. A change
   // must also change test/fixtures/effort-support.json, from a new probe against the real API.
@@ -35,7 +35,7 @@ export const DEFAULTS = {
   // must also change test/fixtures/model-features.json, from a new probe.
   models: {
     opus: {
-      id: 'claude-opus-5-5',
+      id: 'claude-opus-5-6',
       input: 4,
       output: 20,
       cacheRead: 0.2,
@@ -45,7 +45,7 @@ export const DEFAULTS = {
       features: FEATURES,
     },
     sonnet: {
-      id: 'claude-sonnet-5-5',
+      id: 'claude-sonnet-5-6',
       input: 2,
       output: 10,
       cacheRead: 0.2,

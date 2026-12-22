@@ -34,7 +34,7 @@ const observed = (offset, fields) => ({
   at: at(offset),
   session: TEAM,
   observed: {
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     tokens: 150_000,
     cacheReadTokens: 140_000,
     outputTokens: 1500,
@@ -109,10 +109,10 @@ test('observation coverage marks the missing split and treats a logged 5m ttl as
 });
 
 const upgradeSession = () => [
-  observed(-40 * MINUTE, { model: 'claude-opus-5-5', tier: 'high', effort: 'xhigh' }),
+  observed(-40 * MINUTE, { model: 'claude-opus-5-6', tier: 'high', effort: 'xhigh' }),
   observed(-10 * MINUTE, { tokens: 150_000 }),
   decision(0, { reason: 'upgrade-pending', advice: advice(0.83) }),
-  decision(MINUTE, { reason: 'upgrade', tier: 'high', advice: advice(0.83), model: 'claude-opus-5-5' }),
+  decision(MINUTE, { reason: 'upgrade', tier: 'high', advice: advice(0.83), model: 'claude-opus-5-6' }),
 ];
 
 test('replay finds the decision where native conservative costs withhold an upgrade legacy takes: a 0.83 vote clears the legacy bar, not the native one', () => {
@@ -146,17 +146,17 @@ test('summary counts differing decisions, gate reason changes and cost ranges', 
 test('each routing mode decides the replayed turns on the same state and prices the next request', () => {
   const { modes } = summarizeReplay([replaySession(upgradeSession(), TRACE_LADDER)], 2);
   // The trace's low route takes the session effort: cost has no step there, so it routes as balanced.
-  assert.deepEqual([modes.cost.tiers, modes.cost.routes], [{ low: 2 }, { 'claude-sonnet-5-5@high': 2 }]);
+  assert.deepEqual([modes.cost.tiers, modes.cost.routes], [{ low: 2 }, { 'claude-sonnet-5-6@high': 2 }]);
   assert.deepEqual(modes.cost.nextRequestUsd, modes.balanced.nextRequestUsd);
   assert.equal(modes.cost.routeDiffersFromBalanced, 0);
   // Quality's lower upgrade bar takes the 0.83 vote; high runs one effort level more.
-  assert.deepEqual([modes.quality.tiers, modes.quality.routes], [{ high: 2 }, { 'claude-opus-5-5@max': 2 }]);
+  assert.deepEqual([modes.quality.tiers, modes.quality.routes], [{ high: 2 }, { 'claude-opus-5-6@max': 2 }]);
   assert.equal(modes.quality.routeDiffersFromBalanced, 2);
   assert.ok(modes.quality.nextRequestUsd.max > modes.balanced.nextRequestUsd.max);
 });
 
 test('advised decisions without a prior observation are skipped, not replayed', () => {
-  const rows = [decision(0, { reason: 'upgrade-pending', advice: advice(0.83), model: 'claude-sonnet-5-5' })];
+  const rows = [decision(0, { reason: 'upgrade-pending', advice: advice(0.83), model: 'claude-sonnet-5-6' })];
   const result = replaySession(rows, TRACE_LADDER);
   assert.equal(result.records.length, 0);
   assert.deepEqual(result.skipped, { 'no-prior-observation': 1 });
@@ -165,7 +165,7 @@ test('advised decisions without a prior observation are skipped, not replayed', 
 test('recorded escalations enter the state chain but are never compared', () => {
   const rows = [
     observed(-MINUTE),
-    decision(0, { reason: 'escalation', tier: 'medium', advice: advice(0.5), model: 'claude-sonnet-5-5' }),
+    decision(0, { reason: 'escalation', tier: 'medium', advice: advice(0.5), model: 'claude-sonnet-5-6' }),
   ];
   const result = replaySession(rows, TRACE_LADDER);
   assert.equal(result.records.length, 0);
@@ -173,7 +173,7 @@ test('recorded escalations enter the state chain but are never compared', () => 
 });
 
 test('recorded exhausted escalation restores the hold without comparing the failure turn', () => {
-  const route = { tier: 'medium', model: 'claude-sonnet-5-5', advice: advice(0.5) };
+  const route = { tier: 'medium', model: 'claude-sonnet-5-6', advice: advice(0.5) };
   const rows = [
     observed(-MINUTE),
     decision(0, { ...route, reason: 'escalation-exhausted' }),

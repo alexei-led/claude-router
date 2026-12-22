@@ -11,10 +11,10 @@ import {
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-const frozenArms = (baselineRoute = 'claude-opus-5-5', candidateRoute = 'claude-sonnet-5-5') => {
+const frozenArms = (baselineRoute = 'claude-opus-5-6', candidateRoute = 'claude-sonnet-5-6') => {
   const requests = (model, effort = 'high') => Array.from({ length: 4 }, () => ({ model, effort }));
   return {
-    Table: { requests: requests('claude-opus-5-5', 'xhigh') },
+    Table: { requests: requests('claude-opus-5-6', 'xhigh') },
     'Auto baseline': { requests: requests(baselineRoute) },
     'D3 only': { requests: requests(candidateRoute) },
     'step only': {
@@ -55,10 +55,10 @@ test('same-checkout comparison smoke returns five arms for three catalogs', asyn
     }
     assert.deepEqual(
       result.arms.Table.requests.map(({ model, effort }) => `${model}@${effort}`),
-      Array(4).fill('claude-opus-5-5@xhigh'),
+      Array(4).fill('claude-opus-5-6@xhigh'),
     );
-    if (catalog === 'mixed') assert.equal(result.arms['D3 only'].requests[0].model, 'claude-sonnet-5-5');
-    if (catalog === 'weak-plan-control') assert.equal(result.arms['D3 only'].requests[0].model, 'claude-opus-5-5');
+    if (catalog === 'mixed') assert.equal(result.arms['D3 only'].requests[0].model, 'claude-sonnet-5-6');
+    if (catalog === 'weak-plan-control') assert.equal(result.arms['D3 only'].requests[0].model, 'claude-opus-5-6');
     if (catalog === 'shared-step') {
       assert.equal(result.arms['step only'].capability.regressions, 2);
       assert.equal(result.arms['step only'].abAReversals, 1);
@@ -74,7 +74,7 @@ test('same-checkout comparison smoke returns five arms for three catalogs', asyn
 
 test('comparison controls accept frozen expected sequences', () => {
   assert.equal(assertComparisonControls('mixed', frozenArms()), true);
-  assert.equal(assertComparisonControls('weak-plan-control', frozenArms('claude-opus-5-5', 'claude-opus-5-5')), true);
+  assert.equal(assertComparisonControls('weak-plan-control', frozenArms('claude-opus-5-6', 'claude-opus-5-6')), true);
   assert.equal(assertComparisonControls('shared-step', frozenArms()), true);
 });
 
@@ -83,10 +83,10 @@ test('comparison controls reject a negative baseline and a weak-plan control fli
   badTable.Table.requests[0].effort = 'medium';
   assert.throws(() => assertComparisonControls('mixed', badTable), /Table sequence fidelity/);
   const badBaseline = frozenArms();
-  badBaseline['Auto baseline'].requests[1].model = 'claude-sonnet-5-5';
+  badBaseline['Auto baseline'].requests[1].model = 'claude-sonnet-5-6';
   assert.throws(() => assertComparisonControls('mixed', badBaseline), /Baseline sequence fidelity/);
   assert.throws(
-    () => assertComparisonControls('weak-plan-control', frozenArms('claude-opus-5-5', 'claude-sonnet-5-5')),
+    () => assertComparisonControls('weak-plan-control', frozenArms('claude-opus-5-6', 'claude-sonnet-5-6')),
     /Weak-plan negative control/,
   );
 });

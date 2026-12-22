@@ -1630,10 +1630,10 @@ test('after a one-turn pin the reply’s volume comes from the pinned route, not
 test('a reply from a model two aliases name takes the volume of the one that rates its effort', () => {
   const cfg = config({ a: scaled(1, { low: 1, max: 4 }) });
   cfg.models = {
-    unrated: scaled(1, null, { id: 'claude-sonnet-5-5' }),
-    a: { ...cfg.models.a, id: 'claude-sonnet-5-5' },
+    unrated: scaled(1, null, { id: 'claude-sonnet-5-6' }),
+    a: { ...cfg.models.a, id: 'claude-sonnet-5-6' },
   };
-  assert.equal(upperBounds(cfg, route('a', 'low'), route('claude-sonnet-5-5', 'max'))['a@low'], 0.151);
+  assert.equal(upperBounds(cfg, route('a', 'low'), route('claude-sonnet-5-6', 'max'))['a@low'], 0.151);
 });
 
 test('a model without efforts scales its reply by the default volume', () => {
@@ -1878,11 +1878,11 @@ test('the return rule holds a downgrade from a warm explicit cache; shadow moves
   const decided = (returnRule, mass) => {
     const cfg = {
       ...loadConfig({ userFile: { policy: { returnRule } } }),
-      models: { a: { ...spec(3, 4), id: 'claude-opus-5-5' }, b: { ...spec(1, 1), id: 'claude-haiku-5-5' } },
+      models: { a: { ...spec(3, 4), id: 'claude-opus-5-6' }, b: { ...spec(1, 1), id: 'claude-haiku-5-5' } },
     };
     const f = {
       ...facts({ contextTokens: 150_000, lastRequest: { tokens: 150_000, outputTokens: 0 }, requests: 5 }),
-      models: { 'claude-opus-5-5': { prefixTokens: 150_000, lastAt: T0, requests: 5, ttl: '1h' } },
+      models: { 'claude-opus-5-6': { prefixTokens: 150_000, lastAt: T0, requests: 5, ttl: '1h' } },
     };
     const candidates = assessCandidates({ config: cfg, incumbent: route('a'), facts: f, now: T0 + 1000 });
     const proposed = candidates.find((c) => c.route.model === 'b');

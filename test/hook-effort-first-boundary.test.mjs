@@ -5,7 +5,7 @@ import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harne
 import { jevResponse } from './helpers.mjs';
 
 const command = (h, args) => h.event('command.run', { command: 'router', args });
-const sonnet = 'claude-sonnet-5-5';
+const sonnet = 'claude-sonnet-5-6';
 const tool = { ...step, index: 1, messageCount: 3 };
 
 async function fixture(mode = 'balanced', version = undefined) {
@@ -138,7 +138,7 @@ for (const recovery of ['in memory', 'after reload', 'after a native prefix and 
     const h = await fixture('quality', version);
     await command(h, 'pin high');
     const { set } = h.$.state;
-    const held = { 'claude-opus-5-5': { until: Date.now() + 60000 } };
+    const held = { 'claude-opus-5-6': { until: Date.now() + 60000 } };
     let won;
     h.$.state.set = async (ref, value, options) => {
       if (ref.id === 'main' && value.decision?.pinned && !won) won = await set(ref, { ...h.loop(), held }, options);

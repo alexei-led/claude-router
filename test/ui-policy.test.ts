@@ -8,7 +8,7 @@ type View = PluginState['router']['view'];
 test('desktop Policy: the form draws in the engine and its Selects answer', async ($, on) => {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-policy' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }));
   on('session.start', (_$, e) => ({ cwd: e.cwd }));
   on('session.cwd', () => ({ value: '/fixture/project' }));

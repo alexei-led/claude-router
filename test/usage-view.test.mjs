@@ -30,7 +30,7 @@ const view = (props = {}) => ({
   phase: 'routed',
   credentials: { jev: null },
   tab: 'usage',
-  nativeModel: 'claude-opus-5-5',
+  nativeModel: 'claude-opus-5-6',
   nativeEffort: 'xhigh',
   usageSession: SESSION,
   usageStore: STORE,
@@ -72,7 +72,7 @@ test('the period row offers six periods, marks the one shown, and p presses the 
 
 test('the scope line says whose replies the period holds and what each is compared with', () => {
   for (const [period, expected] of [
-    ['session', 'this session · your model Opus 5.5 · xhigh'],
+    ['session', 'this session · your model Opus 5.6 · xhigh'],
     ['today', 'all projects · today, Oct 13 · each session vs its own model'],
     ['7d', 'all projects · Oct 7 – Oct 13 · each session vs its own model'],
     ['30d', 'all projects · Sep 14 – Oct 13 · each session vs its own model'],
@@ -129,7 +129,7 @@ test('every period counts the running turn’s replies in its answer, ledger and
     cell: 'balanced|code|low|claude-haiku-5-5@high',
     sums: [1, 0.1, 0.5, -0.4, 0, 0, 100, 0, 1],
     whatIf: {},
-    yours: 'claude-opus-5-5',
+    yours: 'claude-opus-5-6',
   };
   for (const usagePeriod of ['session', 'today', 'all']) {
     const before = lines({ usagePeriod });
@@ -161,8 +161,8 @@ test('a period sums every session’s days in it, and All adds the undated total
 });
 
 test('after /model selects another model, the session still names the model its replies were priced against', () => {
-  const all = lines({ nativeModel: 'claude-sonnet-5-5', mode: 'manual' });
-  assert.equal(all[4], 'this session · your model Opus 5.5');
+  const all = lines({ nativeModel: 'claude-sonnet-5-6', mode: 'manual' });
+  assert.equal(all[4], 'this session · your model Opus 5.6');
   assert.ok(all.includes('−$4.70 (−52%) vs unrouted'));
 });
 
@@ -175,17 +175,17 @@ test('a models key that names another model later keeps the history under the mo
     renderPanel(ELEMENTS, config, view({ usageGroup: 'model' }), null, recorder().actions, { columns: 100, now: NOW }),
   );
   assert.ok(
-    all.some((line) => line.includes('▸ Opus 5.5')),
+    all.some((line) => line.includes('▸ Opus 5.6')),
     all.join('\n'),
   );
   assert.ok(!all.some((line) => line.includes('Fable')));
 });
 
 test('a session whose /model changed names every model its replies were priced against', () => {
-  const sonnet = { ...reply(at(2026, 10, 13, 14), 'explore'), yours: 'claude-sonnet-5-5' };
+  const sonnet = { ...reply(at(2026, 10, 13, 14), 'explore'), yours: 'claude-sonnet-5-6' };
   const changed = recordUsage(SESSION, [sonnet], { now: at(2026, 10, 13, 14) });
   const all = lines({ usageSession: changed });
-  assert.equal(all[4], 'this session · each reply vs the model /model selected: Opus 5.5, Sonnet 5.5');
+  assert.equal(all[4], 'this session · each reply vs the model /model selected: Opus 5.6, Sonnet 5.6');
   assert.ok(all.includes('session · API estimate      ≈$4.35         −$5.05      ≈$9.40'));
 });
 
@@ -226,9 +226,9 @@ test('the breakdown groups by activity, model or tier, g presses the next groupi
   const HEAD = '                         replies      cost    vs unrouted   mostly on';
   assert.deepEqual(after(screen(tree), HEAD, 6), [
     HEAD,
-    '  ▾ code                      10    ≈$3.80         −$1.20   Sonnet 5.5 · high',
-    '      Opus 5.5 · xhigh         4    ≈$2.00          $0.00',
-    '      Sonnet 5.5 · high        6    ≈$1.80         −$1.20',
+    '  ▾ code                      10    ≈$3.80         −$1.20   Sonnet 5.6 · high',
+    '      Opus 5.6 · xhigh         4    ≈$2.00          $0.00',
+    '      Sonnet 5.6 · high        6    ≈$1.80         −$1.20',
     '      cheaper −$1.32 · stronger $0.00 · cache rebuilds +$0.12 · input 11.0K · output 100',
     '  ▸ explore                   10    ≈$0.50         −$3.50   Haiku 5.5 · high',
   ]);
@@ -246,8 +246,8 @@ test('the breakdown groups by activity, model or tier, g presses the next groupi
   ]);
   const byModel = lines({ usageGroup: 'model' });
   assert.deepEqual(after(byModel, '                         replies      cost    vs unrouted   share', 4).slice(1), [
-    '  ▸ Opus 5.5                   4    ≈$2.00          $0.00   47%',
-    '  ▸ Sonnet 5.5                 6    ≈$1.80         −$1.20   42%',
+    '  ▸ Opus 5.6                   4    ≈$2.00          $0.00   47%',
+    '  ▸ Sonnet 5.6                 6    ≈$1.80         −$1.20   42%',
     '  ▸ Haiku 5.5                 10    ≈$0.50         −$3.50   12%',
   ]);
   // By tier the rows run low to high, each named by its meter.
@@ -273,8 +273,8 @@ test('c switches the trend for What if: the same tokens on each model alone, aga
     'WHAT IF · the same tokens on one model   [ Trend ]',
     '  Haiku 5.5             ████                     ≈$1.80     −$7.20',
     '  Routed                ███████████              ≈$4.30',
-    '  Sonnet 5.5            █████████████            ≈$5.40     −$3.60',
-    '  Opus 5.5 · yours      ██████████████████████   ≈$9.00          —',
+    '  Sonnet 5.6            █████████████            ≈$5.40     −$3.60',
+    '  Opus 5.6 · yours      ██████████████████████   ≈$9.00          —',
     '  same tokens and output on each model alone · answer quality not measured',
   ]);
   assert.ok(!shown.some((line) => line.startsWith('COST BY')));
@@ -285,7 +285,7 @@ test('what is worth a look links to the tab that changes it, and never names a m
   const tree = render({}, { actions });
   assert.deepEqual(after(screen(tree), 'WORTH A LOOK · from the numbers; answer quality is not measured', 2), [
     'WORTH A LOOK · from the numbers; answer quality is not measured',
-    '  code · ▂▄▆█ carried 47% of the cost · mostly Opus 5.5 · xhigh  [ Routes ]',
+    '  code · ▂▄▆█ carried 47% of the cost · mostly Opus 5.6 · xhigh  [ Routes ]',
   ]);
   controls(tree)
     .find((c) => c.key === 'insight-cost')
@@ -362,12 +362,12 @@ function agentStore(agents) {
   return store;
 }
 const AGENTS = agentStore([
-  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-opus-5-5', 'claude-sonnet-5-5'],
-  [13, 'dev-flow:reviewer', 'claude-sonnet-5-5', 'claude-sonnet-5-5'],
-  [13, 'pass:workflow', 'claude-opus-5-5', null],
+  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-opus-5-6', 'claude-sonnet-5-6'],
+  [13, 'dev-flow:reviewer', 'claude-sonnet-5-6', 'claude-sonnet-5-6'],
+  [13, 'pass:workflow', 'claude-opus-5-6', null],
 ]);
 const agentLines = (period, props = {}, options = {}) => {
   const all = lines({ usagePeriod: period, subagentStore: AGENTS, subagentSession: AGENTS, ...props }, options);
@@ -378,7 +378,7 @@ const agentLines = (period, props = {}, options = {}) => {
 test('the subagent block follows the period, with a strip by model, the verdict and a table by type', () => {
   const today = agentLines('today');
   assert.equal(today[0], 'SUBAGENTS · all projects · today, Oct 13   subagent routing on');
-  assert.equal(today[1], '  ■□■□  Haiku 5.5 1 · Sonnet 5.5 1 · Opus 5.5 2');
+  assert.equal(today[1], '  ■□■□  Haiku 5.5 1 · Sonnet 5.6 1 · Opus 5.6 2');
   assert.equal(today[2], '  4 agents · ■ 2 moved by the router · □ 2 on Claude Code’s pick');
   assert.equal(today[3], '  routing −$0.10 (−13%) vs Claude Code’s picks on 3 routed agents');
   const table = lines({ usagePeriod: 'today', subagentStore: AGENTS });
@@ -396,8 +396,8 @@ test('an open subagent row splits its agents and cost by model and lists its req
   const at_ = open.findIndex((line) => line.startsWith('  ▾ dev-flow:reviewer'));
   assert.ok(at_ >= 0, open.join('\n'));
   assert.deepEqual(open.slice(at_ + 1, at_ + 4), [
-    '      □ Sonnet 5.5     1 kept            ≈$0.10        —',
-    '      ■ Opus 5.5       1 moved up        ≈$0.50   +$0.30 ▲',
+    '      □ Sonnet 5.6     1 kept            ≈$0.10        —',
+    '      ■ Opus 5.6       1 moved up        ≈$0.50   +$0.30 ▲',
     '      2.0 requests per agent · none respawned within 10 min',
   ]);
 });
@@ -405,7 +405,7 @@ test('an open subagent row splits its agents and cost by model and lists its req
 test('a narrow pane drops the cost column and the reasons, and moves the model names under the strip', () => {
   const narrow = agentLines('today', {}, { columns: 40 });
   assert.equal(narrow[1], '  ■□■□');
-  assert.equal(narrow[2], '  Haiku 5.5 1 · Sonnet 5.5 1 · Opus 5.5 2');
+  assert.equal(narrow[2], '  Haiku 5.5 1 · Sonnet 5.6 1 · Opus 5.6 2');
   assert.deepEqual(narrow.slice(3, 7), [
     '  4 agents · ■ 2 moved by the router',
     '  □ 2 on Claude Code’s pick',
@@ -438,7 +438,7 @@ test('records from before 1.14.0 show under All and Session only, and an empty p
 });
 
 test('every pass-through reason fits its row unclipped', () => {
-  const store = agentStore(PASS_REASONS.map((reason) => [13, `pass:${reason}`, 'claude-opus-5-5', null]));
+  const store = agentStore(PASS_REASONS.map((reason) => [13, `pass:${reason}`, 'claude-opus-5-6', null]));
   const all = lines({ usagePeriod: 'today', subagentStore: store });
   for (const reason of PASS_REASONS)
     assert.ok(
@@ -456,8 +456,8 @@ test('the cache writes list each cause with its cost, then each model’s read s
   assert.ok(block.includes('first request on a model 1 90.0K ≈$0.34'));
   assert.ok(block.includes('new context 1 4.0K ≈$0.12'));
   assert.ok(block.some((line) => line.startsWith('≈$0.82 above cache reads · ≈$0.70 of it a hit would have saved')));
-  assert.ok(block.some((line) => line.startsWith('Sonnet 5.5 2 ') && line.includes(' 0% ')));
-  assert.ok(block.some((line) => line.startsWith('Opus 5.5 1 ') && line.endsWith('100% ≈$0.12')));
+  assert.ok(block.some((line) => line.startsWith('Sonnet 5.6 2 ') && line.includes(' 0% ')));
+  assert.ok(block.some((line) => line.startsWith('Opus 5.6 1 ') && line.endsWith('100% ≈$0.12')));
 });
 
 test('a period whose replies kept no cache record draws no cache writes', () => {

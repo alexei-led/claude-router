@@ -27,7 +27,7 @@ const ROUTER_JSON = JSON.stringify({
 test('desktop Routes: the grid and the editor draw in the engine and their controls answer', async ($, on) => {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-routes' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }));
   on('session.start', (_$, e) => ({ cwd: e.cwd }));
   on('session.cwd', () => ({ value: '/fixture/project' }));

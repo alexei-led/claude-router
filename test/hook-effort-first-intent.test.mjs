@@ -407,7 +407,7 @@ test('dispatch publishes the routed view before the provider responds', async ()
     }),
   );
   assert.equal(atRequest.phase, 'routed');
-  assert.equal(atRequest.selectedModel, 'claude-opus-5-5');
+  assert.equal(atRequest.selectedModel, 'claude-opus-5-6');
   assert.equal(atRequest.pendingPin, null);
 });
 
@@ -609,7 +609,7 @@ test('dispatch publishes its view while the provider response is still pending',
   releaseView.resolve();
   await viewDone.promise;
   assert.equal(h.view().phase, 'routed');
-  assert.equal(h.view().selectedModel, 'claude-opus-5-5');
+  assert.equal(h.view().selectedModel, 'claude-opus-5-6');
   assert.equal(h.view().effort, 'xhigh');
   assert.equal(h.view().pendingPin, null);
   releaseProvider.resolve();

@@ -134,7 +134,7 @@ test('deflated switch count cannot reuse an earlier check in either replay arm',
   assert.deepEqual(table.mismatches, []);
   const auto = replayAuto(record, table.rows);
   for (const rows of [table.rows, auto]) {
-    assert.equal(rows[0].pair.model, 'claude-opus-5-5');
+    assert.equal(rows[0].pair.model, 'claude-opus-5-6');
     assert.equal(rows[1].pair.model, rows[0].pair.model, 'old check must not release the downgrade');
     assert.equal(rows.at(-1).pair.model, 'claude-haiku-5-5', 'a fresh check releases the downgrade');
   }
@@ -387,7 +387,7 @@ test('live/replay no-route suspension and next-turn reentry agree, including pin
         if (pinned && turnId === 'external') await h.event('command.run', { command: 'router', args: 'pin low' });
         await h.event('turn.start', { turnId, text: 'Synthetic task' });
         h.messages(async () => [user('Synthetic task')]);
-        const native = { ...step, turnId, model: turnId === 'external' ? 'claude-sonnet-5-5' : step.model };
+        const native = { ...step, turnId, model: turnId === 'external' ? 'claude-sonnet-5-6' : step.model };
         await drain(h.step(native));
         if (turnId === 'external') {
           h.settings({ availableModels: ['sonnet', 'opus'] });
@@ -501,8 +501,8 @@ test('a hold recorded on a continuation replays the stand-in it routed, not the 
     .filter((event) => event.type === 'request' && event.turn === 1)
     .flatMap((event) => event.operations)
     .find((op) => op.kind === 'continue');
-  assert.deepEqual(continuation.held, ['claude-opus-5-5']);
-  assert.notEqual(continuation.expected?.model, 'claude-opus-5-5');
+  assert.deepEqual(continuation.held, ['claude-opus-5-6']);
+  assert.notEqual(continuation.expected?.model, 'claude-opus-5-6');
   const table = replayTable(record);
   assert.deepEqual(table.mismatches, []);
 });
@@ -534,12 +534,12 @@ test('a held model replays the stand-in in table and never returns through auto'
   const turn2 = record.events
     .filter((event) => event.type === 'request' && event.turn === 2)
     .flatMap((event) => event.operations);
-  assert.deepEqual(turn2[0].held, ['claude-opus-5-5']);
+  assert.deepEqual(turn2[0].held, ['claude-opus-5-6']);
   const table = replayTable(record);
   assert.deepEqual(table.mismatches, []);
   const replayed = replayAuto(record, table.rows);
   assert.ok(replayed.length >= 2);
-  assert.notEqual(replayed.at(-1).pair.model, 'claude-opus-5-5');
+  assert.notEqual(replayed.at(-1).pair.model, 'claude-opus-5-6');
 });
 
 test('unexplained mismatch retains fidelity denominator and blocks ALL auto totals', async () => {
@@ -824,8 +824,8 @@ async function oneTurn(config = {}, response = null, continuationModel = null, m
 for (const [pressure, gap, expected, targetReason, expires = false] of [
   [85, 1, 'claude-haiku-5-5', 'prefer-plan', true],
   [84, 1, 'claude-haiku-5-5', 'prefer-plan'],
-  [85, 1, 'claude-sonnet-5-5', 'plan-pressure'],
-  [84, 0.5, 'claude-sonnet-5-5', 'credit-gap'],
+  [85, 1, 'claude-sonnet-5-6', 'plan-pressure'],
+  [84, 0.5, 'claude-sonnet-5-6', 'credit-gap'],
 ]) {
   test(`shadow, live and replay agree with ${pressure}% plan use and a ${gap} credit gap${expires ? ' across reset' : ''}`, async (t) => {
     const now = Date.parse('2026-11-16T10:00:00Z');
@@ -979,7 +979,7 @@ test('routed null-stop suspends faithfully, and genuine third-model fallback is 
 });
 
 test('table-model echoes do not suspend an independent auto incumbent', async () => {
-  const { record } = await oneTurn({}, null, 'claude-sonnet-5-5');
+  const { record } = await oneTurn({}, null, 'claude-sonnet-5-6');
   const table = replayTable(record);
   assert.deepEqual(table.mismatches, []);
   assert.equal(table.rows[1].fallback, false);

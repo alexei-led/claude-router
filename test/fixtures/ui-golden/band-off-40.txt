@@ -3,7 +3,7 @@ Box flexDirection="column" key="router-band"
     Text dimColor=true
       "○ "
     Text weight="semibold"
-      "Sonnet 5.5"
+      "Sonnet 5.6"
     Text
       " "
     Button key="band-auto" label="Turn on" variant="primary"

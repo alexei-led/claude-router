@@ -13,8 +13,8 @@ const decision = (tier, model, effort, reason = 'same-tier') => ({ tier, model, 
 const start = (at, d, extra = {}) => decisionRow({ at, kind: 'start', decision: d, ...extra });
 const review = (at, d, extra = {}) => decisionRow({ at, kind: 'review', decision: d, ...extra });
 const end = (at, requests) => endRow({ at, observed: 'code', requests, priced: requests });
-const OPUS_HIGH = decision('medium', 'claude-opus-5-5', 'high');
-const OPUS_XHIGH = decision('high', 'claude-opus-5-5', 'xhigh', 'upgrade');
+const OPUS_HIGH = decision('medium', 'claude-opus-5-6', 'high');
+const OPUS_XHIGH = decision('high', 'claude-opus-5-6', 'xhigh', 'upgrade');
 const turn = (at, d = OPUS_HIGH, requests = 3) => [start(at, d), end(at + 2 * MIN, requests)];
 
 test('each turn is one line: when, how long, the tier and route that ran last, the work, its requests and why', () => {
@@ -22,7 +22,7 @@ test('each turn is one line: when, how long, the tier and route that ran last, t
   const [only] = decisionsOf(DEFAULTS, rows).turns;
   assert.deepEqual(
     [only.took, only.tier, only.route, only.work, only.calls, only.why],
-    ['42m', 'high', 'Opus 5.5 · xhigh', 'code', '172 req', '↑ needs stronger'],
+    ['42m', 'high', 'Opus 5.6 · xhigh', 'code', '172 req', '↑ needs stronger'],
   );
 });
 
@@ -47,8 +47,8 @@ test('a turn notes at most two things, a failure first, then a classifier error,
   assert.deepEqual(
     calm.turns[0].notes.map((note) => [note.lead, note.text]),
     [
-      ['◇ shadow', 'Sonnet 5.5 · max · est $0.01–0.38'],
-      ['↑ from', `Opus 5.5 · high at ${new Date(NOW + MIN).toTimeString().slice(0, 5)}`],
+      ['◇ shadow', 'Sonnet 5.6 · max · est $0.01–0.38'],
+      ['↑ from', `Opus 5.6 · high at ${new Date(NOW + MIN).toTimeString().slice(0, 5)}`],
     ],
   );
 });

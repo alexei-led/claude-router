@@ -32,9 +32,30 @@ const calibrationRows = [
   },
 }));
 
+test('calibration uses the 5.6 anchor rows when AA lists both generations', () => {
+  const row = (name, intelligence, engineering) => ({
+    name,
+    model_creator: { name: 'Anthropic' },
+    evaluations: {
+      artificial_analysis_intelligence_index: intelligence,
+      artificial_analysis_engineering_index: engineering,
+    },
+  });
+  const rows = [
+    ...calibrationRows,
+    row('Claude Opus 5.6 (Medium, Default Fallback)', 50, 60),
+    row('Claude Opus 5.6 (Xhigh, Default Fallback)', 60, 70),
+    row('Claude Opus 5.6 (High, Default Fallback)', 55, 65),
+    row('Claude Sonnet 5.6 (High, Default Fallback)', 55, 65),
+  ];
+  const sonnet = aaOverlay(rows, { checked: '2026-12-22' }).entries['claude-sonnet-5-6'];
+  // 55 is halfway between the 5.6 anchors for 2 (Opus medium, 50) and 3 (Opus xhigh, 60); the 5.5 anchors (40, 60) would give 3.
+  assert.equal(sonnet.capability.high.default, 2.5);
+});
+
 test('a display name gives its base model and the effort it states', () => {
   const cases = [
-    ['Claude Opus 5.5 (Max, Default Fallback)', 'claude-opus-5-5', 'max'],
+    ['Claude Opus 5.6 (Max, Default Fallback)', 'claude-opus-5-6', 'max'],
     ['Claude Haiku 5.5 (High)', 'claude-haiku-5-5', 'high'],
     ['GLM-5.3 (Low)', 'glm-5-3', 'low'],
     ['DeepSeek V4.1 Flash 1017 (High)', 'deepseek-v4-1-flash-1017', 'high'],
@@ -187,7 +208,7 @@ test('a preview or another creator does not stand in for an Anthropic policy anc
   const medium = calibrationRows[1];
   const preview = {
     ...medium,
-    name: 'Claude Opus 5.5 (Medium, Preview)',
+    name: 'Claude Opus 5.6 (Medium, Preview)',
     evaluations: { artificial_analysis_intelligence_index: 99 },
     pricing: { price_1m_output_tokens: 99 },
   };
@@ -199,7 +220,7 @@ test('a preview or another creator does not stand in for an Anthropic policy anc
   const full = aaOverlay(calibrationRows, {});
   assert.deepEqual(aaOverlay([...calibrationRows, preview, wrongCreator], {}).entries, full.entries);
   assert.equal(
-    aaOverlay([calibrationRows[0], preview, wrongCreator, calibrationRows[2]], {}).entries['claude-opus-5-5']
+    aaOverlay([calibrationRows[0], preview, wrongCreator, calibrationRows[2]], {}).entries['claude-opus-5-6']
       ?.capability.medium,
     undefined,
   );

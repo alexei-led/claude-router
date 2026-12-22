@@ -9,7 +9,7 @@ const TABS = ['now', 'routes', 'policy', 'classifier', 'usage'];
 function setup(on: Parameters<Parameters<typeof test>[1]>[1], initial: object) {
   mock.store(on);
   on('session.id', () => ({ value: 'ui-shell' }));
-  on('session.model', () => ({ value: 'claude-sonnet-5-5' }));
+  on('session.model', () => ({ value: 'claude-sonnet-5-6' }));
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }));
   on('ui.log', () => ({ value: undefined }));
   const state = { view: initial as View };
@@ -43,9 +43,9 @@ test('desktop shell: tabs without digits, the same warnings under the tabs on ev
   setup(on, {
     phase: 'routed',
     mode: 'auto',
-    nativeModel: 'claude-sonnet-5-5',
+    nativeModel: 'claude-sonnet-5-6',
     selectedModel: 'claude-haiku-5-5',
-    actualModel: 'claude-sonnet-5-5',
+    actualModel: 'claude-sonnet-5-6',
     projectError: 'router.json: unknown model',
     credentials: { jev: 'missing-key' },
     adviceMs: 347,

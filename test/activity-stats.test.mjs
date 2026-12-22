@@ -111,19 +111,19 @@ test('a session adds each activity’s reply cost, priced replies and routes, al
   session = recordTurn(session, turn({ routedUsd: null, pricedRequests: 0, routes: {} }));
   const { routedUsd, pricedRequests, routes } = session.byActivity.code;
   assert.deepEqual([routedUsd, pricedRequests, routes], [null, 0, {}]);
-  session = recordTurn(session, turn({ routedUsd: 0.5, pricedRequests: 2, routes: { 'claude-sonnet-5-5@high': 2 } }));
+  session = recordTurn(session, turn({ routedUsd: 0.5, pricedRequests: 2, routes: { 'claude-sonnet-5-6@high': 2 } }));
   session = recordTurn(
     session,
     turn({
       routedUsd: 0.25,
       pricedRequests: 3,
-      routes: { 'claude-sonnet-5-5@high': 1, 'claude-opus-5-5@medium': 3, bad: -1 },
+      routes: { 'claude-sonnet-5-6@high': 1, 'claude-opus-5-6@medium': 3, bad: -1 },
     }),
   );
   const code = session.byActivity.code;
   assert.deepEqual(
     [code.routedUsd, code.pricedRequests, code.routes],
-    [0.75, 5, { 'claude-sonnet-5-5@high': 3, 'claude-opus-5-5@medium': 3 }],
+    [0.75, 5, { 'claude-sonnet-5-6@high': 3, 'claude-opus-5-6@medium': 3 }],
   );
   assert.deepEqual([code.turns, code.requests], [4, 11], 'the 1.7.0 replies stay unpriced');
 });
@@ -518,9 +518,9 @@ test('a run closed by advanceRun feeds the store', () => {
 test('turnActivity labels a routed turn per mode and names what moved the route', () => {
   const config = (activityRouting) => ({ ...DEFAULTS, activityRouting });
   const advice = (choice, mass) => ({ activity: { choice, probabilities: { [choice]: mass } } });
-  const sonnet = { model: 'claude-sonnet-5-5', effort: 'medium', tier: 'low' };
+  const sonnet = { model: 'claude-sonnet-5-6', effort: 'medium', tier: 'low' };
   const haiku = { model: 'claude-haiku-5-5', effort: 'high', tier: 'low' };
-  const opus = { model: 'claude-opus-5-5', effort: 'medium', tier: 'medium' };
+  const opus = { model: 'claude-opus-5-6', effort: 'medium', tier: 'medium' };
   for (const [name, mode, answer, previous, decision, expected] of [
     [
       'on: a lateral move down',

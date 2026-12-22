@@ -6,7 +6,7 @@ import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
 // A repeated failure on the strongest rated route leaves only unrated ones. Auto may try one of those, but never one on a
 // model with a lower strength, or one at a lower effort.
-const model = 'claude-opus-5-5';
+const model = 'claude-opus-5-6';
 const failed = (name) => [
   assistant('editing', ['Edit']),
   toolResult('ok'),
@@ -104,7 +104,7 @@ test('classic Auto does not escalate from unrated Fable to rated Opus', async ()
 });
 
 test('classic Auto can escalate from unrated Sonnet high to stronger Opus at a lower effort', async () => {
-  const sonnet = 'claude-sonnet-5-5';
+  const sonnet = 'claude-sonnet-5-6';
   const h = await play({
     autoPolicy: 'classic',
     model: sonnet,

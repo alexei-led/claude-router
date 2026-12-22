@@ -84,7 +84,7 @@ test('a saved route edit writes a project override and routes the next turn', as
   await press(h, 'tab-routes');
   await press(h, 'cell-tier-medium');
   await press(h, 'route-medium-effort', 'xhigh');
-  assert.ok(texts(await h.render()).some((line) => /\+ routes\.medium\s+Sonnet 5\.5 · xhigh/.test(line)));
+  assert.ok(texts(await h.render()).some((line) => /\+ routes\.medium\s+Sonnet 5\.6 · xhigh/.test(line)));
   await press(h, 'save-routing');
   assert.deepEqual(projectPatch(h), { routes: { medium: { model: 'sonnet', effort: 'xhigh' } } });
   assert.equal(h.view().routeDraft, null);
@@ -92,7 +92,7 @@ test('a saved route edit writes a project override and routes the next turn', as
   await h.event('turn.start', { turnId: 't2', text: 'Next.' });
   await h.event('command.run', { command: 'router', args: 'pin medium' });
   await drain(h.step({ ...step, turnId: 't2' }));
-  assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-sonnet-5-5', 'xhigh']);
+  assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-sonnet-5-6', 'xhigh']);
 });
 
 test('session effort on a tier sends the effort Claude Code asked for', async () => {
@@ -107,7 +107,7 @@ test('session effort on a tier sends the effort Claude Code asked for', async ()
   await h.event('turn.start', { turnId: 't2', text: 'Next.' });
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step({ ...step, turnId: 't2', effort: 'low' }));
-  assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-opus-5-5', 'low']);
+  assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-opus-5-6', 'low']);
 });
 
 test('clearing saved tier overrides inherits profile routes and keeps other preferences', async () => {
@@ -492,7 +492,7 @@ test('a turn classified when the switch lands keeps its route, and its answer to
   const h = harness({ typesafe_api_key: 'synthetic-key', ...CLOUDFLARE_KEYS });
   // Activity routing off: Sonnet runs no route, so it keeps running until a decision moves it.
   h.files.set(CONFIG, JSON.stringify({ routes: { low: { model: 'opus' } }, activityRouting: 'off' }));
-  h.model('claude-sonnet-5-5');
+  h.model('claude-sonnet-5-6');
   let release;
   h.http(
     () =>
@@ -502,14 +502,14 @@ test('a turn classified when the switch lands keeps its route, and its answer to
   );
   await start(h);
   await h.event('command.run', { command: 'router', args: 'on' });
-  const turn = drain(h.step({ ...step, model: 'claude-sonnet-5-5' }));
+  const turn = drain(h.step({ ...step, model: 'claude-sonnet-5-6' }));
   for (let i = 0; i < 20 && !release; i += 1) await new Promise((resolve) => setImmediate(resolve));
   assert.ok(release, 'the Jev request is in flight');
   await press(h, 'tab-classifier');
   await press(h, 'classifier-clef-flash');
   release({ ok: false, status: 401, text: '', headers: {} });
   await turn;
-  assert.equal(h.requests[0].model, 'claude-sonnet-5-5', 'no answer keeps the running model');
+  assert.equal(h.requests[0].model, 'claude-sonnet-5-6', 'no answer keeps the running model');
   assert.notEqual(h.view().reason, 'manual');
   assert.deepEqual(projectPatch(h).classifier, 'clef-flash');
   assert.deepEqual(h.view().health, { failures: 0, pausedUntil: 0, classifier: 'clef-flash' });

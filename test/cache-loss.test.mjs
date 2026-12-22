@@ -5,7 +5,7 @@ import { DEFAULTS, loadConfig } from '../lib/config.mjs';
 import { emptyUsage, recordUsage, replyEntry, summarize } from '../lib/usage.mjs';
 
 const NOW = 10_000_000;
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-sonnet-5-6';
 const usage = (read, write, input = 10) => ({
   model: MODEL,
   input_tokens: input,
@@ -33,7 +33,7 @@ test('a reply without a write has no cause', () => {
 test('the first request on a model is blamed on first, also when the model has no state at all', () => {
   assert.equal(cause(loop({ models: {} }), usage(0, 100_000)), 'first');
   assert.equal(
-    cause(loop({ models: { 'claude-opus-5-5': { lastAt: NOW, prefixTokens: 9, requests: 1 } } }), usage(0, 100_000)),
+    cause(loop({ models: { 'claude-opus-5-6': { lastAt: NOW, prefixTokens: 9, requests: 1 } } }), usage(0, 100_000)),
     'first',
   );
 });
@@ -122,7 +122,7 @@ const entry = (at, cacheLoss, route = `${MODEL}@high`) =>
     activity: 'code',
     tier: 'medium',
     route,
-    yours: 'claude-opus-5-5',
+    yours: 'claude-opus-5-6',
     reply: { routedUsd: 0.1, yoursUsd: 0.1, cheaperUsd: 0, strongerUsd: 0, switchUsd: 0 },
     replies: {},
     usage: usage(1000, 10),
@@ -189,10 +189,10 @@ test('a period without a cache record, such as one from before they were kept, r
 test('a reply served by a substituted model blames its write on no cause but compaction', () => {
   const ask = (u, requested) =>
     cacheLossOf(DEFAULTS, loop({ ageMs: 301_000 }), { usage: u, effort: 'high', ttl: '5m', now: NOW, requested });
-  const substitute = ask(usage(0, 100_000), 'claude-opus-5-5');
+  const substitute = ask(usage(0, 100_000), 'claude-opus-5-6');
   assert.equal(substitute.cause, null);
   assert.equal(substitute.model, MODEL);
   assert.ok(substitute.usd > 0);
   assert.equal(ask(usage(0, 100_000), MODEL).cause, 'ttl');
-  assert.equal(ask(usage(0, 30_000), 'claude-opus-5-5').cause, 'compaction');
+  assert.equal(ask(usage(0, 30_000), 'claude-opus-5-6').cause, 'compaction');
 });

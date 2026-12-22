@@ -58,7 +58,7 @@ const usage = (overrides = {}) => ({
 });
 
 test('a held incompatible pin preserves the eligible running route', () => {
-  const sonnet = 'claude-sonnet-5-5';
+  const sonnet = 'claude-sonnet-5-6';
   const kimi = { ...tiny, id: 'kimi-exclusive', requiresOwnHistory: true, contextWindow: 1_000_000 };
   const config = loadConfig({
     userFile: {
@@ -80,8 +80,8 @@ test('a held incompatible pin preserves the eligible running route', () => {
 
 test('failure escalation skips an incompatible stronger tier for the later compatible route', () => {
   const exclusive = { ...tiny, id: 'solo-exclusive', requiresOwnHistory: true };
-  const sonnet = { ...tiny, id: 'claude-sonnet-5-5' };
-  const opus = { ...tiny, id: 'claude-opus-5-5' };
+  const sonnet = { ...tiny, id: 'claude-sonnet-5-6' };
+  const opus = { ...tiny, id: 'claude-opus-5-6' };
   const config = loadConfig({
     userFile: {
       models: { sonnet, exclusive, opus },
@@ -138,7 +138,7 @@ test('context fitting skips an incompatible first fitting tier and uses the late
       models: {
         haiku: { ...tiny, contextWindow: 200_000 },
         exclusive,
-        sonnet: { ...tiny, id: 'claude-sonnet-5-5', contextWindow: 1_000_000 },
+        sonnet: { ...tiny, id: 'claude-sonnet-5-6', contextWindow: 1_000_000 },
       },
       routes: {
         low: { model: 'haiku' },
@@ -158,11 +158,11 @@ test('context fitting skips an incompatible first fitting tier and uses the late
     ),
   ).decision;
   assert.equal(selected.tier, 'high');
-  assert.equal(selected.model, 'claude-sonnet-5-5');
+  assert.equal(selected.model, 'claude-sonnet-5-6');
 });
 
 test('switch comparison needs observed usage and preserves savings and added-cost scenarios', () => {
-  const sonnet = 'claude-sonnet-5-5';
+  const sonnet = 'claude-sonnet-5-6';
   const config = loadConfig({
     userFile: { models: { tiny }, routes: { micro: { model: 'tiny' }, low: { model: 'sonnet', effort: null } } },
   });
@@ -293,7 +293,7 @@ test('native facts say whether this history has a measured reply', () => {
 test('pins and tool continuations do not replace the automatic incumbent or add votes', () => {
   const loop = emptyLoop(DEFAULTS, model);
   const pinned = chooseRoute(DEFAULTS, loop, input(loop, { pin: 'high' }));
-  assert.equal(pinned.decision.model, 'claude-opus-5-5');
+  assert.equal(pinned.decision.model, 'claude-opus-5-6');
   assert.equal(pinned.lastRoute, loop.lastRoute);
   const continued = continueRoute(DEFAULTS, pinned, {
     nativeModel: model,
@@ -301,7 +301,7 @@ test('pins and tool continuations do not replace the automatic incumbent or add 
     contextKnown: true,
     effort: 'medium',
   });
-  assert.equal(continued.decision.model, 'claude-opus-5-5');
+  assert.equal(continued.decision.model, 'claude-opus-5-6');
   assert.equal(continued.state.turn, 1);
   const resumed = chooseRoute(DEFAULTS, continued, input(continued, { advice: null }));
   assert.equal(resumed.decision.model, model);
@@ -357,7 +357,7 @@ test('a local estimate alone cannot downgrade a new or reset history into a smal
 });
 
 test('allowed models handle exact versions and alias narrowing', () => {
-  const sonnet = 'claude-sonnet-5-5';
+  const sonnet = 'claude-sonnet-5-6';
   for (const [id, allowed, expected] of [
     [sonnet, undefined, true],
     [sonnet, [], false],
@@ -392,7 +392,7 @@ test('a denied pin uses an allowed native model', () => {
 });
 
 test("a fallback to an unavailable route keeps the turn's activity or passes the session model through", () => {
-  const sonnet = 'claude-sonnet-5-5';
+  const sonnet = 'claude-sonnet-5-6';
   const withActivity = (choice, tier = 'low') => ({
     ...adviceOf(tier, { [tier]: 0.95, medium: 0.05 }),
     activity: { choice, probabilities: { [choice]: 0.95 } },
@@ -473,7 +473,7 @@ test('the last request keeps the effort it ran at, unknown for a substitute mode
     ['a numeric effort', 4000, model, 4000],
     ['no effort', null, model, null],
     ['an unset effort', undefined, model, null],
-    ['a substitute model', 'max', 'claude-sonnet-5-5', null],
+    ['a substitute model', 'max', 'claude-sonnet-5-6', null],
   ]) {
     const observed = observeResponse(DEFAULTS, emptyLoop(DEFAULTS, model), {
       usage: usage({ model: served }),
@@ -535,14 +535,14 @@ test('window-exceeded responses latch the model without a retry', () => {
 });
 
 test('isNativeFallback: a model the router neither saw nor chose is an engine fallback', () => {
-  const routed = { engineModel: 'claude-sonnet-5-5', decision: { model: 'claude-haiku-4-5' } };
+  const routed = { engineModel: 'claude-sonnet-5-6', decision: { model: 'claude-haiku-4-5' } };
   for (const [name, loop, served, fallback] of [
-    ['the engine model again', routed, 'claude-sonnet-5-5', false],
+    ['the engine model again', routed, 'claude-sonnet-5-6', false],
     ['the routed model echoed', routed, 'claude-haiku-4-5', false],
     ['a dated snapshot of the routed model', routed, 'claude-haiku-4-5-20251001', false],
-    ['a third model', routed, 'claude-opus-5-5', true],
-    ['a suspended loop', { ...routed, suspended: true }, 'claude-sonnet-5-5', true],
-    ['nothing known yet', {}, 'claude-opus-5-5', false],
+    ['a third model', routed, 'claude-opus-5-6', true],
+    ['a suspended loop', { ...routed, suspended: true }, 'claude-sonnet-5-6', true],
+    ['nothing known yet', {}, 'claude-opus-5-6', false],
   ])
     assert.equal(isNativeFallback(loop, served), fallback, name);
 });
@@ -550,12 +550,12 @@ test('isNativeFallback: a model the router neither saw nor chose is an engine fa
 test('cellForModel searches base routes first, and activity overrides only in on mode', () => {
   const custom = { userFile: { activities: { review: { high: { model: 'sonnet', effort: 'max' } } } } };
   for (const [mode, id, file, expected] of [
-    ['off', 'claude-sonnet-5-5', {}, null],
-    ['on', 'claude-sonnet-5-5', {}, { tier: 'low', activity: 'code' }],
+    ['off', 'claude-sonnet-5-6', {}, null],
+    ['on', 'claude-sonnet-5-6', {}, { tier: 'low', activity: 'code' }],
     ['on', model, {}, { tier: 'low', activity: null }],
-    ['on', 'claude-opus-5-5', {}, { tier: 'medium', activity: null }],
+    ['on', 'claude-opus-5-6', {}, { tier: 'medium', activity: null }],
     ['on', 'gpt-x', {}, null],
-    ['on', 'claude-sonnet-5-5', { baselineTier: 'high', ...custom.userFile }, { tier: 'high', activity: 'review' }],
+    ['on', 'claude-sonnet-5-6', { baselineTier: 'high', ...custom.userFile }, { tier: 'high', activity: 'review' }],
   ]) {
     const config = loadConfig({ userFile: { ...file, activityRouting: mode } });
     assert.deepEqual(cellForModel(config, id), expected, `${mode} ${id}`);
@@ -580,7 +580,7 @@ test('a tool continuation keeps the activity and fits the context through its ro
   const grown = go(300_000);
   assert.deepEqual(
     [grown.tier, grown.activity, grown.model, grown.effort, grown.reason],
-    ['medium', 'code', 'claude-opus-5-5', 'medium', 'context-fit'],
+    ['medium', 'code', 'claude-opus-5-6', 'medium', 'context-fit'],
   );
   const unavailable = continueRoute(config, loop, {
     nativeModel: model,
@@ -606,7 +606,7 @@ test("a route the context outgrows moves up the activity's routes; an unknown co
   const large = { facts: nativeFacts(config, loop, { ...context, contextTokens: 300_000 }) };
   for (const [name, overrides, expected] of [
     ['fits', {}, ['low', 'code', 'activity-up', 'claude-haiku-4-5']],
-    ['too large for the override', large, ['medium', 'code', 'context-fit', 'claude-opus-5-5']],
+    ['too large for the override', large, ['medium', 'code', 'context-fit', 'claude-opus-5-6']],
     ['unknown context', { contextKnown: false }, ['low', null, 'context-unknown', model]],
   ]) {
     const vote = adviceOf('low', { low: 0.99 });
@@ -629,7 +629,7 @@ test('a turn moves up to the route its own tool calls show, never down, and not 
     decision: { tier: 'medium', activity, model, effort: 'high', reason: 'activity-down', pinned },
   });
   for (const [name, config, loop, observed, expected] of [
-    ['ops edits code', on, routed(on, 'ops'), 'code', ['code', 'claude-opus-5-5', 'medium', 'activity-up']],
+    ['ops edits code', on, routed(on, 'ops'), 'code', ['code', 'claude-opus-5-6', 'medium', 'activity-up']],
     ['ops only runs commands', on, routed(on, 'ops'), 'ops', ['ops', model, 'high', 'activity-down']],
     ['ops only reads', on, routed(on, 'ops'), 'read', ['ops', model, 'high', 'activity-down']],
     ['pinned turn', on, routed(on, 'ops', true), 'code', ['ops', model, 'high', 'activity-down']],
@@ -731,7 +731,7 @@ test('routing turned on for a model no tier routes to keeps it running: failures
   }
 });
 
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const heldOpus = (until = now + 300_000) => ({
   ...emptyLoop(DEFAULTS, OPUS),
   held: { [OPUS]: { error: 'overloaded', until } },
@@ -759,7 +759,7 @@ test('a held-out model at the turn’s activity falls to that activity’s neare
   const { decision } = chooseRoute(DEFAULTS, loop, opusInput(loop, { advice: code }));
   assert.deepEqual(
     [decision.tier, decision.model, decision.effort, decision.reason],
-    ['low', 'claude-sonnet-5-5', 'high', 'model-held'],
+    ['low', 'claude-sonnet-5-6', 'high', 'model-held'],
   );
 });
 
@@ -863,14 +863,14 @@ test('an escalation a hold turned away still escalates on the same failure once 
 
 // Sonnet ran medium before a mode change made the configured medium route Opus; no classifier answer moves it.
 for (const [name, held, expected] of [
-  ['unheld, it keeps running', undefined, 'claude-sonnet-5-5'],
+  ['unheld, it keeps running', undefined, 'claude-sonnet-5-6'],
   ['held, Opus replaces it, and stays after the hold', { error: 'overloaded', until: now + 300_000 }, OPUS],
 ])
   test(`a route kept apart from its tier’s configured route, ${name}`, () => {
     const loop = {
       ...emptyLoop(DEFAULTS, OPUS),
       route: { model: 'sonnet', effort: 'high' },
-      held: held && { 'claude-sonnet-5-5': held },
+      held: held && { 'claude-sonnet-5-6': held },
     };
     const during = chooseRoute(DEFAULTS, loop, opusInput(loop, { advice: null }));
     const after = chooseRoute(DEFAULTS, during, opusInput(during, { advice: null, now: now + 300_000 }));
@@ -894,7 +894,7 @@ test('a real reply from a held model drops its hold and streak; an empty or subs
     });
   assert.deepEqual(reply().held, {});
   assert.deepEqual(reply({ usage: null }).held, { [model]: hold });
-  assert.deepEqual(reply({}, { model: 'claude-sonnet-5-5' }).held, { [model]: hold });
+  assert.deepEqual(reply({}, { model: 'claude-sonnet-5-6' }).held, { [model]: hold });
   assert.equal(
     observeResponse(DEFAULTS, emptyLoop(DEFAULTS, model), {
       usage: usage({ model }),
@@ -956,7 +956,7 @@ test('a fallback target in no tier stands in for the held-out model and its cont
 test('a bare chain entry runs at the source’s effort, clamped to what the target supports', () => {
   const loop = heldOpus();
   for (const [target, model, effort] of [
-    ['sonnet', 'claude-sonnet-5-5', 'medium'],
+    ['sonnet', 'claude-sonnet-5-6', 'medium'],
     ['glm', GLM.id, 'high'],
   ]) {
     const { decision } = standInDecision(chained({ fallbacks: { opus: [target] } }), loop);
@@ -1002,20 +1002,20 @@ for (const [name, change] of [
     const loop = { ...heldOpus(), ...change.loopOver, held: { ...heldOpus().held, ...change.loopOver?.held } };
     const config = chained({ fallbacks: { opus: ['glm@max', 'sonnet'] } });
     const { decision } = standInDecision(config, loop, { availableModels: change.availableModels });
-    assert.deepEqual([decision.model, decision.fallback], ['claude-sonnet-5-5', { from: 'opus', step: 2, of: 2 }]);
+    assert.deepEqual([decision.model, decision.fallback], ['claude-sonnet-5-6', { from: 'opus', step: 2, of: 2 }]);
   });
 
 test('a chain skips a target that takes no images, or whose window the context fills', () => {
   const noImages = chained({ models: { glm: { ...GLM, imageInput: false } }, fallbacks: { opus: ['glm', 'sonnet'] } });
   const loop = heldOpus();
   const facts = { ...nativeFacts(noImages, loop, context), hasImages: true };
-  assert.equal(standInDecision(noImages, loop, { facts }).decision.model, 'claude-sonnet-5-5');
+  assert.equal(standInDecision(noImages, loop, { facts }).decision.model, 'claude-sonnet-5-6');
   const small = chained({
     models: { glm: { ...GLM, contextWindow: 100_000 } },
     fallbacks: { opus: ['glm', 'sonnet'] },
   });
   const full = { ...nativeFacts(small, loop, context), contextTokens: 95_000 };
-  assert.equal(standInDecision(small, loop, { facts: full }).decision.model, 'claude-sonnet-5-5');
+  assert.equal(standInDecision(small, loop, { facts: full }).decision.model, 'claude-sonnet-5-6');
 });
 
 test('a chain skips a smaller window while the context is unmeasured', () => {
@@ -1024,8 +1024,8 @@ test('a chain skips a smaller window while the context is unmeasured', () => {
     fallbacks: { opus: ['glm', 'sonnet'] },
   });
   const loop = { ...heldOpus(), historyMeasured: true };
-  assert.equal(standInDecision(small, loop, { contextKnown: false }).decision.model, 'claude-sonnet-5-5');
-  assert.equal(standInDecision(small, { ...loop, historyMeasured: false }).decision.model, 'claude-sonnet-5-5');
+  assert.equal(standInDecision(small, loop, { contextKnown: false }).decision.model, 'claude-sonnet-5-6');
+  assert.equal(standInDecision(small, { ...loop, historyMeasured: false }).decision.model, 'claude-sonnet-5-6');
   assert.equal(standInDecision(small, loop).decision.model, small.models.glm.id);
 });
 
@@ -1089,7 +1089,7 @@ test('routing returns to the source model when its hold ends, whether or not a m
 
 test('an account hold covers a chain’s own source model and the stand-in ends up on another account', () => {
   const config = chained({ fallbacks: { sonnet: ['glm@high'] }, routes: { medium: { model: 'sonnet' } } });
-  const loop = emptyLoop(config, 'claude-sonnet-5-5');
+  const loop = emptyLoop(config, 'claude-sonnet-5-6');
   const { decision } = standInDecision(config, loop, { accountHolds: { plan: planHold() } });
   assert.deepEqual([decision.tier, decision.model], ['medium', GLM.id]);
 });
@@ -1198,9 +1198,9 @@ test('a continuation whose model became held skips a smaller window while the co
   const loop = { ...runningOpus(config, heldUntil(OPUS)), historyMeasured: true };
   const native = { nativeModel: 'claude-haiku-5-5' };
   const unknown = continueRoute(config, loop, continueInput({ ...native, contextKnown: false })).decision;
-  assert.equal(unknown.model, 'claude-sonnet-5-5');
+  assert.equal(unknown.model, 'claude-sonnet-5-6');
   const unmeasured = continueRoute(config, { ...loop, historyMeasured: false }, continueInput(native)).decision;
-  assert.equal(unmeasured.model, 'claude-sonnet-5-5');
+  assert.equal(unmeasured.model, 'claude-sonnet-5-6');
   assert.equal(continueRoute(config, loop, continueInput(native)).decision.model, GLM.id);
 });
 
@@ -1225,7 +1225,7 @@ test('a continuation whose model became held takes the nearest tier that runs, n
   const held = { ...heldUntil(OPUS), ...heldUntil('claude-haiku-5-5') };
   const loop = runningOpus(config, held);
   const { decision } = continueRoute(config, loop, continueInput({ nativeModel: 'claude-haiku-5-5' }));
-  assert.deepEqual([decision.model, decision.reason], ['claude-sonnet-5-5', 'model-held']);
+  assert.deepEqual([decision.model, decision.reason], ['claude-sonnet-5-6', 'model-held']);
 });
 
 test('a continuation whose model can no longer run takes the nearest tier that runs, not a held session model', () => {
@@ -1233,7 +1233,7 @@ test('a continuation whose model can no longer run takes the nearest tier that r
   const { decision } = continueRoute(THREE_WAY, loop, continueInput({ nativeModel: 'claude-haiku-5-5' }));
   assert.deepEqual(
     [decision.model, decision.reason, decision.fallback],
-    ['claude-sonnet-5-5', 'model-unavailable', undefined],
+    ['claude-sonnet-5-6', 'model-unavailable', undefined],
   );
 });
 

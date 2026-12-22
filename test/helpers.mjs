@@ -47,7 +47,7 @@ export function memory({ lastRoute = null, models = {}, lastRequest = null, stat
 
 // The models that keep one cache across efforts (code.claude.com/docs/en/prompt-caching), written out so the fixtures
 // do not lean on the code under test.
-export const EFFORT_SHARED = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1'];
+export const EFFORT_SHARED = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-1'];
 
 // The cache the router observed for a reply: one per effort on a provider that splits it (`effortSplits`) or on a
 // model outside EFFORT_SHARED, else one per model.

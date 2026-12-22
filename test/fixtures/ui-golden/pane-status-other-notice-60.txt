@@ -164,7 +164,7 @@ Box flexDirection="column"
         "Ask"
     Box flexDirection="column" flexGrow=1 flexShrink=1
       Box
-        Select key="consultant.model" options=[{"value":"target","label":"the model Router would move to"},{"value":"model:fable","label":"Fable 5.2"},{"value":"model:opus","label":"Opus 5.5"},{"value":"model:sonnet","label":"Sonnet 5.5"},{"value":"model:haiku","label":"Haiku 5.5"}] value="target"
+        Select key="consultant.model" options=[{"value":"target","label":"the model Router would move to"},{"value":"model:fable","label":"Fable 5.2"},{"value":"model:opus","label":"Opus 5.6"},{"value":"model:sonnet","label":"Sonnet 5.6"},{"value":"model:haiku","label":"Haiku 5.5"}] value="target"
       Box
         Text
           "at "

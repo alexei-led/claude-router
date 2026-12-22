@@ -22,7 +22,7 @@ const usage = (input, read, write) => ({
 
 test('responseMetrics sums the input counters and appends the reading with its tier', () => {
   const view = {
-    ...initialView('claude-sonnet-5-5'),
+    ...initialView('claude-sonnet-5-6'),
     history: [10],
     tiers: ['low'],
     strip: { per: 1, cells: [{ low: 1 }], from: 3 },
@@ -102,12 +102,12 @@ test('merging pairs adds the counts and keeps an odd last cell', () => {
 
 test('a switch view keeps the tiers and routes it moved between and the activity', () => {
   const from = { tier: 'low', model: 'claude-haiku-5-5', effort: 'high', reason: 'same-tier' };
-  const to = { tier: 'high', model: 'claude-opus-5-5', reason: 'jump' };
+  const to = { tier: 'high', model: 'claude-opus-5-6', reason: 'jump' };
   assert.deepEqual(switchView(from, to, 'code', 5), {
     lastSwitch: {
       at: 5,
       from: { tier: 'low', model: 'claude-haiku-5-5', effort: 'high' },
-      to: { tier: 'high', model: 'claude-opus-5-5', effort: null },
+      to: { tier: 'high', model: 'claude-opus-5-6', effort: null },
       activity: 'code',
     },
   });
@@ -115,7 +115,7 @@ test('a switch view keeps the tiers and routes it moved between and the activity
 
 test('a classifier switch clears its activity readings with its tier readings', () => {
   const view = {
-    ...initialView('claude-sonnet-5-5'),
+    ...initialView('claude-sonnet-5-6'),
     adviceChoice: 'low',
     activityChoice: 'code',
     activityProbabilities: { code: 0.8 },
@@ -126,7 +126,7 @@ test('a classifier switch clears its activity readings with its tier readings', 
 
 test('continuationView carries the activity of the route only in on', () => {
   const decision = {
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     effort: null,
     tier: null,
     reason: 'model-unavailable',

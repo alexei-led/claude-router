@@ -2,6 +2,6 @@ Box
   Text dimColor=true
     "agent "
   Text color="#c792ea" weight="semibold"
-    "■ Opus 5.5"
+    "■ Opus 5.6"
   Text dimColor=true
     "  ↑ from Haiku 5.5 (Claude Code’s pick)"

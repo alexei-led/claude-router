@@ -82,22 +82,22 @@
 <text x="24.0" y="357" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="55.2" y="357" fill="#d0d0d0" xml:space="preserve"> at </text>
 <text x="86.4" y="357" fill="#e0708a" font-weight="700" xml:space="preserve">high</text>
-<text x="195.6" y="357" fill="#d0d0d0" xml:space="preserve">Opus 5.5 ▾</text>
+<text x="195.6" y="357" fill="#d0d0d0" xml:space="preserve">Opus 5.6 ▾</text>
 <text x="304.8" y="357" fill="#d0d0d0" xml:space="preserve">max ▾</text>
 <text x="398.4" y="357" fill="#d7af5f" xml:space="preserve">●</text>
 <text x="195.6" y="376" fill="#7c7c7c" xml:space="preserve">your override</text>
 <rect x="195.6" y="381" width="280.8" height="18" rx="4" fill="#2e3340"/>
-<text x="195.6" y="395" fill="#d0d0d0" xml:space="preserve">[ Use tier model: Opus 5.5 · xhigh ]</text>
+<text x="195.6" y="395" fill="#d0d0d0" xml:space="preserve">[ Use tier model: Opus 5.6 · xhigh ]</text>
 <text x="24.0" y="433" fill="#7c7c7c" xml:space="preserve">3 prompt caches in use: one per model; effort changes keep it. A switch to a</text>
 <text x="24.0" y="452" fill="#7c7c7c" xml:space="preserve">cold cache writes the whole context again, the switch cost on Now.</text>
 <rect x="24.0" y="457" width="132.6" height="18" rx="4" fill="#2e3340"/>
 <text x="24.0" y="471" fill="#d0d0d0" xml:space="preserve">[ Inherit tiers ]</text>
 <text x="24.0" y="490" fill="#7c7c7c" xml:space="preserve">A new model ID needs the active file → models: price, window, efforts.</text>
 <text x="24.0" y="528" fill="#7c7c7c" xml:space="preserve">Project routing changes:</text>
-<text x="24.0" y="547" fill="#e06c6c" xml:space="preserve">- routes.medium                  Opus 5.5 · medium</text>
-<text x="24.0" y="566" fill="#87d787" xml:space="preserve">+ routes.medium                  Sonnet 5.5 · xhigh</text>
+<text x="24.0" y="547" fill="#e06c6c" xml:space="preserve">- routes.medium                  Opus 5.6 · medium</text>
+<text x="24.0" y="566" fill="#87d787" xml:space="preserve">+ routes.medium                  Sonnet 5.6 · xhigh</text>
 <text x="24.0" y="585" fill="#e06c6c" xml:space="preserve">- activities.code.high           no override</text>
-<text x="24.0" y="604" fill="#87d787" xml:space="preserve">+ activities.code.high           Opus 5.5 · max</text>
+<text x="24.0" y="604" fill="#87d787" xml:space="preserve">+ activities.code.high           Opus 5.6 · max</text>
 <text x="24.0" y="623" fill="#d7af5f" xml:space="preserve">● 2 unsaved routing changes  </text>
 <rect x="250.2" y="609" width="62.4" height="18" rx="4" fill="#87afff"/>
 <text x="250.2" y="623" fill="#0d1016" font-weight="700" xml:space="preserve">[ Save ]</text>

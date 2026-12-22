@@ -19,7 +19,7 @@ test('a press on a running agent’s row asks the engine to show that agent', as
   on('fs.exists', () => ({ value: false }));
   on('command.register', () => ({ value: { command: 'router' } }));
   on('session.id', () => ({ value: 'band-agents' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.cwd', () => ({ value: '/fixture/project' }));
   on('session.version', () => ({ value: { version: MIN_CLAUDE_CODE } }));
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 8000 }, rateLimits: [] } }));
@@ -29,7 +29,7 @@ test('a press on a running agent’s row asks the engine to show that agent', as
   on('agent.list', () => ({
     value: [{ id: 'agent-1', type: 'Explore', description: 'Find the cache key', status: 'running' }],
   }));
-  on('agent.spawn', (_$, e) => ({ model: e.model ?? 'claude-opus-5-5', agentId: 'agent-1' }));
+  on('agent.spawn', (_$, e) => ({ model: e.model ?? 'claude-opus-5-6', agentId: 'agent-1' }));
   const toasts: string[] = [];
   on('ui.toast', (_$, e) => {
     toasts.push(e.text);

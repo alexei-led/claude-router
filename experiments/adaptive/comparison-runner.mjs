@@ -28,12 +28,12 @@ export const countRouteReversals = (routes) => {
 };
 
 export function assertComparisonControls(catalog, arms) {
-  const reference = Array(4).fill('claude-opus-5-5@high');
+  const reference = Array(4).fill('claude-opus-5-6@high');
   const baseline = arms['Auto baseline'].requests.map(({ model, effort }) => `${model}@${effort}`);
   if (JSON.stringify(baseline) !== JSON.stringify(reference))
     throw new Error('Baseline sequence fidelity assertion failed');
   const table = arms.Table.requests.map(({ model, effort }) => `${model}@${effort}`);
-  if (JSON.stringify(table) !== JSON.stringify(Array(4).fill('claude-opus-5-5@xhigh')))
+  if (JSON.stringify(table) !== JSON.stringify(Array(4).fill('claude-opus-5-6@xhigh')))
     throw new Error('Table sequence fidelity assertion failed');
   const baselineRoute = arms['Auto baseline'].requests[0].model;
   const candidateRoute = arms['D3 only'].requests[0].model;
@@ -325,7 +325,7 @@ export function runSequence(baseline, candidate = baseline, catalog = 'mixed') {
       }
     }
   }
-  const baselineReference = Array(events.length).fill('claude-opus-5-5@high');
+  const baselineReference = Array(events.length).fill('claude-opus-5-6@high');
   const actualBaseline = output['Auto baseline'].requests.map(({ model, effort }) => `${model}@${effort}`);
   const baselineFidelity =
     baseline !== candidate && JSON.stringify(actualBaseline) === JSON.stringify(baselineReference);

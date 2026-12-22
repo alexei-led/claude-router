@@ -23,8 +23,8 @@ test('the floor Mod attaches tool-less advice to the matching PostToolBatch occu
   on('fs.stat', () => ({ value: { kind: 'file', size: 0, mtimeMs: 0, isLink: false } }));
   on('fs.read', () => ({ value: JSON.stringify(config) }));
   on('command.register', () => ({ value: { command: 'router' } }));
-  const sonnet = 'claude-sonnet-5-5';
-  const opus = 'claude-opus-5-5';
+  const sonnet = 'claude-sonnet-5-6';
+  const opus = 'claude-opus-5-6';
   on('session.id', () => ({ value: 'native-consult' }));
   on('session.model', () => ({ value: sonnet }));
   on('session.cwd', () => ({ value: '/fixture/project' }));

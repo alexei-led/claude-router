@@ -63,14 +63,14 @@ The band is one row above the prompt. Its colors come from your Claude Code them
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-band-annotated-dark.png">
-  <img src="images/desktop-band-annotated-light.png" alt="The desktop band with a label under each part: the tier meter, Opus 5.5 xhigh, the code activity, the reason clearly stronger and the balanced mode on the left, context and cache readings, the Pin to a tier dropdown and the Router button on the right.">
+  <img src="images/desktop-band-annotated-light.png" alt="The desktop band with a label under each part: the tier meter, Opus 5.6 xhigh, the code activity, the reason clearly stronger and the balanced mode on the left, context and cache readings, the Pin to a tier dropdown and the Router button on the right.">
 </picture>
 
 In the terminal the same readings sit in one text line:
 
 ```text
  1    2                3     4                  5               6              7         8
-▂▄▆█ Opus 5.5 · xhigh  code  ↑ clearly stronger  Jev 88% ≥ 82%  switch ≈ $0.48  balanced  ctx 40%  cache 100% last  [ Router ]
+▂▄▆█ Opus 5.6 · xhigh  code  ↑ clearly stronger  Jev 88% ≥ 82%  switch ≈ $0.48  balanced  ctx 40%  cache 100% last  [ Router ]
                                                                                                                    9
 ```
 
@@ -101,7 +101,7 @@ Routing is off:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-band-off-dark.png">
-  <img src="images/desktop-band-off-light.png" alt="The band with routing off after a /model choice: a hollow circle, Sonnet 5.5, routing off, a Turn on button and the Router button.">
+  <img src="images/desktop-band-off-light.png" alt="The band with routing off after a /model choice: a hollow circle, Sonnet 5.6, routing off, a Turn on button and the Router button.">
 </picture>
 
 | Band shows | Meaning |
@@ -112,8 +112,8 @@ Routing is off:
 | `⚠ Jev: no API key [ Set up ]` | The classifier lacks a setting. Routing keeps the model |
 | `⚠ Clef 2: no account ID [ Set up ]` | Clef has its token but no account ID |
 | `⚠ Jev timed out [ Details ]` | The classifier failed or is paused. **Details** opens the pane |
-| `○ Opus 5.5 · xhigh [ Turn on ]  routing off` | Routing is off. Claude's model answers every turn |
-| `✕ Opus 5.5 · xhigh [ Fix ]  routing unavailable` | Nothing routes. **Fix** opens the pane. See [Troubleshooting](#troubleshooting) |
+| `○ Opus 5.6 · xhigh [ Turn on ]  routing off` | Routing is off. Claude's model answers every turn |
+| `✕ Opus 5.6 · xhigh [ Fix ]  routing unavailable` | Nothing routes. **Fix** opens the pane. See [Troubleshooting](#troubleshooting) |
 | `↷ Claude plan 5h limit · back 19:00` | The route's model is held out. See [When a model fails](#when-a-model-fails) |
 
 **Turn on** and **Fix** stay at any width. A toast `Model changed: old → new · reason` appears when the router changes the model between turns. A pin or an effort-only change raises none. A `Choosing model` spinner shows while the classifier runs.
@@ -123,7 +123,7 @@ Routing is off:
 Turn on the second row with **band: 2 rows** on the Now tab (terminal) or **Show session row in band** (desktop). The router remembers the choice. The row shows the session cost against no routing, in the numbers of the Now tab's **SESSION** block. On a Claude plan it leads with the plan windows:
 
 ```text
-plan 5h ▰▰▰▰▱▱▱▱ 48% ↻18:00   7d 43%   session ≈$6.40 API estimate   −$1.84 (−22%) vs Opus 5.5   64 replies
+plan 5h ▰▰▰▰▱▱▱▱ 48% ↻18:00   7d 43%   session ≈$6.40 API estimate   −$1.84 (−22%) vs Opus 5.6   64 replies
 ```
 
 For how to read these dollars, see [How dollars are paid](#how-dollars-are-paid).
@@ -134,15 +134,15 @@ While subagents run, a row under the band lists them, one button each: `agents 2
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-band-agents-dark.png">
-  <img src="images/desktop-band-agents-light.png" alt="The desktop band with a second row listing two running subagents as buttons: Haiku 5.5 Explore with a filled square, and Sonnet 5.5 general-purpose with a hollow square.">
+  <img src="images/desktop-band-agents-light.png" alt="The desktop band with a second row listing two running subagents as buttons: Haiku 5.5 Explore with a filled square, and Sonnet 5.6 general-purpose with a hollow square.">
 </picture>
 
 In an agent's transcript the band names the model and who picked it:
 
 | Band shows | Meaning |
 | --- | --- |
-| `agent ■ Haiku 5.5  ↓ from Opus 5.5 (Claude Code’s pick)` | The router moved the agent to a cheaper model. `↑` means a higher strength rank |
-| `agent □ Opus 5.5  = Claude Code’s pick: the workflow sets it` | The agent ran on Claude Code's pick, and the band says why |
+| `agent ■ Haiku 5.5  ↓ from Opus 5.6 (Claude Code’s pick)` | The router moved the agent to a cheaper model. `↑` means a higher strength rank |
+| `agent □ Opus 5.6  = Claude Code’s pick: the workflow sets it` | The agent ran on Claude Code's pick, and the band says why |
 | `agent · model chosen at spawn` | The router has no record of the agent, such as after a plugin reload |
 | `agent · keeps its own model (subagent routing off)` | Subagent routing is off |
 
@@ -169,7 +169,7 @@ When routing is unavailable, the header reads `ROUTER  unavailable  Claude’s m
 
 | Block | What to read here |
 | --- | --- |
-| **CURRENT ROUTE** | Model, effort, billing and the reason. If another model replied, the heading reads **Requested route** and a warning names the replier. Under an activity override a line adds the tier's own route: `code at low runs on Sonnet 5.5 · high · tier route Haiku 5.5 · high` |
+| **CURRENT ROUTE** | Model, effort, billing and the reason. If another model replied, the heading reads **Requested route** and a warning names the replier. Under an activity override a line adds the tier's own route: `code at low runs on Sonnet 5.6 · high · tier route Haiku 5.5 · high` |
 | **NEXT TURN** | **Effort −**, **+** and **Cancel**, and one pin per tier. A newer pin or effort choice replaces the older one. With routing off the pane names Claude's model |
 | **HELD OUT** | Models and accounts held after an error, each with a **Release** button. Shows even with routing off. See [When a model fails](#when-a-model-fails) |
 | **PLAN** | Claude Code's 5-hour and 7-day windows with reset times, on a Claude plan only. Yellow at 75%, red at 90% |
@@ -182,7 +182,7 @@ The **SESSION** block in the terminal:
 SESSION  since 14:18 · 86 replies · 6 agents · 9 switches  ● 1 running  [ band: 2 rows ]
   ≈$8.97  API estimate · plan quota, not a charge  [ Usage ]
   −$4.09 (−31%) vs unrouted ≈$13.06
-  main   ≈$6.45  ████████████████  −$4.17 vs Opus 5.5 · xhigh
+  main   ≈$6.45  ████████████████  −$4.17 vs Opus 5.6 · xhigh
   agents ≈$2.52  ██████░░░░░░░░░░  +$0.08 vs their picks
   tiers ███████████████████████████████████████████  2 replies per cell
         ▂▄ 41   ▂▄▆ 12   ▂▄▆█ 33
@@ -200,7 +200,7 @@ SESSION  since 14:18 · 86 replies · 6 agents · 9 switches  ● 1 running  [ b
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/desktop-pane-now-decisions-dark.png">
-  <img src="images/desktop-pane-now-decisions-light.png" alt="The Now tab with the shadow engine: the Why this route lines, an open Candidates list, and under Recent decisions a table of three turns with a shadow proposal under the first and an overloaded error that held Opus 5.5 out under the second." width="560">
+  <img src="images/desktop-pane-now-decisions-light.png" alt="The Now tab with the shadow engine: the Why this route lines, an open Candidates list, and under Recent decisions a table of three turns with a shadow proposal under the first and an overloaded error that held Opus 5.6 out under the second." width="560">
 </picture>
 
 ### Routes: which model runs
@@ -382,7 +382,7 @@ The consultant is experimental and off by default. It gives the main model advic
 
 | Where | What you can do |
 | --- | --- |
-| **Policy**, after Credits | Set **Consultant** to **On** or **Off**. It saves at once with **Undo**. Change **Ask on**, **Ask**, **Effort** and **Switch when** with **Save**. A muted line previews the pair on a move to high, such as `on a move to high: Sonnet 5.5 asks Opus 5.5 at the route's effort`; with **Effort** set, it names that effort. A custom count and interval show as `from the file`. |
+| **Policy**, after Credits | Set **Consultant** to **On** or **Off**. It saves at once with **Undo**. Change **Ask on**, **Ask**, **Effort** and **Switch when** with **Save**. A muted line previews the pair on a move to high, such as `on a move to high: Sonnet 5.6 asks Opus 5.6 at the route's effort`; with **Effort** set, it names that effort. A custom count and interval show as `from the file`. |
 | Status band | While Router waits, `◆ consulting` shows the model, effort, trigger and elapsed time as space allows. Select **Skip** to continue without advice on the normal route. Esc stops the turn or prompt. |
 | **Now** and the route line | A ◆ marks a consultation. To read its unchecked advice, select **Advice** in Now or **◆ advice** on the route line. The button needs a copy still in memory. After a reload, the outcome can remain without the button. |
 | **Usage** | The cost table lists `consultant · N` when calls ran. The **Consultant** section (**CONSULTANT** in the terminal) shows outcomes, costs, duration and a breakdown by trigger for the selected period. |
@@ -424,7 +424,7 @@ If Opus replied at `high`, `/router effort up` requests Opus at `xhigh` for the 
 
 ### The route line
 
-After a routed turn the router can add one dim row to the transcript in the band's words: `▂▄▆█ Sonnet 5.5 · high  ↓ cheaper fits  code`. A narrow window drops classifier support, then activity, then reason.
+After a routed turn the router can add one dim row to the transcript in the band's words: `▂▄▆█ Sonnet 5.6 · high  ↓ cheaper fits  code`. A narrow window drops classifier support, then activity, then reason.
 
 - `/router line moves` (default) adds the row on the first routed turn, after a model or effort change, or when a [consultation](#consultant) was recorded for the turn.
 - `/router line all` adds it after every routed turn. `off` never.
@@ -539,7 +539,7 @@ The router finds plan billing from the plan windows Claude Code reports. Without
 - **SUBAGENTS** shows one square per agent in its model's color. Filled `■` means the router moved it. Hollow `□` means Claude Code's pick ran. **ROUTED** lists agent types with cost and **vs CC**. **NOT ROUTED** lists agents Claude Code picked, with why: `the workflow sets it`, `your model`, `its agent file sets it`.
 - The daily records keep 400 days. **All** also counts older undated totals.
 
-![What if on the Usage tab for this session, by tier: the same tokens on Haiku 5.5, Sonnet 5.5 and Opus 5.5 as your model beside what routing spent, as bars with the difference against yours](router-pane-usage-whatif.svg)
+![What if on the Usage tab for this session, by tier: the same tokens on Haiku 5.5, Sonnet 5.6 and Opus 5.6 as your model beside what routing spent, as bars with the difference against yours](router-pane-usage-whatif.svg)
 
 **Delete history** asks once more, then deletes the usage, activity and subagent records of every session and clears this session's counts. This session's records go at once. Others go in the background. If Claude Code exits first, the records not reached stay hidden and usual pruning removes most later. Nothing brings them back. For a shorter span, pick a period instead.
 
@@ -549,7 +549,7 @@ These figures hold tokens and output length the same, although another model can
 
 The [consultant](#consultant) can advise after a [repeated command failure](architecture.md#when-router-asks). It does not replace the holds and retries for API errors below.
 
-When a turn ends on an API error that is the model's fault, the router holds something out of routing and runs another model. A toast says so once: `Opus 5.5 held out of routing: overloaded, 5 min`.
+When a turn ends on an API error that is the model's fault, the router holds something out of routing and runs another model. A toast says so once: `Opus 5.6 held out of routing: overloaded, 5 min`.
 
 ```mermaid
 flowchart TD
@@ -586,7 +586,7 @@ flowchart TD
 - Account holds are kept in the plugin store, so other sessions and restarts see them. Model holds stay in the session.
 - A reply from any model of a held account, with routing on, ends the hold: `<account> answered again: routing may use it`.
 - A spend cap or balance hold has next tries: 1 hour after it was set, then each try with no reply doubles the wait, up to 24 hours. The toast, `/router holds` and the pane show `next try 14:00`. From then the next main turn that routes there can run it.
-- Under `table` and `shadow`, a failed try on a model that was due for one holds it again and re-sends the same step once to a stand-in. A toast says `Opus 5.5 still limited → GLM 5.3`. `auto` never re-sends a request.
+- Under `table` and `shadow`, a failed try on a model that was due for one holds it again and re-sends the same step once to a stand-in. A toast says `Opus 5.6 still limited → GLM 5.3`. `auto` never re-sends a request.
 
 **Stand-in.** While a model is held, a turn that routes to it, a pinned turn too, runs:
 

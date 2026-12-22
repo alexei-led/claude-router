@@ -37,11 +37,11 @@ test('frozen native state reads do not restore consumed pins or drop first respo
   await start(h);
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
-  assert.equal(h.requests[0].model, 'claude-opus-5-5');
+  assert.equal(h.requests[0].model, 'claude-opus-5-6');
   assert.equal(h.view().pendingPin, null);
-  assert.equal(h.view().actualModel, 'claude-opus-5-5');
+  assert.equal(h.view().actualModel, 'claude-opus-5-6');
   assert.equal(h.loop().lastRequest.tokens, 1100);
-  assert.equal(h.loop().models['claude-opus-5-5'].prefixTokens, 1000);
+  assert.equal(h.loop().models['claude-opus-5-6'].prefixTokens, 1000);
 });
 
 test('a pinned turn interrupted before its route is written leaves the pin for the next turn', async () => {
@@ -62,7 +62,7 @@ test('a pinned turn interrupted before its route is written leaves the pin for t
   await stepping;
   assert.equal(h.view().pendingPin, 'high');
   await drain(h.step({ ...step, turnId: 't2' }));
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.view().pendingPin, null);
 });
 
@@ -82,7 +82,7 @@ test('a pin pressed again while a pinned turn chooses serves the next turn', asy
   await h.event('command.run', { command: 'router', args: 'pin high' });
   release();
   await stepping;
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-5');
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.view().pendingPin, 'high');
 });
 
@@ -98,7 +98,7 @@ test('on a provider that gives each effort its own cache, the loop keys the obse
     await start(h);
     await h.event('command.run', { command: 'router', args: 'pin high' });
     await drain(h.step(step));
-    assert.deepEqual(Object.keys(h.loop().models), ['claude-opus-5-5@xhigh'], name);
+    assert.deepEqual(Object.keys(h.loop().models), ['claude-opus-5-6@xhigh'], name);
   }
 });
 
@@ -108,7 +108,7 @@ test('a custom ANTHROPIC_BASE_URL does not split the observed cache by effort', 
   await start(h);
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
-  assert.deepEqual(Object.keys(h.loop().models), ['claude-opus-5-5']);
+  assert.deepEqual(Object.keys(h.loop().models), ['claude-opus-5-6']);
 });
 
 test('a failed routed request leaves an engine-selected fallback untouched', async () => {
@@ -120,7 +120,7 @@ test('a failed routed request leaves an engine-selected fallback untouched', asy
   assert.deepEqual(
     h.requests.map((r) => [r.model, r.effort]),
     [
-      ['claude-opus-5-5', 'xhigh'],
+      ['claude-opus-5-6', 'xhigh'],
       [step.model, 'low'],
     ],
   );
@@ -163,7 +163,7 @@ test('clear starts a new Auto session without changing the previous Manual prefe
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step({ ...step, turnId: 't2' }));
   assert.equal(h.view().mode, 'auto');
-  assert.equal(h.requests[0].model, 'claude-opus-5-5');
+  assert.equal(h.requests[0].model, 'claude-opus-5-6');
   assert.equal(h.preferences.get('mode:s1'), 'manual');
   assert.equal(h.preferences.get('mode:s2'), 'auto');
 });
@@ -180,7 +180,7 @@ test('resume restores each selected session mode and ignores a process-wide over
   h.clear('s2');
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step({ ...step, turnId: 't2' }));
-  assert.equal(h.requests[0].model, 'claude-opus-5-5');
+  assert.equal(h.requests[0].model, 'claude-opus-5-6');
   assert.equal(h.view().mode, 'auto');
   await h.event('session.end', { reason: 'resume' });
   h.clear('s1');
@@ -208,10 +208,10 @@ test('the first turn of a session switches on one classifier answer', async () =
     [
       'claude-haiku-5-5',
       jevResponse('medium', { micro: 0, low: 0.05, medium: 0.95, high: 0, uncertain: 0 }),
-      ['claude-opus-5-5', 'medium', 'upgrade'],
+      ['claude-opus-5-6', 'medium', 'upgrade'],
     ],
     [
-      'claude-opus-5-5',
+      'claude-opus-5-6',
       jevResponse('micro', { micro: 0.999, low: 0.001, medium: 0, high: 0, uncertain: 0 }),
       ['claude-haiku-5-5', 'medium', 'downgrade'],
     ],
@@ -228,10 +228,10 @@ test('the first turn of a session switches on one classifier answer', async () =
 test('a fresh session starts Auto on a model some route runs and Manual on any other', async () => {
   // With activity routing on, the default, Sonnet runs the code cell at low; with it off only the tier routes count.
   for (const [model, file, mode, effort] of [
-    ['claude-opus-5-5', {}, 'auto', 'medium'],
+    ['claude-opus-5-6', {}, 'auto', 'medium'],
     ['claude-haiku-5-5', {}, 'auto', 'high'],
-    ['claude-sonnet-5-5', {}, 'auto', 'high'],
-    ['claude-sonnet-5-5', { activityRouting: 'off' }, 'manual', 'low'],
+    ['claude-sonnet-5-6', {}, 'auto', 'high'],
+    ['claude-sonnet-5-6', { activityRouting: 'off' }, 'manual', 'low'],
     ['claude-fable-5-1', {}, 'manual', 'low'],
   ]) {
     const h = harness();
@@ -248,10 +248,10 @@ test('a fresh session starts Auto on a model some route runs and Manual on any o
 test('a fresh session on a model no tier routes to says why routing starts off, until the mode changes', async () => {
   const h = harness();
   h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
-  h.model('claude-sonnet-5-5');
+  h.model('claude-sonnet-5-6');
   await start(h);
   const line = (await band(h)).line;
-  assert.match(line, /^○ Sonnet 5\.5 +routing off +not a routing tier/);
+  assert.match(line, /^○ Sonnet 5\.6 +routing off +not a routing tier/);
   await h.event('command.run', { command: 'router', args: 'on' });
   assert.doesNotMatch((await band(h)).line, /not a routing tier/);
 });
@@ -280,7 +280,7 @@ test('subagents preserve their resolved model and never replace main metrics', a
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
   const before = structuredClone(h.view());
-  for (const model of ['claude-haiku-4-5', 'claude-sonnet-5-5']) {
+  for (const model of ['claude-haiku-4-5', 'claude-sonnet-5-6']) {
     await drain(h.step({ ...step, agentId: 'worker', model, effort: 'low' }));
     assert.equal(h.requests.at(-1).model, model);
     assert.equal(h.requests.at(-1).effort, 'low');
@@ -312,13 +312,13 @@ test('Manual requests refresh main metrics without rewriting models or effort', 
   await h.event('command.run', { command: 'router', args: 'pin micro' });
   await drain(h.step(step));
   assert.equal(h.view().actualModel, 'claude-haiku-4-5');
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   await h.event('config.set', { key: 'model', origin: { kind: 'user' } });
-  const manual = { ...step, turnId: 'manual', model: 'claude-opus-5-5', effort: 'low' };
+  const manual = { ...step, turnId: 'manual', model: 'claude-opus-5-6', effort: 'low' };
   await drain(
     h.step(manual, {
       usage: {
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         input_tokens: 300,
         cache_read_input_tokens: 500,
         cache_creation_input_tokens: 200,
@@ -426,10 +426,10 @@ test('a billed substitute keeps the rest of the turn native and the next turn ro
   assert.deepEqual(
     h.requests.map((r) => [r.turnId, r.index, r.model]),
     [
-      ['t1', 0, 'claude-opus-5-5'],
+      ['t1', 0, 'claude-opus-5-6'],
       ['t1', 1, step.model],
-      ['t2', 0, 'claude-opus-5-5'],
-      ['t2', 1, 'claude-opus-5-5'],
+      ['t2', 0, 'claude-opus-5-6'],
+      ['t2', 1, 'claude-opus-5-6'],
     ],
   );
 });
@@ -446,7 +446,7 @@ test('a compaction inside a turn keeps its pin and a native fallback for the rem
   await drain(h.step({ ...step, index: 3, model: 'claude-haiku-4-5' }));
   assert.deepEqual(
     h.requests.map((r) => r.model),
-    ['claude-opus-5-5', 'claude-opus-5-5', 'claude-haiku-4-5', 'claude-haiku-4-5'],
+    ['claude-opus-5-6', 'claude-opus-5-6', 'claude-haiku-4-5', 'claude-haiku-4-5'],
   );
 });
 
@@ -455,11 +455,11 @@ test('the engine echoing our routed model is not a fallback but a third model is
   await start(h);
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
-  await drain(h.step({ ...step, index: 1, model: 'claude-opus-5-5' }));
+  await drain(h.step({ ...step, index: 1, model: 'claude-opus-5-6' }));
   await drain(h.step({ ...step, index: 2, model: 'claude-haiku-4-5' }));
   assert.deepEqual(
     h.requests.map((r) => r.model),
-    ['claude-opus-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
+    ['claude-opus-5-6', 'claude-opus-5-6', 'claude-haiku-4-5'],
   );
   assert.equal(h.view().reason, 'native-fallback');
 });
@@ -525,7 +525,7 @@ test('a /model change before routing starts replaces the seeded route, so Auto d
 const modelSwitch = (source) => ({
   hook_event_name: 'PostModelSwitch',
   from_model: step.model,
-  to_model: 'claude-opus-5-5',
+  to_model: 'claude-opus-5-6',
   requested_model: 'opus',
   source,
 });
@@ -539,12 +539,12 @@ for (const [source, mode] of [
   test(`a '${source}' model switch with no /model command leaves the session ${mode}`, async () => {
     const h = harness();
     await start(h);
-    h.model('claude-opus-5-5');
+    h.model('claude-opus-5-6');
     await h.event('classic.PostModelSwitch', modelSwitch(source));
     assert.equal(h.view().mode, mode);
     assert.equal(h.preferences.get('mode:s1'), mode === 'manual' ? 'manual' : undefined);
     if (mode === 'manual') {
-      assert.equal(h.view().nativeModel, 'claude-opus-5-5');
+      assert.equal(h.view().nativeModel, 'claude-opus-5-6');
       assert.equal(h.view().reason, 'model selected manually');
     }
   });
@@ -587,8 +587,8 @@ test('/model with a gateway id in any case turns routing off on that model, and 
 
 for (const [running, args] of [
   ['claude-haiku-4-5', 'haiku'],
-  ['claude-opus-5-5', 'opus[1m]'],
-  ['claude-opus-5-5[1m]', 'opus'],
+  ['claude-opus-5-6', 'opus[1m]'],
+  ['claude-opus-5-6[1m]', 'opus'],
 ])
   test(`a declined /model ${args} on ${running} leaves routing on: the name is another model`, async () => {
     const h = harness();
@@ -600,7 +600,7 @@ for (const [running, args] of [
 
 test('/model opus[1m] and a dated id name the model the session runs', async () => {
   for (const [running, args] of [
-    ['claude-opus-5-5[1m]', 'opus[1m]'],
+    ['claude-opus-5-6[1m]', 'opus[1m]'],
     ['claude-haiku-5-5-20260901', 'haiku'],
   ]) {
     const h = harness();
@@ -643,7 +643,7 @@ test('a confirmed /model <name> turns routing off and shows the new model before
   await h.event('classic.PostModelSwitch', modelSwitch('command'));
   assert.equal(h.view().mode, 'manual');
   assert.equal(h.view().reason, 'model selected manually');
-  assert.equal(h.view().nativeModel, 'claude-opus-5-5');
+  assert.equal(h.view().nativeModel, 'claude-opus-5-6');
 });
 
 test('a plugin-run /model after one the person cancelled stays Auto', async () => {
@@ -658,7 +658,7 @@ test('a plugin-run /model after one the person cancelled stays Auto', async () =
 test('a plugin-run /model stays Auto though the engine reports the switch as a command', async () => {
   const h = harness();
   await start(h);
-  h.model('claude-opus-5-5');
+  h.model('claude-opus-5-6');
   await h.event('command.run', { command: 'model', origin: { kind: 'plugin' } });
   await h.event('classic.PostModelSwitch', modelSwitch('command'));
   assert.equal(h.view().mode, 'auto');
@@ -667,13 +667,13 @@ test('a plugin-run /model stays Auto though the engine reports the switch as a c
 test('clear after a manual /model choice on a non-baseline model starts Auto', async () => {
   const h = harness();
   await start(h);
-  await switchModel(h, 'claude-opus-5-5');
+  await switchModel(h, 'claude-opus-5-6');
   assert.equal(h.preferences.get('mode:s1'), 'manual');
   await h.event('session.end', { reason: 'clear' });
   h.clear('s2');
   const pinned = await h.event('command.run', { command: 'router', args: 'pin micro' });
   assert.match(pinned.text, /pinned for the next turn/);
-  await drain(h.step({ ...step, turnId: 't2', model: 'claude-opus-5-5' }));
+  await drain(h.step({ ...step, turnId: 't2', model: 'claude-opus-5-6' }));
   assert.equal(h.view().mode, 'auto');
   assert.equal(h.view().pendingPin, null);
   assert.equal(h.preferences.get('mode:s2'), 'auto');
@@ -718,7 +718,7 @@ test('a substituted reply is not counted as the requested tier, and its usage is
   await h.event('turn.complete', { turnId: step.turnId });
   const cells = Object.keys(summarize(readUsage(h.preferences.get('usage:v1:s1')), { from: null, to: null }).cells);
   assert.equal(cells.length, 1);
-  assert.match(cells[0], /^balanced\|none\|none\|claude-sonnet-5-5@/);
+  assert.match(cells[0], /^balanced\|none\|none\|claude-sonnet-5-6@/);
 });
 
 test('a 1.1 router.json makes routing unavailable and points to the migration script', async () => {
@@ -730,7 +730,7 @@ test('a 1.1 router.json makes routing unavailable and points to the migration sc
 });
 
 const HIGH = jevResponse('high', { high: 0.99, medium: 0.01 });
-const opus = { ...step, model: 'claude-opus-5-5' };
+const opus = { ...step, model: 'claude-opus-5-6' };
 const sentModels = (h) => h.requests.map((r) => `${r.model}@${r.effort}`);
 
 test('settings that cannot be read pass the step through as Claude Code built it', async () => {
@@ -769,7 +769,7 @@ test('a transcript that cannot be read passes the first step through, and the ne
   await drain(h.step(opus));
   h.messages(async () => [user('One edit.')]);
   await drain(h.step({ ...opus, index: 1 }));
-  assert.deepEqual(sentModels(h), ['claude-opus-5-5@medium', 'claude-opus-5-5@xhigh']);
+  assert.deepEqual(sentModels(h), ['claude-opus-5-6@medium', 'claude-opus-5-6@xhigh']);
 });
 
 test('a decision that throws passes its step through and is made again at the next step', async () => {
@@ -784,7 +784,7 @@ test('a decision that throws passes its step through and is made again at the ne
   await drain(h.step(opus));
   h.$.state.set = set;
   await drain(h.step({ ...opus, index: 1 }));
-  assert.deepEqual(sentModels(h), ['claude-opus-5-5@medium', 'claude-opus-5-5@xhigh']);
+  assert.deepEqual(sentModels(h), ['claude-opus-5-6@medium', 'claude-opus-5-6@xhigh']);
 });
 
 test('a shadow decision that throws passes its step through and leaves the trace incomplete', async () => {
@@ -878,7 +878,7 @@ test('a saved mode that cannot be read starts the session by the start rule and 
   await start(h);
   assert.equal(h.view().mode, 'auto');
   await drain(h.step(opus));
-  assert.deepEqual(sentModels(h), ['claude-opus-5-5@xhigh']);
+  assert.deepEqual(sentModels(h), ['claude-opus-5-6@xhigh']);
   assert.equal(Map.prototype.get.call(h.preferences, 'mode:s1'), 'manual');
 });
 

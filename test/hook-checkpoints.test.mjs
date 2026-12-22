@@ -88,7 +88,7 @@ test('a continuation switch retires old evidence before a concurrent write can l
   await h.event('turn.start', { turnId: step.turnId, text: 'Synthetic task' });
   await drain(h.step(step));
   assert.equal(h.loop().switchedAt.historyCursor, 1);
-  assert.equal(h.requests[0].model, 'claude-opus-5-5');
+  assert.equal(h.requests[0].model, 'claude-opus-5-6');
   h.settings({ availableModels: ['sonnet'] });
   h.messages(async () => [
     user('One edit.'),
@@ -102,7 +102,7 @@ test('a continuation switch retires old evidence before a concurrent write can l
       return {};
     }),
   );
-  assert.equal(h.requests[1].model, 'claude-sonnet-5-5');
+  assert.equal(h.requests[1].model, 'claude-sonnet-5-6');
   assert.equal(h.loop().requests, 1, 'the reply lost the write');
   assert.equal(h.loop().switchedAt.historyCursor, null);
 });

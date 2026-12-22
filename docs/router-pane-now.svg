@@ -36,7 +36,7 @@
 <path d="M893.7 96V115" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 115V134" fill="none" stroke="#7c7c7c"/>
 <text x="55.2" y="129" fill="#e0708a" xml:space="preserve">▂▄▆█</text>
-<text x="102.0" y="129" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.5 · xhigh</text>
+<text x="102.0" y="129" fill="#d0d0d0" font-weight="700" xml:space="preserve">Opus 5.6 · xhigh</text>
 <text x="226.8" y="129" fill="#7c7c7c" xml:space="preserve"> · plan</text>
 <text x="304.8" y="129" fill="#d77757" font-style="italic" xml:space="preserve">code</text>
 <text x="336.0" y="129" fill="#d0d0d0" xml:space="preserve"> 84%</text>
@@ -72,36 +72,36 @@
 <path d="M27.9 286V305" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="300" fill="#7c7c7c" xml:space="preserve">15:19        </text>
 <text x="141.0" y="300" fill="#d7af5f" xml:space="preserve">◆</text>
-<text x="156.6" y="300" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · repeated failure · xhigh · 68 s · ≈$0.40 · switched after a…</text>
+<text x="156.6" y="300" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.6 · repeated failure · xhigh · 68 s · ≈$0.40 · switched after a…</text>
 <rect x="804.0" y="286" width="78.0" height="18" rx="4" fill="#2e3340"/>
 <text x="804.0" y="300" fill="#d0d0d0" xml:space="preserve">[ Advice ]</text>
 <path d="M893.7 286V305" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 305V324" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="319" fill="#7c7c7c" xml:space="preserve">15:32        </text>
 <text x="141.0" y="319" fill="#7c7c7c" xml:space="preserve">◆</text>
-<text x="156.6" y="319" fill="#7c7c7c" xml:space="preserve">skipped Opus 5.5 · hard prompt · xhigh · switch cheaper than advice</text>
+<text x="156.6" y="319" fill="#7c7c7c" xml:space="preserve">skipped Opus 5.6 · hard prompt · xhigh · switch cheaper than advice</text>
 <path d="M893.7 305V324" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 324V343" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="338" fill="#7c7c7c" xml:space="preserve">15:41        </text>
 <text x="141.0" y="338" fill="#d7af5f" xml:space="preserve">◆</text>
-<text x="156.6" y="338" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 18 s · consultation stopped while waiting</text>
+<text x="156.6" y="338" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.6 · hard prompt · xhigh · 18 s · consultation stopped while waiting</text>
 <path d="M893.7 324V343" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 343V362" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="357" fill="#7c7c7c" xml:space="preserve">15:48        </text>
 <text x="141.0" y="357" fill="#d7af5f" xml:space="preserve">◆</text>
-<text x="156.6" y="357" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 71 s · ≈$0.34 · advice did not reach the prompt</text>
+<text x="156.6" y="357" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.6 · hard prompt · xhigh · 71 s · ≈$0.34 · advice did not reach the prompt</text>
 <path d="M893.7 343V362" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 362V381" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="376" fill="#7c7c7c" xml:space="preserve">15:52        </text>
 <text x="141.0" y="376" fill="#87d787" xml:space="preserve">◆</text>
-<text x="156.6" y="376" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.5 · hard prompt · xhigh · 71 s · ≈$0.34 · no stronger model ran</text>
+<text x="156.6" y="376" fill="#7c7c7c" xml:space="preserve">consulted Opus 5.6 · hard prompt · xhigh · 71 s · ≈$0.34 · no stronger model ran</text>
 <path d="M893.7 362V381" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 381V400" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="395" fill="#7c7c7c" xml:space="preserve">every row: /router decisions</text>
 <path d="M893.7 381V400" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 400V419" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="414" fill="#5fafd7" font-weight="700" xml:space="preserve">ADVICE</text>
-<text x="86.4" y="414" fill="#7c7c7c" xml:space="preserve"> · Opus 5.5 · 15:52 · unchecked  </text>
+<text x="86.4" y="414" fill="#7c7c7c" xml:space="preserve"> · Opus 5.6 · 15:52 · unchecked  </text>
 <rect x="343.8" y="400" width="70.2" height="18" rx="4" fill="#2e3340"/>
 <text x="343.8" y="414" fill="#d0d0d0" xml:space="preserve">[ Close ]</text>
 <path d="M893.7 400V419" fill="none" stroke="#7c7c7c"/>
@@ -156,7 +156,7 @@
 <text x="102.0" y="661" fill="#d0d0d0" xml:space="preserve"> ≈$6.45</text>
 <text x="172.2" y="661" fill="#5fafd7" xml:space="preserve">████████████████</text>
 <text x="312.6" y="661" fill="#87d787" xml:space="preserve">−$4.17</text>
-<text x="359.4" y="661" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.5 · xhigh</text>
+<text x="359.4" y="661" fill="#7c7c7c" xml:space="preserve"> vs Opus 5.6 · xhigh</text>
 <path d="M893.7 647V666" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 666V685" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="680" fill="#d0d0d0" xml:space="preserve">  agents</text>

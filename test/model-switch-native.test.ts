@@ -16,7 +16,7 @@ test('a picker or SDK model switch turns routing off; a fallback or resume does 
   });
   on('fs.exists', () => ({ value: false }));
   on('session.id', () => ({ value: 'model-switch' }));
-  on('session.model', () => ({ value: 'claude-opus-5-5' }));
+  on('session.model', () => ({ value: 'claude-opus-5-6' }));
   on('session.cwd', () => ({ value: '/fixture/project' }));
   on('session.version', () => ({ value: { version: MIN_CLAUDE_CODE } }));
   on('ui.log', () => ({ value: undefined }));
@@ -25,8 +25,8 @@ test('a picker or SDK model switch turns routing off; a fallback or resume does 
   for (const source of ['auto', 'resume', 'picker', 'sdk'] as const) {
     state.clear();
     await $.classic.PostModelSwitch({
-      from_model: 'claude-sonnet-5-5',
-      to_model: 'claude-opus-5-5',
+      from_model: 'claude-sonnet-5-6',
+      to_model: 'claude-opus-5-6',
       requested_model: 'opus',
       source,
       context_tokens: 0,

@@ -39,7 +39,7 @@ async function run(args) {
 }
 
 // 40 continuations on one model, 1 minute apart: the first half hits, the second half misses.
-const M = 'claude-sonnet-5-5';
+const M = 'claude-sonnet-5-6';
 const chain = Array.from({ length: 40 }, (_, i) => {
   const prompt = 10000 + i * 100;
   return i < 20 ? line(`a${i}`, M, i, prompt, 100) : line(`a${i}`, M, i, 0, prompt);
@@ -49,14 +49,14 @@ test('providers counts hits and misses of continuations by gap', async () => {
   const root = fixture(chain);
   const { code, text } = await run(['providers', root]);
   assert.equal(code, 0);
-  assert.match(text, /^claude-sonnet-5-5 \| p1 \| 40 \|/m);
-  assert.match(text, /^claude-sonnet-5-5 \| {2}\| 19\/39 m20 \|/m);
+  assert.match(text, /^claude-sonnet-5-6 \| p1 \| 40 \|/m);
+  assert.match(text, /^claude-sonnet-5-6 \| {2}\| 19\/39 m20 \|/m);
 });
 
 test('returns reports a return whose old prefix was not read', async () => {
   const root = fixture([
     line('r1', M, 0, 0, 20000),
-    line('r2', 'claude-opus-5-5', 1, 0, 20000),
+    line('r2', 'claude-opus-5-6', 1, 0, 20000),
     line('r3', M, 2, 0, 20000),
   ]);
   const { text } = await run(['returns', root]);
