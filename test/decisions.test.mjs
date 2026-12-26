@@ -748,6 +748,30 @@ test('the largest shadow proposal a row can hold stays under 1.2 KB', () => {
   assert.ok(JSON.stringify(row.alt).length <= 1200, String(JSON.stringify(row.alt).length));
 });
 
+test('an auto row keeps why routes were refused within 500 added bytes, and a row from before still reads', () => {
+  const route = `${'m'.repeat(64)}@session`;
+  const auto = { demand: 2.5, reason: 'classifier', outcome: 'no-route', move: 'no-route-native' };
+  const refusals = {
+    incumbentCap: 2.5,
+    blocked: Array.from({ length: 3 }, () => ({ route, reasons: ['context-full', 'cash-cap'] })),
+    routes: [999, 999, 999],
+    profile: `${'p'.repeat(24)}.ffffffff`,
+  };
+  const advice = { choice: 'high', probabilities: { micro: 0.251, low: 0.251, medium: 0.251, high: 0.251 } };
+  const rowOf = (extra) =>
+    decisionRow({ at: T, kind: 'start', engine: 'auto', advice, decision: { ...decision, auto, refusals: extra } });
+  const row = rowOf(refusals);
+  const [stored] = readDecisions({ version: 1, since: T, rows: [row] }).rows;
+  assert.deepEqual(stored.auto, row.auto);
+  assert.deepEqual([stored.auto.tiers, stored.auto.routes], [[0.25, 0.25, 0.25, 0.25], refusals.routes]);
+  const { tiers, routes, blocked, incumbentCap, profile, ...old } = row.auto;
+  const [before] = readDecisions({ version: 1, since: T, rows: [{ ...row, auto: old }] }).rows;
+  assert.deepEqual(before.auto, old);
+  assert.doesNotMatch(decisionLines([before])[0], /refused|classifier/);
+  const added = JSON.stringify(row.auto).length - JSON.stringify(old).length;
+  assert.ok(added <= 500, String(added));
+});
+
 test('reviews whose would-serve route changed stay separate rows', () => {
   const review = (serve) =>
     decisionRow({ at: T, kind: 'review', decision, engine: 'shadow', alt: { route: 'sonnet@high', serve } });

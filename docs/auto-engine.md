@@ -291,6 +291,20 @@ Normally, `same-route` accepts the new demand without a switch. In effort-first 
 
 The catalog fingerprint covers `models`, `policy`, `cache`, `activityRouting`, `autoTuning` and the allowed aliases. A hold, cache warmth and a response's dated model ID do not count as a catalog change.
 
+## Auto rows
+
+A `start`, `review` or `observed` decision row of an `auto` turn carries `auto`: the demand, the target and the move (see [Shadow rows](#shadow-rows) for those names), then what says why routes were not taken:
+
+| Field | Meaning |
+| --- | --- |
+| `tiers` | The classifier's probability for `micro`, `low`, `medium` and `high`, in that order. Left out when the row asked the classifier nothing |
+| `routes` | Counts of the profile's routes: rated, unrated and excluded by a hard constraint. An excluded route also counts as rated or unrated |
+| `incumbentCap` | The capability of the current route, if rated |
+| `blocked` | Up to three excluded routes that meet the requirement, cheapest first, with reasons. A route excluded only for its effort is not listed |
+| `profile` | The provider name and a hash of the model aliases and IDs. It contains no path |
+
+Rows written by an earlier version have none of these fields. `/router decisions` prints them except `profile`.
+
 ## Shadow rows
 
 In `shadow` the table serves the turn. The hook also asks the engine for one proposal against the route that really runs. The proposal keeps its own demand state in `loop.shadow`. It keeps no route history.

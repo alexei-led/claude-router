@@ -441,7 +441,7 @@ The main estimate covers priced main replies in completed turns. It excludes pen
 
 For a held tier or activity move the row shows the mass and the bar it compared: `(upgrade-pending 52% vs bar 79%)`. A held move waits for a second vote or a checkpoint. A review that changes nothing joins the row before it: `3 checks until 19:18:12`.
 
-Each session keeps its newest 60 rows. A turn keeps at most 10 and drops unchanged-route reviews and tool-based checks before route switches. **Delete history** removes them all. For `auto`, rows show demand, target, outcome and a conditional cost estimate, not measured savings. For the reasons and moves, see [Every decision](routing.md#every-decision) and [Changes during a task](routing.md#changes-during-a-task).
+Each session keeps its newest 60 rows. A turn keeps at most 10 and drops unchanged-route reviews and tool-based checks before route switches. **Delete history** removes them all. For `auto`, rows show demand, target, outcome and a conditional cost estimate, not measured savings. They also show why routes were not taken, such as `refused opus@high (context-full)`: see [Auto rows](auto-engine.md#auto-rows). For the reasons and moves, see [Every decision](routing.md#every-decision) and [Changes during a task](routing.md#changes-during-a-task).
 
 The router checks the route again while a task runs. Prompts that continue a task, tool edits and background reviews can move it. The band then shows the move, such as `↑ code`, or what it waits for, such as `… cheaper after a check`.
 

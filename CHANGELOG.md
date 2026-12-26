@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### Changes
+
+- `/router decisions` now shows why Auto did not take a route: the routes it refused and the reason, how many routes are rated, unrated and excluded, and the classifier's probability for each tier.
+
 ### Fixes
 
 - "invalid router configuration" now names the router file and the setting that failed, and says when an unknown key may mean that your installed plugin is older than the file. It never shows a value from the file, and the `migrate-config` script no longer prints part of a file that is not JSON.
+- A turn with no eligible route now says so in plain words instead of `no-route-native`.
 - A sleeping computer, a refused or lost connection, a DNS or a certificate error no longer makes Router hold a healthy model out and move your task to another one. After a sleep or a lost connection Router continues the turn; for the others, check your network and prompt again.
 
 ## 2.1.1 (2026-12-22)
