@@ -165,6 +165,7 @@ for (const text of [
   '{"user":"a","password":"a\\"b"}',
   '    client-key-data: LS0tsynthetic',
   '    client-certificate-data: LS0tsynthetic',
+  '    client-key-data:\n      LS0tsynthetic',
   'Server=db;User Id=a;Password=x;',
   'DefaultEndpointsProtocol=https;AccountKey=abc==',
   'machine host login me password x',

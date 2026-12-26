@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildRequest } from '../lib/classifier-apis.mjs';
 import { loadConfig } from '../lib/config.mjs';
-import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
-import { namedFiles } from '../lib/handoff.mjs';
+import { DECISIONS_PREFIX, decisionRow } from '../lib/decisions.mjs';
+import { namedFiles, withoutMicro } from '../lib/handoff.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
@@ -293,10 +293,17 @@ test('a replay trace keeps the classifier answer beside the one that routed', as
   assert.deepEqual([advice.choice, advice.own.choice], ['low', 'micro']);
 });
 
+test('an auto row shows only the shares the classifier gave, not the ones counted for an unread document', () => {
+  const advice = withoutMicro({ choice: 'micro', probabilities: { micro: 0.9, low: 0.08, medium: 0.02, high: 0 } });
+  const row = decisionRow({ at: 1, kind: 'start', engine: 'auto', advice, decision: { auto: { demand: 1 } } });
+  assert.deepEqual([row.cls, row.auto.tiers], ['micro', [0.9, 0.08, 0.02, 0]]);
+});
+
 test('a file is named by its extension, without the punctuation and line number around it', () => {
   assert.deepEqual(namedFiles('See `@./docs/plan.md`, lib/a.mjs:12:3 and .env; not https://x.dev/a.md, e.g. v1.2.'), [
     'docs/plan.md',
     'lib/a.mjs',
     '.env',
   ]);
+  assert.deepEqual(namedFiles('read docs/plan.md:10:3-12:4'), ['docs/plan.md']);
 });

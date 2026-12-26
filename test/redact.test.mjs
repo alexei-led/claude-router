@@ -31,6 +31,11 @@ for (const [name, token] of [
 }
 
 for (const [input, expected] of [
+  [
+    '{"client-certificate-data":"QQ==","header":"Bearer 0123456789abcdef"}',
+    '{"client-certificate-data":[redacted],"header":"Bearer [redacted]"}',
+  ],
+  ['client-key-data: >-\n  LS0tsynthetic\nname: a', 'client-key-data: [redacted]\nname: a'],
   ['Authorization: Basic fake-fixture\r\nAccept: text/plain', 'Authorization: [redacted]\r\nAccept: text/plain'],
   ['{"Authorization": "Basic dXNlcjpwYXNz"}', '{"Authorization": [redacted]'],
   ["{'Authorization': 'Token abc'}", "{'Authorization': [redacted]"],
