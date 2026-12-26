@@ -108,7 +108,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 
 ### Target
 
-`selectTarget` picks from the routes that pass, less [what Router never picks by itself](routing.md#what-router-never-picks-by-itself): first Fable, then `max` outside GLM, Kimi, DeepSeek and MiniMax. A pair that a written route names, and the current route, stay. A filter that would leave nothing but what it removes is not applied. These are not hard constraints: **Candidates** lists such a route with the label `not auto-picked`. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
+`selectTarget` picks from the routes that pass, less [what Router never picks by itself](routing.md#what-router-never-picks-by-itself): first Fable, then `max` outside GLM, Kimi, DeepSeek and MiniMax. A pair that a written route names, under any alias of the model, and the current route stay. A filter that would leave nothing but what it removes is not applied. These are not hard constraints: **Candidates** lists such a route with the label `not auto-picked`. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
 
 | Outcome | Selected route |
 | --- | --- |
@@ -136,7 +136,7 @@ A target reason says what narrowed the choice:
 
 #### A held model
 
-A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than every model of the remaining rated routes, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise the strongest rated route stands.
+A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than the model of every remaining rated route, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise, and when a rated model declares no `strength`, the highest rated route stands.
 
 #### Unrated routes on an escalation
 
