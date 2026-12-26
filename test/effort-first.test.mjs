@@ -302,7 +302,7 @@ const on = (activity, level, p = 0.99, extra = {}) => {
 const closed = { facts: { dwellAllowed: false } };
 const review = { facts: { midTurn: true }, wireHold: true };
 const by = (code, docs) => ({ code, docs, default: code });
-for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1000, state, upgradeVotes = 1 } of [
+for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1000, state, votes = 1 } of [
   {
     name: 'a drop held by a gate still lowers the effort of a route rated no higher than it',
     models: { opus: { medium: 2, xhigh: by(3, 2) } },
@@ -331,7 +331,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     from: high,
     to: { model: 'sonnet', effort: 'xhigh' },
     state: initialAutoState({ demand: 2, routedDemand: 3 }),
-    upgradeVotes: 2,
+    votes: 2,
     turns: [on('code', 'medium', 0.85, closed), on('docs', 'high'), on('docs', 'high'), on('docs', 'high')],
   },
   {
@@ -425,6 +425,18 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
       on('code', 'medium'),
     ],
   },
+  ...[1, 2].map((votes) => ({
+    name: `a review on a held tool step leaves a move that needs a lower effort to the next turn, at ${votes} votes`,
+    models: { sonnet: { xhigh: by(3, 1) }, opus: { medium: 2, xhigh: 3 } },
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: low,
+    votes,
+    turns: [
+      on('code', 'medium', 0.99, closed),
+      on('docs', 'medium', 0.99, { facts: { ...closed.facts, ...review.facts }, wireHold: true }),
+      on('docs', 'medium'),
+    ],
+  })),
   {
     name: 'an answer counted for one demand does not count for a higher one',
     models: { sonnet: { low: by(1, 2) }, opus: { xhigh: 3 } },
@@ -446,7 +458,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
 ])
   test(name, () => {
     const base = fixture({ mode });
-    base.config.policy = { ...base.config.policy, upgradeVotes };
+    base.config.policy = { ...base.config.policy, upgradeVotes: votes, downgradeVotes: votes };
     const spec = (alias) => {
       const known = {
         ...base.config.models[alias],
