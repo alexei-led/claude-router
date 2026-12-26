@@ -436,6 +436,13 @@ function createRouter(options) {
       /** @type {{turnId:string, key:string, was:import('../lib/failover.mjs').Hold, since:number} | null} */ (null),
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
+    // A person's prompt queued over a running turn (noteDelivery). Claude Code sends a new effort on the step that
+    // carries it, so that step has no wire hold. `sdk` keeps the texts an SDK host queued: their rows name no origin.
+    queued: {
+      sdk: /** @type {string[]} */ ([]),
+      delivered: false,
+      step: /** @type {{turnId:string, index:number} | null} */ (null),
+    },
     firstEffort:
       /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, attempt?:number, startupSpent?:boolean, suspended?:boolean} | null} */ (
         null
@@ -723,6 +730,7 @@ function traceRequest(router, e, turn, request, mode, loop) {
       engineEffort: e.effort,
       mode,
       messageCount: e.messageCount,
+      ...(carriesInput(router, e) ? { queued: true } : {}),
       reviewedAt: loop.reviewedAt,
       observedFrom: loop.observedFrom,
       operations: router.traceOperations.get(e.turnId) ?? [],
@@ -2440,10 +2448,14 @@ const FIRST = { ...LOOP, id: 'first' };
 async function rememberFirstEffort($, router, request, send) {
   if (!send.current() || send.wire?.live() === false) return;
   router.lastServedEffort = null;
-  if (request.index !== 0 || send.preserveFirst) return;
+  if (send.preserveFirst) return;
+  // A later step with queued input replaces the pair this turn's tool steps keep; one never recorded stays unknown.
+  const kept = router.firstEffort;
+  const queued = carriesInput(router, request) && kept?.sessionId === send.sessionId && kept.turnId === request.turnId;
+  if (request.index !== 0 && !queued) return;
   const first = {
     sessionId: send.sessionId,
-    attempt: send.firstAttempt,
+    attempt: queued ? kept.attempt : send.firstAttempt,
     startupSpent: Boolean(send.wire?.authorized || send.startupSpent),
     turnId: request.turnId,
     model: request.model,
@@ -2544,6 +2556,7 @@ function rememberServedEffort(router, turnId, request, response) {
 function nativeObservation(router, send, request) {
   const cfg = send.autoConfig;
   if (!cfg?.effortPerMessage || !(request.index > 0) || !takesEffortPerMessage(request.model)) return request;
+  if (carriesInput(router, request)) return request;
   const first = router.firstEffort;
   if (first?.sessionId !== send.sessionId || first?.turnId !== request.turnId) return { ...request, effort: null };
   return observedNativePair(cfg, request, wireHoldFor(router, cfg, request));
@@ -3154,7 +3167,24 @@ function holdStepEffort(router, cfg, e, loop) {
 
 // The same hold as the trace records it, so replay holds the effort the live step did.
 const wireHoldFor = (router, cfg, e) =>
-  wireHoldOf(cfg, { index: e.index, turnId: e.turnId, first: router.firstEffort });
+  wireHoldOf(cfg, {
+    index: e.index,
+    turnId: e.turnId,
+    first: router.firstEffort,
+    queued: carriesInput(router, e),
+  });
+
+const carriesInput = (router, e) => router.queued.step?.turnId === e.turnId && router.queued.step.index === e.index;
+
+// The row of a queued prompt as it enters a running turn, before the step that carries it. A task notification or
+// another session's message is delivered the same way and keeps the hold: only a person's text counts.
+function noteDelivery(router, e) {
+  if (e.agentId || e.message.name !== 'queued_command') return;
+  const kind = originKind(e.origin);
+  const carries = (text) => e.message.content.some((block) => block.text?.includes(text));
+  if (kind === 'composer' || kind === 'bridge' || (kind === 'unclassified' && router.queued.sdk.some(carries)))
+    router.queued.delivered = true;
+}
 
 // A tool continuation whose turn shows stronger work than its route was chosen for moves up once (observedMove). Only
 // tool calls after the last applied review count (`loop.observedFrom`): the review judged the ones before. The
@@ -3711,6 +3741,7 @@ async function startTurn($, router, e) {
   const epoch = ++router.goalEpoch;
   router.goalTurnId = e.turnId;
   router.mainTurnId = e.turnId;
+  router.queued = { sdk: [], delivered: false, step: null };
   if (!(await ensureInitialized($, router)) || router.sessionEpoch !== sessionEpoch) return;
   await fixTurnConfig($, router, e.turnId, sessionEpoch);
   if (router.sessionEpoch !== sessionEpoch) return;
@@ -4893,6 +4924,7 @@ async function submitPrompt($, router, e, next) {
     router.consultSerial++;
     const waiting = router.consultRunning;
     if (waiting) skipConsult(router, waiting.display.id);
+    if (kind === 'sdk' && e.turnId) router.queued.sdk.push(e.text.trim());
   }
   const early = await earlyConsult($, router, e, next, kind).catch(() => null);
   const ready = early?.live() ? early : null;
@@ -6315,6 +6347,7 @@ async function endSession($, router) {
   router.intentWrites++;
   router.lastServedEffort = null;
   router.firstEffort = null;
+  router.queued = { sdk: [], delivered: false, step: null };
   for (const controller of router.controllers) controller.abort();
   router.decisions.clear();
   clearGoal(router);
@@ -8239,6 +8272,10 @@ export function register(on, options) {
   });
 
   on('prompt.submit', ($, e, next) => submitPrompt($, router, e, next));
+  on('session.append', { door: 'delivery' }, (_$, e, next) => {
+    noteDelivery(router, e);
+    return next(e);
+  });
   on('classic.PostToolBatch', ($, e, next) => postConsultBatch($, router, e, next));
 
   // A hook failure spawns the agent as Claude Code would; next(e) replays a spawn already made.
@@ -8246,6 +8283,10 @@ export function register(on, options) {
 
   // A hook failure before the request goes out sends it as Claude Code built it; once it went out, no step sends twice.
   on('turn.step', async function* ($, e, next) {
+    if (!e.agentId && router.queued.delivered) {
+      router.queued.delivered = false;
+      router.queued.step = { turnId: e.turnId, index: e.index };
+    }
     let sent = false;
     const blocked = new Error('No eligible model: this routing mode excludes the requested model.');
     const excluded = (request) => excludesMainRequest(router, send, request);
