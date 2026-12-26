@@ -189,6 +189,17 @@ test('shadow proposals roundtrip only numeric facts and bounded identifiers, in 
   }
 });
 
+test('a stand-in over the credits cap survives storage and is listed with its cost', () => {
+  const over = { ...decision, reason: 'model-held', overCapUsd: 2.4001 };
+  for (const row of [
+    decisionRow({ at: T, kind: 'start', decision: over }),
+    failureRow({ at: T, failure: 'availability', route: 'claude-sonnet-5-6@high', overCapUsd: over.overCapUsd }),
+  ]) {
+    const [stored] = readDecisions({ version: 1, since: T, rows: [row] }).rows;
+    assert.match(decisionLines([stored])[0] ?? '', / {2}over cashCapUsd ≈\$2\.40$/);
+  }
+});
+
 test('a cash-capped outcome survives storage and is listed for shadow and auto rows', () => {
   const proposal = { demand: 3, outcome: 'cash-capped', route: 'sonnet@max', capability: 2 };
   for (const row of [

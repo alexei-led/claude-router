@@ -6126,6 +6126,7 @@ function announceStandIn($, router, e, { cfg, decision, failed, probation, conte
       scope: probe ? 'account' : 'model',
       held: probe ? probe.account : ended.key,
       route: `${model}@${effort ?? 'session'}`,
+      overCapUsd: decision.overCapUsd,
     }),
   );
   $.ui.toast(`${modelName(failed)} still limited → ${modelName(model)}`);
