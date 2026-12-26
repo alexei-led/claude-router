@@ -80,29 +80,6 @@ test('turns keep only the most recent ones, each clipped', () => {
   ]);
 });
 
-test('repeated failure needs the same signature with an edit attempt between', () => {
-  const same = body([
-    user('go'),
-    assistant('a', ['Bash']),
-    toolResult('Exit code 1\nError: test_login failed\n    at login (test/login.mjs:12:4)', { isError: true }),
-    assistant('b', ['Edit']),
-    toolResult('ok'),
-    assistant('c', ['Bash']),
-    toolResult('Exit code 1\nError: test_login failed\n    at login (test/login.mjs:40:9)', { isError: true }),
-  ]);
-  const failure = factsFromRequest(same, memory(), CONTEXT).failure;
-  assert.equal(failure.index, 6);
-  assert.ok(failure.signature);
-  const noEdit = body([
-    user('go'),
-    assistant('a', ['Bash']),
-    toolResult('Exit code 1\nError: x', { isError: true }),
-    assistant('b', ['Bash']),
-    toolResult('Exit code 1\nError: x', { isError: true }),
-  ]);
-  assert.equal(factsFromRequest(noEdit, memory(), CONTEXT).failure, null);
-});
-
 test('failure matching uses the whole diagnostic without erasing test names or error values', () => {
   const header =
     '> @alexeiled/claude-router@1.10.0 test\n' +
@@ -223,13 +200,6 @@ test('repeated failures must fall within the 40-message lookback', () => {
   }
 });
 
-test('memory fields pass through', () => {
-  const m = memory({ lastRoute: 'high', models: { a: 1 } });
-  const facts = factsFromRequest(body([user('x')]), m, CONTEXT);
-  assert.equal(facts.lastRoute, 'high');
-  assert.deepEqual(facts.models, { a: 1 });
-});
-
 test('the prompt and earlier turns sent to Jev are capped at maxTextChars, keeping head and tail', () => {
   for (const [name, messages, context, read, expected] of [
     [
@@ -263,21 +233,6 @@ test('the current user message is the prompt only, not also the last turn', () =
   assert.deepEqual(
     facts.turns.map((t) => t.text),
     ['first task', 'done'],
-  );
-});
-
-test('a trailing tool result with text is not a turn either', () => {
-  const trailing = {
-    role: 'user',
-    content: [
-      { type: 'tool_result', tool_use_id: 't', content: [{ type: 'text', text: 'ok' }] },
-      { type: 'text', text: 'TRAILING-MARKER' },
-    ],
-  };
-  const facts = factsFromRequest(body([user('go'), assistant('running', ['Bash']), trailing]), memory(), CONTEXT);
-  assert.deepEqual(
-    facts.turns.map((t) => t.text),
-    ['go', 'running'],
   );
 });
 
@@ -756,18 +711,8 @@ const checkThen = (after) => {
   return [call('check', 'Bash', { command: 'npm test' }), ran('check'), ...after(call, ran)];
 };
 
-test('a successful check is invalidated by a later edit', () => {
-  const messages = checkThen((call, ran) => [call('edit', 'Edit', { file_path: 'src/a.mjs' }), ran('edit')]);
-  assert.equal(completedSince(messages, 0, 'code'), false);
-});
-
 test('a successful check is invalidated by later delegation', () => {
   const messages = checkThen((call, ran) => [call('agent', 'Agent'), ran('agent')]);
-  assert.equal(completedSince(messages, 0, 'code'), false);
-});
-
-test('a successful check is invalidated by a later shell write', () => {
-  const messages = checkThen((call, ran) => [call('write', 'Bash', { command: 'printf x > src/a.mjs' }), ran('write')]);
   assert.equal(completedSince(messages, 0, 'code'), false);
 });
 

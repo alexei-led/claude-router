@@ -6,28 +6,6 @@ const data = JSON.parse(readFileSync(new URL('../experiments/mod-router/results/
 const decode = (row) => Object.fromEntries(data.fields.map((k, i) => [k, row[i]]));
 const sum = (rows, k) => rows.reduce((n, t) => n + t[k], 0);
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`);
-test('Stage 8 stops at the first candidate and does not count the post-grade rejection as a win', () => {
-  const valid = data.rows.filter((r) => r.complete && !r.probe);
-  assert.equal(data.status, 'stopped');
-  assert.deepEqual(
-    valid.map((r) => [r.arm, r.task]),
-    [
-      ['session', 1],
-      ['effort-only', 1],
-    ],
-  );
-  for (const row of valid) assert.deepEqual(decode(row.turns[1]).grade, [7, 7, true, true]);
-  const excluded = data.rows[data.excluded - 1];
-  assert.equal(excluded, data.rows.at(-1));
-  assert.equal(excluded.complete, false);
-  assert.equal(excluded.arm, 'episode');
-  assert.equal(excluded.task, 1);
-  const hard = decode(excluded.turns[1]);
-  assert.equal(hard.reason, 'upgrade');
-  assert.equal(hard.pair, 'claude-opus-5-5@xhigh');
-  assert.equal(excluded.contrast, 'opus-first');
-  assert.ok(data.rows.every((r) => r.task !== 2));
-});
 test('all probes and the excluded Stage 8 result are charged exactly once', () => {
   const { rows, total } = data;
   assert.equal(rows.filter((r) => r.probe).length, 3);

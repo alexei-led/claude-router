@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { problems, unreleased } from '../scripts/check-pr.mjs';
+import { eachRow } from './table.mjs';
 
 const RELEASED = '## 1.0.0 (2026-01-01)\n\n- Old line.\n';
 const log = (...lines) => `# Changelog\n\n## Unreleased\n\n${lines.map((l) => `- ${l}\n`).join('')}\n${RELEASED}`;
@@ -74,12 +75,15 @@ test('the price bot branch passes without a CHANGELOG line, so its weekly PR is 
   assert.deepEqual(problems(pr({ branch: 'bot/prices', files: ['lib/prices.mjs'], head: { changelog: log() } })), []);
 });
 
-for (const branch of ['release/1.1.0', 'bot/prices']) {
-  test(`a fork branch named ${branch} gets the rules of any other branch`, () => {
-    const found = problems(pr({ branch, fromFork: true, head: { changelog: log(), versions: ['1.1.0', '1.1.0'] } }));
-    assert.equal(found.length, 3);
-  });
-}
+test('a fork branch named like a trusted one gets the rules of any other branch', async () =>
+  eachRow(
+    ['release/1.1.0', 'bot/prices'],
+    (branch) => `a fork branch named ${branch} gets the rules of any other branch`,
+    async (branch) => {
+      const found = problems(pr({ branch, fromFork: true, head: { changelog: log(), versions: ['1.1.0', '1.1.0'] } }));
+      assert.equal(found.length, 3);
+    },
+  ));
 
 test('unreleased stops at the next section and drops blank lines', () => {
   assert.deepEqual(unreleased(log('One.', 'Two.')), ['- One.', '- Two.']);

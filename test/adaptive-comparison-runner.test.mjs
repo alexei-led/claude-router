@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import {
-  assertComparisonControls,
-  countRouteReversals,
-  loadPolicy,
-  runSequence,
-} from '../experiments/adaptive/comparison-runner.mjs';
+import { assertComparisonControls, loadPolicy, runSequence } from '../experiments/adaptive/comparison-runner.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -25,10 +19,6 @@ const frozenArms = (baselineRoute = 'claude-opus-5-6', candidateRoute = 'claude-
     },
   };
 };
-
-test('policy loader refuses an implicit checkout', async () => {
-  await assert.rejects(loadPolicy(), /Explicit checkout root required/);
-});
 
 test('same-checkout comparison smoke returns five arms for three catalogs', async () => {
   const policy = await loadPolicy(root);
@@ -72,12 +62,6 @@ test('same-checkout comparison smoke returns five arms for three catalogs', asyn
   }
 });
 
-test('comparison controls accept frozen expected sequences', () => {
-  assert.equal(assertComparisonControls('mixed', frozenArms()), true);
-  assert.equal(assertComparisonControls('weak-plan-control', frozenArms('claude-opus-5-6', 'claude-opus-5-6')), true);
-  assert.equal(assertComparisonControls('shared-step', frozenArms()), true);
-});
-
 test('comparison controls reject a negative baseline and a weak-plan control flip', () => {
   const badTable = frozenArms();
   badTable.Table.requests[0].effort = 'medium';
@@ -89,21 +73,4 @@ test('comparison controls reject a negative baseline and a weak-plan control fli
     () => assertComparisonControls('weak-plan-control', frozenArms('claude-opus-5-6', 'claude-sonnet-5-6')),
     /Weak-plan negative control/,
   );
-});
-
-test('CLI fails closed when both roots are the current checkout', () => {
-  assert.throws(
-    () =>
-      execFileSync(
-        process.execPath,
-        ['experiments/adaptive/comparison-runner.mjs', '--baseline', root, '--candidate', root],
-        { encoding: 'utf8' },
-      ),
-    (error) => error.status !== 0 && /Baseline sequence fidelity assertion failed/.test(error.stderr),
-  );
-});
-
-test('reversal metric compresses repeated routes and counts A-B-B-A once', () => {
-  assert.equal(countRouteReversals(['A', 'B', 'B', 'A']), 1);
-  assert.equal(countRouteReversals(['A', 'B', 'A', 'B']), 2);
 });

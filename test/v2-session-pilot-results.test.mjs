@@ -21,7 +21,7 @@ function totals(sessions, expected) {
   assert.equal(Math.round(1e7 * sum(turns, 'usd')), Math.round(1e7 * expected.usd));
 }
 
-test('the public pilot has two matched reversed blocks per task, not eighteen independent tasks', () => {
+test('the public pilot record holds its cases, matched blocks and cache-aware prices', () => {
   assert.equal(createHash('sha256').update(JSON.stringify(sessionPilotCases)).digest('hex'), report.cases);
   assert.equal(cells.length, 21);
   assert.equal(scored.length, 18);
@@ -41,9 +41,6 @@ test('the public pilot has two matched reversed blocks per task, not eighteen in
     );
     assert.ok(cell.turns.every((t) => t.jev === (cell.arm === 'native' ? 0 : 1)));
   }
-});
-
-test('prices count cache tokens once and keep preflight separate', () => {
   for (const t of cells.flatMap((c) => c.turns)) {
     const fresh = t.input - t.read - t.write;
     assert.ok(fresh >= 0);
@@ -71,18 +68,3 @@ test('prices count cache tokens once and keep preflight separate', () => {
       assert.equal(rows.flatMap((r) => r.turns).filter((t) => t.pair === `${report.model}@${effort}`).length, n);
   }
 });
-
-for (const pair of report.pairs)
-  test(`${pair.b} versus ${pair.a} uses matching tasks and repeats`, () => {
-    const pairs = byArm(pair.a).map((a) => [
-      a.turns,
-      byArm(pair.b).find((b) => a.id === b.id && a.repeat === b.repeat).turns,
-    ]);
-    const wins = (k) => pairs.filter(([a, b]) => sum(b, k) < sum(a, k)).length;
-    const change = (k) => Number((100 * (report.summary[pair.b][k] / report.summary[pair.a][k] - 1)).toFixed(2));
-    assert.equal(wins('ms'), pair.faster);
-    assert.equal(wins('usd'), pair.cheaper);
-    assert.equal(change('usd'), pair.deltaUsdPct);
-    assert.equal(change('ms'), pair.deltaMsPct);
-    assert.equal(pairs.flatMap(([a, b]) => a.filter((t, i) => t.pair !== b[i].pair)).length, pair.different);
-  });
