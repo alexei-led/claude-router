@@ -1399,11 +1399,11 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
     return { config: applied, mode: patch.mode ?? null, settings: Object.keys(patch) };
   });
   const base = local.value?.config ?? inherited;
-  // Build both catalogs from the trusted profile, never from a project's routes or an already rated model.
-  const adaptive =
-    scope && !userFile?.autoPolicy
-      ? { ...base, autoPolicy: 'episode', models: rated({ ...config, autoPolicy: 'episode' }).models }
-      : null;
+  // Build both catalogs from the trusted profile, never from a project's routes or an already rated model. A session
+  // with no project scope needs it too, for a saved setup that picks Auto.
+  const adaptive = userFile?.autoPolicy
+    ? null
+    : { ...base, autoPolicy: 'episode', models: rated({ ...config, autoPolicy: 'episode' }).models };
   return {
     scope,
     base,
@@ -2136,7 +2136,8 @@ async function routerCommand($, router, args) {
 
 // `/router engine <name>` and `/router activities <mode>` share the pane's project write and Undo.
 function engineChange(router, engine) {
-  if (engine === 'auto' && router.project?.adaptive && !episodePolicy(router.config)) return SELECTED_AUTO;
+  const { scope, adaptive } = router.project ?? {};
+  if (engine === 'auto' && scope && adaptive && !episodePolicy(router.config)) return SELECTED_AUTO;
   return engine === router.config.routingEngine ? null : engine;
 }
 async function setEngine($, router, engine) {
@@ -5923,7 +5924,7 @@ async function listSetups($, router) {
     const held = router.setup;
     const now = held && setupsOf(project)[held.name];
     if (held && JSON.stringify(now?.patch) !== JSON.stringify(held.patch))
-      await adoptProjectPreference($, router, project, project.preference, {});
+      await adoptProjectPreference($, router, project, project.preference, { notice: null });
     else await updateView($, router, setupView(router, project));
   });
   const setups = setupsOf(project);
@@ -5985,7 +5986,8 @@ async function saveSetup($, router, name) {
     }
     project.setups = { scope, setups: next, error: null, replaceable: true };
     // Saved under the name in use, the session runs the new one from the next turn.
-    if (router.setup?.name === name) await adoptProjectPreference($, router, project, project.preference, {});
+    if (router.setup?.name === name)
+      await adoptProjectPreference($, router, project, project.preference, { notice: null });
     else await updateView($, router, setupView(router, project));
     const count = `${names.length} setting${names.length === 1 ? '' : 's'}`;
     const replaced = error ? ' The unreadable record of saved setups was replaced.' : '';
@@ -6019,7 +6021,7 @@ async function forgetSetup($, router, name) {
     }
     Object.assign(router, { setupUse: { sessionId, name: null } });
     await $.store.delete(`${SETUP_USE_PREFIX}${sessionId}`).catch(() => {});
-    await adoptProjectPreference($, router, project, project.preference, {});
+    await adoptProjectPreference($, router, project, project.preference, { notice: null });
     return `Removed ${name}. Back to the profile, from the next turn.`;
   };
   return inSession($, router, change, () => setupRefusal($, router));
@@ -6302,6 +6304,8 @@ function dropSetup(router) {
   if (router.setup && router.project) router.config = router.project.preference.config;
   router.setup = null;
   router.setupUse = null;
+  // Another process can change a session's mode before this one resumes it.
+  router.routingModes.clear();
 }
 
 // The session's turns, open run and running agents end with it; the view starts the next session from the counts kept

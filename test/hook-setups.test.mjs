@@ -123,8 +123,9 @@ test('save keeps what the session changed for other sessions, and forget removes
   assert.match(await command(other, 'forget mine'), /^Not removed: saved setups could not be read/);
   assert.equal(other.view().setup, 'mine');
   other.$.store.get = get;
+  await command(other, 'use mine');
   assert.equal(await command(other, 'forget mine'), 'Removed mine. Back to the profile, from the next turn.');
-  assert.equal(other.view().setup, null);
+  assert.deepEqual([other.view().setup, other.view().notice], [null, null]);
   assert.equal(savedRecord(h), undefined);
   assert.match(await command(h, 'forget cheap'), /^Not removed: cheap is defined in \/fixture\/team\/router\.json/);
 });
@@ -206,7 +207,24 @@ test('while a setup is in use the pane edits nothing, keeps the unsaved draft an
   await command(other, 'use late');
   await h.event('session.end', { reason: 'resume', sessionId: 's1' });
   await command(h, '');
-  assert.equal(h.view().setup, 'late');
+  // The other process also dropped this session's `/router mode` with its switch.
+  assert.deepEqual([h.view().setup, h.view().routingMode.source], ['late', 'setup']);
+});
+
+test('a saved setup that picks Auto runs the same Auto in a session without a project', async () => {
+  const h = await started();
+  await command(h, 'engine auto');
+  await command(h, 'save smart');
+  for (const root of ['/fixture/project', '/fixture']) {
+    const other = harness(JEV_KEY, h.preferences);
+    other.$.session.root = async () => root;
+    answering(other, jevResponse('low', { low: 1 }));
+    await start(other);
+    await command(other, 'use smart');
+    await other.event('turn.start', { turnId: 't2', text: 'One edit.' });
+    await drain(other.step({ ...step, turnId: 't2' }));
+    assert.equal(other.loop().decision.auto?.policy, 'episode', root);
+  }
 });
 
 test('the header row wraps in a narrow pane, and the pane, band and footer name the setup in use', async () => {
