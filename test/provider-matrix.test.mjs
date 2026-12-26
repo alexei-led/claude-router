@@ -155,7 +155,11 @@ for (const [provider, tiers] of Object.entries(GOLDEN)) {
 test('MiMo never claims granular effort, and Kimi never crosses model histories', () => {
   const mimo = loadConfig({ provider: 'mimo' });
   assert.ok(Object.values(mimo.models).every((m) => m.efforts.length === 0));
-  assert.throws(() => loadConfig({ provider: 'mimo', userFile: { routes: { low: { effort: 'high' } } } }), /effort/);
+  for (const [userFile, setting] of [
+    [{ routes: { low: { effort: 'high' } } }, /^routes\.low\.effort is not supported by its model$/],
+    [{ activities: { code: { low: { effort: 'high' } } } }, /^activities\.code\.low\.effort is not supported/],
+  ])
+    assert.throws(() => loadConfig({ provider: 'mimo', userFile }), { message: setting });
   const kimi = loadConfig({ provider: 'kimi' });
   assert.equal(Object.keys(kimi.models).length, 1);
   assert.deepEqual(new Set(Object.values(kimi.subagents).filter((x) => typeof x === 'string')), new Set(['k3']));

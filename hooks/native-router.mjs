@@ -37,6 +37,8 @@ import {
   activeClassifier,
   CLASSIFIER_OPTIONS,
   CLASSIFY,
+  ConfigError,
+  configError,
   DEFAULTS,
   EFFORTS,
   editActivity,
@@ -44,7 +46,6 @@ import {
   effortFirst,
   episodePolicy,
   loadConfig,
-  MIGRATION_HINT,
   MIN_CLAUDE_CODE,
   PLAN_ACCOUNT,
   ROUTING_ENGINES,
@@ -2130,30 +2131,49 @@ async function loadNativeConfig($, router) {
   const projectEnv = new Set();
   for (const source of ['project', 'local']) {
     const settings = await $.settings.read({ source });
-    if (
-      settings.env &&
-      ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].some((key) =>
-        Object.hasOwn(settings.env, key),
-      )
-    )
-      throw invalid(new Error('project settings cannot redirect the router profile'));
+    const redirect = ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].find(
+      (key) => settings.env && Object.hasOwn(settings.env, key),
+    );
+    if (redirect)
+      throw invalid(
+        new ConfigError(
+          `invalid router configuration: env.${redirect} in ${source} settings cannot redirect the router profile`,
+        ),
+      );
     for (const option of projectEnvOptions(settings.env)) projectEnv.add(option);
   }
   router.projectEnv = projectEnv;
   const profile = await profileDir($);
-  const provider = providerName(await $.env.get('CLAUDE_ROUTER_PROVIDER'));
+  const providerId = await $.env.get('CLAUDE_ROUTER_PROVIDER');
+  let provider;
+  try {
+    provider = providerName(providerId);
+  } catch (cause) {
+    throw new ConfigError('invalid router configuration: CLAUDE_ROUTER_PROVIDER is not a provider name', { cause });
+  }
   const path = profile ? projectPath(profile, providerFile(provider)) : '';
   const exists = path ? await $.fs.exists(path) : false;
-  if (provider !== 'anthropic' && !exists) throw invalid(new Error('selected provider router file is missing'));
+  const home = (await homeDir($)) ?? '';
+  const shown = home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  if (provider !== 'anthropic' && !exists)
+    throw invalid(new ConfigError(`selected provider router file is missing: ${shown}`));
   const text = exists ? await $.fs.read(path) : null;
   const effortSplitsCache = await effortSplitsCacheOf($);
   try {
     const userFile = text === null ? null : JSON.parse(text);
+    let loaded;
+    try {
+      // loadConfig reads null as no file, so a file that holds it would run the defaults unnoticed.
+      if (text !== null && userFile === null) throw new Error('router.json must be an object');
+      loaded = loadConfig({ userFile, provider });
+    } catch (error) {
+      throw configError(error, shown, text);
+    }
     return {
       config: {
-        ...loadConfig({ userFile, provider }),
+        ...loaded,
         nativePath: path,
-        profileLabel: profileLabel(profile ?? '', (await homeDir($)) ?? '', provider),
+        profileLabel: profileLabel(profile ?? '', home, provider),
         effortSplitsCache,
         // Claude Code states effort per message unless its experimental betas are off, from the build the hold was
         // measured on (lib/wire-effort.mjs).
@@ -2165,7 +2185,7 @@ async function loadNativeConfig($, router) {
       profile,
     };
   } catch (error) {
-    throw invalid(error);
+    throw invalid(error instanceof SyntaxError ? configError(error, shown, text) : error);
   }
 }
 
@@ -5825,9 +5845,7 @@ function startError(supported, gateway) {
 }
 
 function configurationError(error) {
-  if (error.message?.endsWith(MIGRATION_HINT))
-    return 'router.json needs migration; run the plugin scripts/migrate-config.mjs with your router.json path';
-  return error.message === 'selected provider router file is missing' ? error.message : 'invalid router configuration';
+  return error instanceof ConfigError ? error.message : 'invalid router configuration';
 }
 
 // A request's stream with the engine's own items kept in `withheld` until the first item of an answer, which passes

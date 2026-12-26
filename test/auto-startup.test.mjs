@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readDecisions } from '../lib/decisions.mjs';
+import { decisionLines, readDecisions } from '../lib/decisions.mjs';
+import { shortReason } from '../lib/display.mjs';
 import { replayAuto, replayTable } from '../lib/replay.mjs';
 import { traceLoop } from '../lib/replay-trace.mjs';
 import { answering, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
@@ -335,6 +336,18 @@ test('tax or cash blocks consume the only startup chance without a second-turn r
         assert.equal(h.loop().decision.reason, gate === 'tax' ? 'upgrade-pending' : 'no-route-native');
         assert.equal(h.loop().hasRoutedDecision, true);
         assert.equal(h.requests[0].effort, 'low');
+      }
+      if (engine === 'auto' && gate === 'cash') {
+        const [row] = readDecisions(h.preferences.get('decisions:v1:s1')).rows;
+        assert.ok(row.auto.blocked.length > 0);
+        assert.ok(row.auto.blocked.every((one) => one.reasons.includes('cash-cap')));
+        const [rated, unrated, excluded] = row.auto.routes;
+        assert.ok(rated > 0 && excluded > 0 && excluded <= rated + unrated);
+        assert.equal(row.auto.tiers.length, 4);
+        assert.match(row.auto.profile, /^deepseek\.[0-9a-f]{8}$/);
+        assert.ok(Number.isFinite(row.auto.incumbentCap));
+        assert.match(decisionLines([row])[0], /routes \d+ rated.*refused \S+@\w+ \(cash-cap\)/);
+        assert.notEqual(shortReason(row.reason), row.reason);
       }
       await turn(h, 'second');
       if (engine === 'auto') {
