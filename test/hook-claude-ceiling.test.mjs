@@ -3,6 +3,7 @@ import test from 'node:test';
 import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const command = (h, args) => h.event('command.run', { command: 'router', args });
 const sonnet = 'claude-sonnet-5-6';
@@ -39,27 +40,30 @@ function fixture(id, { mode = 'cost', previous, capability = { high: 3, max: 3 }
   return h;
 }
 
-for (const [id, model] of [
-  ['anthropic.claude-opus-5-6-v1:0', 'worker'],
-  ['us.anthropic.claude-opus-5-6-v1:0', 'us.anthropic.claude-opus-5-6-v1:0'],
-  ['anthropic.claude-fable-5-2', 'worker'],
-  ['claude-opus-5-6@20260101', 'claude-opus-5-6@20260101'],
-]) {
-  test(`Cost refuses ${id} with no allowed alternative, and manual off still passes through`, async () => {
-    const h = fixture(id);
-    await start(h);
-    assert.equal(h.view().phase, 'ready');
-    const incoming = { ...step, model, effort: 'high' };
-    const result = await drain(h.step(incoming));
-    assert.deepEqual(h.requests, []);
-    assert.match(result.answer, /No eligible model/);
-    await command(h, 'off');
-    const manual = { ...incoming, turnId: 'manual' };
-    await h.event('turn.start', { turnId: manual.turnId, text: 'Manual.' });
-    await drain(h.step(manual));
-    assert.deepEqual(h.requests, [manual]);
-  });
-}
+test('Cost refuses a model with no allowed alternative, and manual off still passes through', () =>
+  eachRow(
+    [
+      ['anthropic.claude-opus-5-6-v1:0', 'worker'],
+      ['us.anthropic.claude-opus-5-6-v1:0', 'us.anthropic.claude-opus-5-6-v1:0'],
+      ['anthropic.claude-fable-5-2', 'worker'],
+      ['claude-opus-5-6@20260101', 'claude-opus-5-6@20260101'],
+    ],
+    ([id]) => `Cost refuses ${id} with no allowed alternative, and manual off still passes through`,
+    async ([id, model]) => {
+      const h = fixture(id);
+      await start(h);
+      assert.equal(h.view().phase, 'ready');
+      const incoming = { ...step, model, effort: 'high' };
+      const result = await drain(h.step(incoming));
+      assert.deepEqual(h.requests, []);
+      assert.match(result.answer, /No eligible model/);
+      await command(h, 'off');
+      const manual = { ...incoming, turnId: 'manual' };
+      await h.event('turn.start', { turnId: manual.turnId, text: 'Manual.' });
+      await drain(h.step(manual));
+      assert.deepEqual(h.requests, [manual]);
+    },
+  ));
 
 test('a failing settings read cannot send the prohibited native deployment or alias', async () => {
   const id = 'us.anthropic.claude-opus-5-6-v1:0';
@@ -73,64 +77,52 @@ test('a failing settings read cannot send the prohibited native deployment or al
   assert.match(result.answer, /No eligible model/);
 });
 
-for (const [id, effort] of [
-  ['anthropic.claude-sonnet-5-6', 'max'],
-  ['us.anthropic.claude-haiku-5-5', 512],
-  ['claude-sonnet-5-6@20260101', 'max'],
-]) {
-  test(`Cost refuses forbidden effort ${effort} on ${id} even on native fallback`, async () => {
-    const h = fixture(id, { capability: {} });
-    await start(h);
-    h.$.settings.read = async () => {
-      throw new Error('settings unavailable');
-    };
-    const result = await drain(h.step({ ...step, model: id, effort }));
-    assert.deepEqual(h.requests, []);
-    assert.match(result.answer, /No eligible model/);
-  });
-}
+test('Cost refuses a forbidden effort even on native fallback', () =>
+  eachRow(
+    [
+      ['anthropic.claude-sonnet-5-6', 'max'],
+      ['us.anthropic.claude-haiku-5-5', 512],
+      ['claude-sonnet-5-6@20260101', 'max'],
+    ],
+    ([id, effort]) => `Cost refuses forbidden effort ${effort} on ${id} even on native fallback`,
+    async ([id, effort]) => {
+      const h = fixture(id, { capability: {} });
+      await start(h);
+      h.$.settings.read = async () => {
+        throw new Error('settings unavailable');
+      };
+      const result = await drain(h.step({ ...step, model: id, effort }));
+      assert.deepEqual(h.requests, []);
+      assert.match(result.answer, /No eligible model/);
+    },
+  ));
 
-for (const id of [
-  'example/claude-opus-local',
-  'unrelated.anthropic.claude-opus-5-6',
-  'anthropic.other-sonnet',
-  'claude-sonnet-5-6@20260101',
-]) {
-  test(`Cost allows unrelated or admissible ${id}`, async () => {
-    const h = fixture(id);
-    await start(h);
-    h.$.settings.read = async () => {
-      throw new Error('settings unavailable');
-    };
-    const incoming = { ...step, model: id, effort: id.startsWith('claude-sonnet') ? 'high' : 'max' };
-    await drain(h.step(incoming));
-    assert.deepEqual(h.requests, [incoming]);
-  });
-}
-
-for (const [held, incoming, allowed] of [
-  ['max', 'high', false],
-  ['high', 'max', true],
-]) {
-  test(`Cost fallback uses the known wire effort ${held}, not the tool event's ${incoming}`, async () => {
-    const prior = fixture(sonnet, { mode: 'balanced', capability: { [held]: 3 } });
-    await start(prior);
-    prior.$.settings.read = async () => {
-      throw new Error('settings unavailable');
-    };
-    await drain(prior.step({ ...step, model: sonnet, effort: held }));
-    assert.equal(prior.requests[0].effort, held);
-    const h = fixture(sonnet, { previous: prior });
-    await h.event('session.start', { cwd: '/fixture' });
-    h.$.settings.read = async () => {
-      throw new Error('settings unavailable');
-    };
-    const tool = { ...step, model: sonnet, index: 1, messageCount: 3, effort: incoming };
-    const result = await drain(h.step(tool));
-    assert.deepEqual(h.requests, allowed ? [tool] : []);
-    if (!allowed) assert.match(result.answer, /No eligible model/);
-  });
-}
+test("a Cost fallback uses the known wire effort, not the tool event's", () =>
+  eachRow(
+    [
+      ['max', 'high', false],
+      ['high', 'max', true],
+    ],
+    ([held, incoming]) => `Cost fallback uses the known wire effort ${held}, not the tool event's ${incoming}`,
+    async ([held, incoming, allowed]) => {
+      const prior = fixture(sonnet, { mode: 'balanced', capability: { [held]: 3 } });
+      await start(prior);
+      prior.$.settings.read = async () => {
+        throw new Error('settings unavailable');
+      };
+      await drain(prior.step({ ...step, model: sonnet, effort: held }));
+      assert.equal(prior.requests[0].effort, held);
+      const h = fixture(sonnet, { previous: prior });
+      await h.event('session.start', { cwd: '/fixture' });
+      h.$.settings.read = async () => {
+        throw new Error('settings unavailable');
+      };
+      const tool = { ...step, model: sonnet, index: 1, messageCount: 3, effort: incoming };
+      const result = await drain(h.step(tool));
+      assert.deepEqual(h.requests, allowed ? [tool] : []);
+      if (!allowed) assert.match(result.answer, /No eligible model/);
+    },
+  ));
 
 test('an unavailable classifier cannot restore an excluded Cost fallback', async () => {
   const id = 'anthropic.claude-opus-5-6-v1:0';

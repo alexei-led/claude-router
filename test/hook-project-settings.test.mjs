@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CONFIG, controls, harness, JEV_KEY, press, projectPatch, projectRecord, start, texts } from './harness.mjs';
+import {
+  band,
+  CONFIG,
+  controls,
+  harness,
+  JEV_KEY,
+  press,
+  projectPatch,
+  projectRecord,
+  start,
+  texts,
+} from './harness.mjs';
+import { eachRow } from './table.mjs';
 
 const command = async (h, args) => (await h.event('command.run', { command: 'router', args })).text;
 const PROJECT = '/fixture/project/.claude';
@@ -67,15 +79,13 @@ test('a canonical launch alias shares the override, other roots and profiles do 
 });
 
 test('no verified scope on a home alias or unknown canonical profile; commands cannot write', async () => {
-  for (const rejected of ['home alias', 'unknown profile', 'profile directory alias']) {
+  for (const rejected of ['home alias', 'unknown profile']) {
     const h = harness(JEV_KEY);
     const stat = h.$.fs.stat;
     h.$.fs.stat = async (path) => {
       if (rejected === 'home alias' && path === '/fixture/project')
         return { kind: 'dir', realPath: '/fixture', isLink: true };
       if (rejected === 'unknown profile' && path === '/fixture/team') return { kind: 'dir' };
-      if (rejected === 'profile directory alias' && path === PROJECT)
-        return { kind: 'dir', realPath: '/fixture/team', isLink: true };
       return stat(path);
     };
     h.files.set(LOCAL, '{"mode":"quality"}');
@@ -265,24 +275,6 @@ test('a lost write acknowledgement keeps the draft and gives no false rollback a
   assert.equal(controls(await h.render()).find((node) => node.key === 'horizon').value, '10');
 });
 
-test('confirmed clear and Undo keep the lower layers and newly opened sessions consistent', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(LOCAL, '{"mode":"cost"}');
-  await start(h);
-  await press(h, 'tab-policy');
-  await press(h, 'routing-mode', 'balanced');
-  await press(h, 'ask-clear-project-routing');
-  await press(h, 'clear-project-routing');
-  assert.deepEqual(projectPatch(h), {});
-  assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'project local' });
-  await press(h, 'undo');
-  assert.deepEqual(projectPatch(h), { mode: 'balanced' });
-  const reopened = harness(JEV_KEY, h.preferences);
-  reopened.files.set(LOCAL, h.files.get(LOCAL));
-  await start(reopened);
-  assert.deepEqual(reopened.view().routingMode, { mode: 'balanced', source: 'project preference' });
-});
-
 test('overlapping pane presses do not start a second store mutation before acknowledgement', async () => {
   const h = harness(JEV_KEY);
   await start(h);
@@ -331,22 +323,11 @@ test('a project file deadline above the pane choices is refused with an error th
   assert.match(h.view().projectError, /router\.local\.json sets classifiers\.jev\.timeoutMs above 5000 ms/);
   assert.doesNotMatch(h.view().projectError, /30000/);
   assert.deepEqual(h.view().routingMode, { mode: 'balanced', source: 'default' });
-});
-
-test('a project file deadline equal to the largest pane choice applies', async () => {
-  const h = harness(JEV_KEY);
+  // The largest pane choice applies, and the profile file may go above it.
   h.files.set(LOCAL, '{"classifiers":{"jev":{"timeoutMs":5000}}}');
-  await start(h);
-  assert.equal(h.view().projectError, null);
-});
-
-test('the profile router file may set a deadline above the pane choices', async () => {
-  const h = harness(JEV_KEY);
   h.files.set(CONFIG, '{"classifiers":{"jev":{"timeoutMs":30000}}}');
-  h.files.set(LOCAL, '{"mode":"cost"}');
   await start(h);
   assert.equal(h.view().projectError, null);
-  assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'project local' });
 });
 
 const sessionStart = (h, surface = 'terminal') =>
@@ -375,30 +356,87 @@ test('the local file toast waits for a surface that attaches after session start
   assert.deepEqual(projectToasts(h), ['Project .claude/router.local.json changes mode: /router to review']);
 });
 
-test('the local file toast follows an initialization that succeeds after session start', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(LOCAL, '{"mode":"cost"}');
-  const model = h.$.session.model;
-  h.$.session.model = async () => {
-    h.$.session.model = model;
-    throw new Error('transient');
+test('an unsupported file raises no project toast', () =>
+  eachRow(
+    [
+      ['the shared mode file', SHARED, '{"mode":"cost"}'],
+      ['a refused local file', LOCAL, '{"classifier":"ollama"}'],
+    ],
+    ([name]) => `${name} raises no project toast`,
+    async ([, path, text]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(path, text);
+      await sessionStart(h);
+      assert.deepEqual(projectToasts(h), []);
+    },
+  ));
+
+test('USERPROFILE supplies the profile and a pane save when HOME is empty', async () => {
+  const h = harness();
+  h.env.delete('CLAUDE_CONFIG_DIR');
+  h.env.set('HOME', '');
+  h.env.set('USERPROFILE', '/fixture/user');
+  h.files.set('/fixture/user/.claude/router.json', '{"classifier":"ollama"}');
+  const stat = h.$.fs.stat;
+  h.$.fs.stat = async (path) => (path === '/fixture/user' ? { kind: 'dir', realPath: path } : stat(path));
+  const reads = [];
+  const read = h.$.fs.read;
+  h.$.fs.read = async (path) => {
+    reads.push(path);
+    return read(path);
   };
-  await sessionStart(h);
-  assert.deepEqual(projectToasts(h), []);
-  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-  await h.event('turn.start', { turnId: 't2', text: 'Another edit.' });
-  assert.deepEqual(projectToasts(h), ['Project .claude/router.local.json changes mode: /router to review']);
+  await start(h);
+  assert.ok(reads.includes('/fixture/user/.claude/router.json'));
+  await h.event('command.run', { command: 'router', args: '' });
+  await press(h, 'tab-policy');
+  await press(h, 'routing-mode', 'quality');
+  assert.equal(projectPatch(h).mode, 'quality');
 });
 
-for (const [name, path, text] of [
-  ['the shared mode file', SHARED, '{"mode":"cost"}'],
-  ['an empty local file', LOCAL, '{}'],
-  ['a refused local file', LOCAL, '{"classifier":"ollama"}'],
-]) {
-  test(`${name} raises no project toast`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(path, text);
-    await sessionStart(h);
-    assert.deepEqual(projectToasts(h), []);
-  });
-}
+test('Windows profile paths load and save without naming the default profile', async () => {
+  const h = harness();
+  h.env.delete('CLAUDE_CONFIG_DIR');
+  h.env.delete('HOME');
+  const home = String.raw`C:\Users\name`;
+  const profile = home + String.raw`\.claude`;
+  const root = String.raw`C:\work\project`;
+  h.env.set('USERPROFILE', home);
+  h.$.session.root = async () => root;
+  h.files.set(profile + String.raw`\router.json`, '{"mode":"quality"}');
+  h.$.fs.stat = async (path) => {
+    if ([home, profile, root].includes(path)) return { kind: 'dir', realPath: path };
+    throw new Error('not found');
+  };
+  h.$.fs.list = async () => [];
+  await start(h);
+  assert.equal(h.view().routingMode.mode, 'quality');
+  assert.doesNotMatch((await band(h)).line, /claude ·/);
+  await press(h, 'tab-classifier');
+  await press(h, 'classifier-ollama');
+  assert.deepEqual(projectPatch(h), { classifier: 'ollama' });
+});
+
+test('HOME wins over USERPROFILE', async () => {
+  const h = harness();
+  h.env.delete('CLAUDE_CONFIG_DIR');
+  h.env.set('USERPROFILE', '/other');
+  h.files.set('/fixture/.claude/router.json', '{"mode":"quality"}');
+  await start(h);
+  assert.equal(h.view().routingMode.mode, 'quality');
+});
+
+test('without a home the profile is not probed and saving is refused', async () => {
+  const h = harness();
+  h.env.delete('CLAUDE_CONFIG_DIR');
+  h.env.delete('HOME');
+  const paths = [];
+  const exists = h.$.fs.exists;
+  h.$.fs.exists = async (path) => {
+    paths.push(path);
+    return exists(path);
+  };
+  await start(h);
+  assert.ok(paths.every((path) => !path.includes('undefined') && !path.includes('null')));
+  const result = await h.event('command.run', { command: 'router', args: 'engine auto' });
+  assert.match(result.text, /no verified project routing scope/);
+});

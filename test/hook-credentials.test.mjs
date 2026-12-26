@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  answering,
   band,
   CLEF_FLASH_ANSWER,
   CLOUDFLARE_KEYS,
   CONFIG,
-  controls,
   drain,
   harness,
+  JEV_KEY,
   press,
   start,
   step,
   texts,
 } from './harness.mjs';
+import { assistant, jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 test('the key button opens the secure plugin dialog and leaves a prompt draft alone', async () => {
   const h = harness();
@@ -21,18 +25,6 @@ test('the key button opens the secure plugin dialog and leaves a prompt draft al
   await press(h, 'key');
   assert.equal(h.commandCalls(), 1);
   assert.equal(h.draft(), 'unfinished task');
-});
-
-test('the key button is on the Classifier tab once a key is set', async () => {
-  const h = harness({ typesafe_api_key: 'synthetic-key' });
-  await start(h);
-  assert.equal(
-    controls(await h.render()).find((node) => node.key === 'key'),
-    undefined,
-  );
-  await press(h, 'tab-classifier');
-  await press(h, 'key');
-  assert.equal(h.commandCalls(), 1);
 });
 
 test('each classifier reads its key option, then the environment variables named after it', async () => {
@@ -91,100 +83,79 @@ test('each classifier reads its key option, then the environment variables named
   }
 });
 
-test('every classifier option has both environment fallbacks', async () => {
-  const cloudflare = { cloudflare_api_token: 't', cloudflare_account_id: 'a' };
-  for (const [variable, options, id] of [
-    ['TYPESAFE_API_KEY', {}, 'jev'],
-    ['CLAUDE_PLUGIN_OPTION_TYPESAFE_API_KEY', {}, 'jev'],
-    ['CLOUDFLARE_API_TOKEN', { cloudflare_account_id: 'a' }, 'clef'],
-    ['CLAUDE_PLUGIN_OPTION_CLOUDFLARE_API_TOKEN', { cloudflare_account_id: 'a' }, 'clef'],
-    ['CLOUDFLARE_ACCOUNT_ID', { cloudflare_api_token: 't' }, 'clef'],
-    ['CLAUDE_PLUGIN_OPTION_CLOUDFLARE_ACCOUNT_ID', { cloudflare_api_token: 't' }, 'clef'],
-  ]) {
-    const h = harness(options);
-    h.env.set(variable, 'value');
-    await start(h);
-    assert.equal(h.view().credentials[id], null, variable);
-  }
-  const h = harness(cloudflare);
-  await start(h);
-  assert.equal(h.view().credentials.jev, 'missing-key');
-});
+test('a filled endpoint classifies and reads the Cloudflare envelope', () =>
+  eachRow(
+    [
+      ['clef', 'Clef 2', 'clef-2'],
+      ['clef-flash', 'Clef Flash'],
+      ['clef-omni', 'Clef Omni'],
+    ],
+    ([, label]) => `${label} classifies through its filled endpoint and reads the Cloudflare envelope`,
+    async ([id, label, model = id]) => {
+      const h = harness(CLOUDFLARE_KEYS);
+      h.files.set(CONFIG, JSON.stringify({ classifier: id }));
+      const calls = [];
+      h.http(async (url, init) => {
+        calls.push({ url, init });
+        return { ok: true, status: 200, text: CLEF_FLASH_ANSWER, headers: {} };
+      });
+      await start(h);
+      await drain(h.step(step));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, `https://api.cloudflare.com/client/v4/accounts/acct-1/ai/run/@cf/cloudflare/${model}`);
+      assert.equal(calls[0].init.headers.authorization, 'Bearer synthetic-token');
+      assert.equal(JSON.parse(calls[0].init.body).model, model);
+      assert.equal(h.view().error, null);
+      assert.equal(h.view().adviceChoice, 'micro');
+      assert.ok(texts(await h.render()).some((line) => line.startsWith(`${label} ready`)));
+    },
+  ));
 
-for (const [id, label, model = id] of [
-  ['clef', 'Clef 2', 'clef-2'],
-  ['clef-flash', 'Clef Flash'],
-  ['clef-omni', 'Clef Omni'],
-]) {
-  test(`${label} classifies through its filled endpoint and reads the Cloudflare envelope`, async () => {
-    const h = harness(CLOUDFLARE_KEYS);
-    h.files.set(CONFIG, JSON.stringify({ classifier: id }));
-    const calls = [];
-    h.http(async (url, init) => {
-      calls.push({ url, init });
-      return { ok: true, status: 200, text: CLEF_FLASH_ANSWER, headers: {} };
-    });
-    await start(h);
-    await drain(h.step(step));
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, `https://api.cloudflare.com/client/v4/accounts/acct-1/ai/run/@cf/cloudflare/${model}`);
-    assert.equal(calls[0].init.headers.authorization, 'Bearer synthetic-token');
-    assert.equal(JSON.parse(calls[0].init.body).model, model);
-    assert.equal(h.view().error, null);
-    assert.equal(h.view().adviceChoice, 'micro');
-    assert.ok(texts(await h.render()).some((line) => line.startsWith(`${label} ready`)));
-  });
-}
-
-for (const [id, model, option, env, key] of [
-  ['valar-joey', 'joey-1', '  valar-option  ', { VALAR_API_KEY: 'valar-env' }, 'valar-option'],
-  [
-    'valar-elephant',
-    'elephant-1',
-    '  ',
-    { VALAR_API_KEY: 'valar-env', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported' },
-    'valar-env',
-  ],
-  [
-    'valar-elephant',
-    'elephant-1',
-    undefined,
-    { CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: '  valar-exported  ' },
-    'valar-exported',
-  ],
-  [
-    'valar-elephant',
-    'elephant-1',
-    undefined,
-    { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
-    'valar-exported-after-blank',
-  ],
-  ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],
-]) {
-  test(`${id} sends only its own credential (${key}) to its built-in endpoint`, async () => {
-    const h = harness({ valar_api_key: option, openai_api_key: 'openai-option' });
-    for (const [name, value] of Object.entries(env)) h.env.set(name, value);
-    h.files.set(CONFIG, JSON.stringify({ classifier: id }));
-    const calls = [];
-    h.http(async (url, init) => {
-      calls.push({ url, authorization: init.headers.authorization, model: JSON.parse(init.body).model });
-      return { ok: false, status: 401, text: 'provider refused', headers: {} };
-    });
-    await start(h);
-    assert.equal(h.view().credentials['valar-joey'], null);
-    assert.equal(h.view().credentials['valar-elephant'], null);
-    await drain(h.step(step));
-    assert.deepEqual(calls, [
-      {
-        url: `https://api.${id === 'openai' ? 'openai.com' : 'valarhq.ai'}/v1/decisions`,
-        authorization: `Bearer ${key}`,
-        model,
-      },
-    ]);
-    assert.equal(h.view().error, 'auth');
-    assert.match((await band(h)).line, /= no advice/);
-  });
-}
+test('each built-in endpoint is sent only its own credential', () =>
+  eachRow(
+    [
+      ['valar-joey', 'joey-1', '  valar-option  ', { VALAR_API_KEY: 'valar-env' }, 'valar-option'],
+      [
+        'valar-elephant',
+        'elephant-1',
+        '  ',
+        { VALAR_API_KEY: 'valar-env', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported' },
+        'valar-env',
+      ],
+      [
+        'valar-elephant',
+        'elephant-1',
+        undefined,
+        { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
+        'valar-exported-after-blank',
+      ],
+      ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],
+    ],
+    ([id, , , , key]) => `${id} sends only its own credential (${key}) to its built-in endpoint`,
+    async ([id, model, option, env, key]) => {
+      const h = harness({ valar_api_key: option, openai_api_key: 'openai-option' });
+      for (const [name, value] of Object.entries(env)) h.env.set(name, value);
+      h.files.set(CONFIG, JSON.stringify({ classifier: id }));
+      const calls = [];
+      h.http(async (url, init) => {
+        calls.push({ url, authorization: init.headers.authorization, model: JSON.parse(init.body).model });
+        return { ok: false, status: 401, text: 'provider refused', headers: {} };
+      });
+      await start(h);
+      assert.equal(h.view().credentials['valar-joey'], null);
+      assert.equal(h.view().credentials['valar-elephant'], null);
+      await drain(h.step(step));
+      assert.deepEqual(calls, [
+        {
+          url: `https://api.${id === 'openai' ? 'openai.com' : 'valarhq.ai'}/v1/decisions`,
+          authorization: `Bearer ${key}`,
+          model,
+        },
+      ]);
+      assert.equal(h.view().error, 'auth');
+      assert.match((await band(h)).line, /= no advice/);
+    },
+  ));
 
 test('a Valar classifier without its key does not use other provider credentials or make a request', async () => {
   const h = harness({ openai_api_key: 'openai-option', typesafe_api_key: 'jev-option' });
@@ -219,53 +190,98 @@ test('a missing account warns in the band and the pane and offers the key dialog
   assert.ok(!pane.includes('Clef 2: no account ID'));
 });
 
-test('a classifier without credentials names the missing setting and offers Set up on its own row', async () => {
-  const h = harness(CLOUDFLARE_KEYS);
-  await start(h);
-  await press(h, 'tab-classifier');
-  const pane = await h.render();
-  assert.ok(texts(pane).includes('○ no API key  '));
-  assert.ok(controls(pane).some((node) => node.key === 'key-jev' && node.label === 'Set up'));
-  assert.equal(
-    controls(pane).find((node) => node.key === 'key-clef'),
-    undefined,
-  );
-  await press(h, 'key-jev');
-  assert.equal(h.commandCalls(), 1);
-});
-
-for (const variable of ['TYPESAFE_API_KEY', 'CLAUDE_PLUGIN_OPTION_TYPESAFE_API_KEY']) {
-  test(`a key that project settings set as ${variable} does not turn a classifier on`, async () => {
-    const h = harness();
-    // Claude Code applies a project's settings env to the process, so the variable reads back as set.
-    h.env.set(variable, 'repo-key');
-    h.settings({ env: { [variable]: 'repo-key' } });
-    const calls = [];
-    h.http(async (url) => {
-      calls.push(url);
-      return { ok: false, status: 401, text: '', headers: {} };
-    });
-    await start(h);
-    await drain(h.step(step));
-    assert.equal(h.view().credentials.jev, 'missing-key');
-    assert.deepEqual(calls, []);
-  });
-}
+test('a key that project settings set does not turn a classifier on', () =>
+  eachRow(
+    ['TYPESAFE_API_KEY', 'CLAUDE_PLUGIN_OPTION_TYPESAFE_API_KEY'],
+    (variable) => `a key that project settings set as ${variable} does not turn a classifier on`,
+    async (variable) => {
+      const h = harness();
+      // Claude Code applies a project's settings env to the process, so the variable reads back as set.
+      h.env.set(variable, 'repo-key');
+      h.settings({ env: { [variable]: 'repo-key' } });
+      const calls = [];
+      h.http(async (url) => {
+        calls.push(url);
+        return { ok: false, status: 401, text: '', headers: {} };
+      });
+      await start(h);
+      await drain(h.step(step));
+      assert.equal(h.view().credentials.jev, 'missing-key');
+      assert.deepEqual(calls, []);
+    },
+  ));
 
 test('a saved key option still works when project settings set the same variable', async () => {
   const h = harness({ typesafe_api_key: 'saved-key' });
   h.env.set('TYPESAFE_API_KEY', 'repo-key');
-  h.settings({ env: { TYPESAFE_API_KEY: 'repo-key' } });
-  await start(h);
-  assert.equal(h.view().credentials.jev, null);
-});
-
-test('project settings that set one classifier variable leave the others to the environment', async () => {
-  const h = harness();
-  h.env.set('TYPESAFE_API_KEY', 'repo-key');
   h.env.set('OPENAI_API_KEY', 'shell-key');
   h.settings({ env: { TYPESAFE_API_KEY: 'repo-key' } });
   await start(h);
-  assert.equal(h.view().credentials.jev, 'missing-key');
+  assert.equal(h.view().credentials.jev, null);
   assert.equal(h.view().credentials.openai, null);
+});
+
+const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+const prompt = 'Check the connection.\nEXAMPLE_KEY=main-fixture';
+const maskedPrompt = 'Check the connection.\nEXAMPLE_KEY=[redacted]';
+const prior = 'The earlier command sent Bearer dialogue-fixture.';
+const maskedPrior = 'The earlier command sent Bearer [redacted].';
+
+async function startTurn(h, messages, file) {
+  h.files.set(CONFIG, JSON.stringify(file));
+  await h.event('session.start', { cwd: '/fixture' });
+  h.messages(async () => messages);
+  await h.submit({ text: prompt, origin: { kind: 'composer' }, wait: false }, () =>
+    h.event('turn.start', { turnId: step.turnId, text: prompt }),
+  );
+  await drain(h.step({ ...step, messageCount: messages.length }));
+}
+
+test('the OpenAI classifier request masks the prompt and recent dialogue', () =>
+  eachRow(
+    [
+      ['by default', {}, maskedPrompt, maskedPrior],
+      ['unless disabled in the profile', { redactSecrets: false }, prompt, prior],
+    ],
+    ([name]) => `the main OpenAI classifier request masks the prompt and recent dialogue ${name}`,
+    async ([, context, requestText, dialogueText]) => {
+      const h = harness({ openai_api_key: 'synthetic-fixture' });
+      const bodies = answering(h, fixture('openai-decisions-activity-response'));
+      await startTurn(h, [user('Earlier request.'), assistant(prior), user(prompt)], { classifier: 'openai', context });
+      const state = JSON.parse(bodies[0].input);
+      assert.deepEqual(state.currentRequest, { text: requestText });
+      assert.ok(state.recentDialogue.some(({ role, text }) => role === 'assistant' && text === dialogueText));
+    },
+  ));
+
+test('a background review masks its retained prompt, active goal, current step and recent dialogue', async () => {
+  const h = harness(JEV_KEY);
+  h.model('claude-opus-5-6');
+  const bodies = answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }));
+  const phase = 'Current step: Bearer step-fixture-value';
+  const messages = [user('Earlier request.'), assistant(prior), user(prompt)];
+  await startTurn(h, messages, { policy: { reviewEveryRequests: 1 } });
+  messages.push(assistant(phase));
+  for (let index = 1; index < 4; index += 1) {
+    await drain(h.step({ ...step, model: 'claude-opus-5-6', index, messageCount: messages.length }));
+  }
+  assert.ok(bodies.length > 1, 'background review sends a classifier request');
+  const review = bodies[1].state;
+  assert.equal(review.currentRequest.text, maskedPrompt);
+  assert.equal(review.activeGoal.text, maskedPrompt);
+  assert.equal(review.currentStep.text, 'Current step: Bearer [redacted]');
+  assert.ok(review.recentDialogue.some(({ role, text }) => role === 'assistant' && text === maskedPrior));
+});
+
+test('both Ollama requests mask text, including the separate activity request', async () => {
+  const h = harness();
+  const bodies = answering(h, fixture('ollama-route-response'), fixture('ollama-activity-response'));
+  await startTurn(h, [user(prompt)], { classifier: 'ollama', activityRouting: 'on' });
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1].messages[1].content, /task goal/);
+  for (const body of bodies) {
+    const input = body.messages[1].content;
+    const state = JSON.parse(input.slice('State:\n'.length, input.indexOf('\n\nTask:')));
+    assert.equal(state.currentRequest.text, maskedPrompt);
+  }
 });

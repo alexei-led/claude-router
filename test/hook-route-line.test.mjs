@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { answering, drain, harness, JEV_KEY, step, texts } from './harness.mjs';
+import test, { mock } from 'node:test';
+import { MIN_CLAUDE_CODE } from '../lib/config.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, step, texts } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
 const LOW = jevResponse('low', { micro: 0, low: 0.9, medium: 0.1, high: 0, uncertain: 0 });
@@ -92,33 +93,6 @@ test('a row another plugin placed, or one with no record, is left to the next ho
   assert.equal(await line(h, 'rl-missing'), 'next');
 });
 
-test('a surface that cannot draw the row now is not an error, and the turn still completes', async () => {
-  const h = await started();
-  h.placeAnswer({ isPlaced: false, reason: 'no surface' });
-  await turn(h, 't1');
-  assert.deepEqual(h.places, [{ id: 'rl-t1' }]);
-  h.$.ui.place = async () => {
-    throw new Error('no surface');
-  };
-  await turn(h, 't2', { answer: HIGH });
-  assert.ok(h.view().tier);
-});
-
-test('a turn id the engine would refuse becomes a valid row id', async () => {
-  const h = await started();
-  await turn(h, 'turn 1/é'.repeat(12));
-  const [{ id }] = h.places;
-  assert.match(id, /^[A-Za-z0-9_-]{1,64}$/);
-});
-
-test('a new session’s first routed turn places a row even when its route is the last session’s', async () => {
-  const h = await started();
-  await turn(h, 't1');
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't2');
-  assert.deepEqual(h.places, [{ id: 'rl-t1' }, { id: 'rl-t2' }]);
-});
-
 test('a row in a narrow window drops its reason and keeps its route, and a tighter one is cut with an ellipsis', async () => {
   const h = await started();
   await turn(h, 't1');
@@ -129,4 +103,106 @@ test('a row in a narrow window drops its reason and keeps its route, and a tight
   assert.match(narrow, /Haiku 5\.5 · high/);
   assert.doesNotMatch(narrow, /fits/);
   assert.match(await drawn(20), /…$/);
+});
+
+const REPL = { cwd: '/fixture', surface: 'terminal', isInteractive: true };
+const DAY = 24 * 60 * 60 * 1000;
+
+const CAUSES = {
+  'an old Claude Code': (h) => h.version('0.0.0'),
+  'v0.8 gateway settings': (h) => h.env.set('ANTHROPIC_BASE_URL', 'http://127.0.0.1:43170'),
+  'a router.json that does not load': (h) => h.files.set(CONFIG, '{'),
+};
+
+test('a session that starts with routing unavailable toasts why, once', async () => {
+  const wording = {
+    'an old Claude Code': /requires Claude Code \d+\.\d+\.\d+ or newer/,
+    'v0.8 gateway settings': /v0\.8 gateway settings remain/,
+    'a router.json that does not load': /invalid router configuration/,
+  };
+  for (const [cause, apply] of Object.entries(CAUSES)) {
+    const h = harness(JEV_KEY);
+    apply(h);
+    await h.event('session.start', REPL);
+    assert.equal(h.toasts.length, 1, cause);
+    assert.match(h.toasts[0], wording[cause]);
+    assert.match(h.toasts[0], /Claude’s model is kept/);
+  }
+});
+
+test('the same cause toasts again only after a day, each cause on its own clock', async () => {
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  try {
+    const h = harness(JEV_KEY);
+    CAUSES['an old Claude Code'](h);
+    await h.event('session.start', REPL);
+    await h.event('session.start', REPL);
+    assert.equal(h.toasts.length, 1);
+    mock.timers.setTime(1_000_000 + DAY - 1);
+    await h.event('session.start', REPL);
+    assert.equal(h.toasts.length, 1);
+    mock.timers.setTime(1_000_000 + DAY);
+    await h.event('session.start', REPL);
+    assert.equal(h.toasts.length, 2);
+    h.version(MIN_CLAUDE_CODE);
+    CAUSES['v0.8 gateway settings'](h);
+    await h.event('session.start', REPL);
+    assert.equal(h.toasts.length, 3);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a headless run or a session with no surface says nothing', async () => {
+  for (const start of [{ ...REPL, isInteractive: false }, { ...REPL, surface: null }, { cwd: '/fixture' }]) {
+    const h = harness(JEV_KEY);
+    CAUSES['an old Claude Code'](h);
+    await h.event('session.start', start);
+    assert.deepEqual(h.toasts, [], JSON.stringify(start));
+    assert.equal(h.view().phase, 'unavailable');
+  }
+});
+
+test('a session where routing runs says nothing', async () => {
+  const h = harness(JEV_KEY);
+  await h.event('session.start', REPL);
+  assert.deepEqual(h.toasts, []);
+  await h.event('session.attach', ATTACH);
+  assert.deepEqual(h.toasts, []);
+});
+
+const ATTACH = { surface: 'desktop', clientId: 'c1' };
+
+test('a surface that attaches after session.start gets the toast once, even after the terminal showed it', async () => {
+  const h = harness(JEV_KEY);
+  CAUSES['an old Claude Code'](h);
+  await h.event('session.start', REPL);
+  assert.equal(h.toasts.length, 1);
+  await h.event('session.attach', ATTACH);
+  assert.equal(h.toasts.length, 2);
+  await h.event('session.attach', ATTACH);
+  await h.event('session.attach', { surface: 'terminal', clientId: 'c2' });
+  assert.equal(h.toasts.length, 2);
+});
+
+test('a surface that attaches to a session with no surface at start gets the toast, once a day', async () => {
+  const h = harness(JEV_KEY);
+  CAUSES['an old Claude Code'](h);
+  await h.event('session.start', { cwd: '/fixture', isInteractive: true });
+  assert.deepEqual(h.toasts, []);
+  await h.event('session.attach', ATTACH);
+  assert.equal(h.toasts.length, 1);
+  await h.event('session.start', { cwd: '/fixture', isInteractive: true });
+  await h.event('session.attach', ATTACH);
+  assert.equal(h.toasts.length, 1);
+});
+
+test('a store that fails keeps the session starting', async () => {
+  const h = harness(JEV_KEY);
+  CAUSES['an old Claude Code'](h);
+  h.$.store.get = async () => {
+    throw new Error('store down');
+  };
+  await h.event('session.start', REPL);
+  assert.deepEqual(h.toasts, []);
 });

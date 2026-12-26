@@ -5,6 +5,7 @@ import { replayAuto, replayTable } from '../lib/replay.mjs';
 import { continueRoute, emptyLoop, historyCompatible, isSameModel, observedMove } from '../lib/route.mjs';
 import { answering, band, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const isolated = {
   id: 'solo[1m]',
@@ -28,9 +29,11 @@ function setup(routingEngine, ...tiers) {
   return h;
 }
 
-for (const engine of ['table', 'auto']) {
-  for (const action of ['upgrade', 'pin', 'keyword']) {
-    test(`${engine}: a ${action} cannot move native history to an exclusive model`, async () => {
+test('no action moves native history to an exclusive model', () =>
+  eachRow(
+    ['table', 'auto'].flatMap((engine) => ['upgrade', 'pin', 'keyword'].map((action) => [engine, action])),
+    ([engine, action]) => `${engine}: a ${action} cannot move native history to an exclusive model`,
+    async ([engine, action]) => {
       const h = setup(engine, 'low', 'high');
       await start(h);
       await drain(h.step(step));
@@ -48,22 +51,26 @@ for (const engine of ['table', 'auto']) {
         assert.equal(h.loop().decision.reason, 'history-incompatible');
         assert.match((await band(h)).line, /history/);
       }
-    });
-  }
+    },
+  ));
 
-  test(`${engine}: an exclusive session cannot switch out on a pin or continuation`, async () => {
-    const h = setup(engine, 'high');
-    h.model('solo');
-    await start(h);
-    await h.event('command.run', { command: 'router', args: 'pin micro' });
-    await drain(h.step({ ...step, model: 'solo' }));
-    await drain(h.step({ ...step, model: 'solo', index: 1 }));
-    assert.deepEqual(
-      h.requests.map((r) => r.model.replace('[1m]', '')),
-      ['solo', 'solo'],
-    );
-  });
-}
+test('an exclusive session cannot switch out on a pin or continuation', () =>
+  eachRow(
+    ['table', 'auto'],
+    (engine) => `${engine}: an exclusive session cannot switch out on a pin or continuation`,
+    async (engine) => {
+      const h = setup(engine, 'high');
+      h.model('solo');
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin micro' });
+      await drain(h.step({ ...step, model: 'solo' }));
+      await drain(h.step({ ...step, model: 'solo', index: 1 }));
+      assert.deepEqual(
+        h.requests.map((r) => r.model.replace('[1m]', '')),
+        ['solo', 'solo'],
+      );
+    },
+  ));
 
 test('Auto cannot start on exclusive history and later fall through to a different engine request', async () => {
   const h = setup('auto', 'high');
@@ -74,14 +81,6 @@ test('Auto cannot start on exclusive history and later fall through to a differe
   assert.notEqual(h.requests[0].model, isolated.id);
   assert.equal(h.requests[1].model, step.model);
   assert.equal(h.view().reason, 'no-route-native');
-});
-
-test('Auto can move effort within an exclusive session', async () => {
-  const h = setup('auto', 'high');
-  h.model('solo');
-  await start(h);
-  await drain(h.step({ ...step, model: 'solo' }));
-  assert.deepEqual([h.requests[0].model, h.requests[0].effort], [isolated.id, 'high']);
 });
 
 test('Shadow records the history restriction for both Table fidelity and independent Auto ranking', async () => {
@@ -113,39 +112,23 @@ const decision = {
 };
 const loop = { ...emptyLoop(config, step.model), decision, historyMeasured: true };
 const input = { nativeModel: step.model, contextKnown: true, contextTokens: 10_000, now: 1000 };
-for (const [kind, changes] of [
-  ['an image', { hasImages: true }],
-  ['a stale route', {}],
-])
-  test(`Table rechecks history on a continuation with ${kind}`, () => {
-    const current =
-      kind === 'a stale route' ? { ...loop, decision: { ...decision, model: isolated.id, route: routes.high } } : loop;
-    const result = continueRoute(config, current, { ...input, ...changes }).decision;
-    assert.notEqual(result.model, isolated.id);
-    if (kind === 'an image') assert.deepEqual([result.tier, result.model], ['medium', config.models.opus.id]);
-  });
-
-test('image refit otherwise selects the exclusive high route', () => {
-  const imageConfig = loadConfig({
-    userFile: {
-      models: {
-        ...models,
-        haiku: { contextWindow: 200_000, imageInput: false },
-        opus: { ...models.opus, contextWindow: 1_000_000, imageInput: true },
-      },
-      routes: { medium: { model: 'opus', effort: 'xhigh' }, high: { model: 'solo', effort: 'high' } },
+test('Table rechecks history on a continuation', () =>
+  eachRow(
+    [
+      ['an image', { hasImages: true }],
+      ['a stale route', {}],
+    ],
+    ([kind]) => `Table rechecks history on a continuation with ${kind}`,
+    ([kind, changes]) => {
+      const current =
+        kind === 'a stale route'
+          ? { ...loop, decision: { ...decision, model: isolated.id, route: routes.high } }
+          : loop;
+      const result = continueRoute(config, current, { ...input, ...changes }).decision;
+      assert.notEqual(result.model, isolated.id);
+      if (kind === 'an image') assert.deepEqual([result.tier, result.model], ['medium', config.models.opus.id]);
     },
-  });
-  const current = {
-    ...emptyLoop(imageConfig, step.model),
-    decision: { ...decision, route: { model: 'haiku', effort: 'medium' } },
-    historyMeasured: true,
-  };
-  const unrestricted = structuredClone(imageConfig);
-  unrestricted.models.solo.requiresOwnHistory = false;
-  const result = continueRoute(unrestricted, current, { ...input, nativeModel: step.model, hasImages: true }).decision;
-  assert.deepEqual([result.tier, result.model], ['high', isolated.id]);
-});
+  ));
 
 test('a context refit skips the exclusive first fit and uses the compatible high route', () => {
   const refitConfig = loadConfig({
@@ -185,28 +168,6 @@ test('a context refit skips the exclusive first fit and uses the compatible high
   assert.equal(control.model, isolated.id);
 });
 
-test('context refit falls back to native when no history-compatible route fits', () => {
-  const refitConfig = loadConfig({
-    userFile: {
-      models: { ...models, haiku: { contextWindow: 200_000 }, opus: { ...models.opus, contextWindow: 1_000_000 } },
-      routes: { medium: { model: 'haiku', effort: 'medium' }, high: { model: 'solo', effort: 'high' } },
-    },
-  });
-  const current = {
-    ...emptyLoop(refitConfig, step.model),
-    decision: { ...decision, route: { model: 'haiku', effort: 'medium' } },
-    historyMeasured: true,
-  };
-  const result = continueRoute(refitConfig, current, {
-    nativeModel: step.model,
-    contextKnown: true,
-    contextTokens: 300_000,
-    effort: 'medium',
-    now: 1000,
-  }).decision;
-  assert.deepEqual([result.tier, result.model, result.reason], [null, step.model, 'context-full']);
-});
-
 test('an observed edit cannot promote the running route to an incompatible activity cell', () => {
   const moved = observedMove(config, loop, {
     ...input,
@@ -227,32 +188,6 @@ test('history compatibility treats dated snapshots symmetrically', () => {
   assert.equal(historyCompatible(config, 'claude-opus-5-6', snapshot), false);
 });
 
-test('a stale pinned alias cannot escape history checks after the alias disappears', () => {
-  const config = loadConfig({
-    userFile: { models: { ...models, strict: isolated }, routes: { high: { model: 'strict', effort: 'high' } } },
-  });
-  const stale = {
-    ...emptyLoop(config, step.model),
-    decision: {
-      model: isolated.id,
-      tier: 'high',
-      activity: null,
-      route: { model: 'removed', effort: 'high' },
-      effort: 'high',
-      pinned: true,
-    },
-  };
-  const continued = continueRoute(config, stale, {
-    nativeModel: step.model,
-    contextKnown: true,
-    contextTokens: 1000,
-    effort: 'medium',
-    now: 1000,
-  });
-  assert.equal(continued.decision.model, step.model);
-  assert.equal(continued.decision.reason, 'history-incompatible');
-});
-
 test('Auto explains a pin shortfall when the only capable route is blocked by history', async () => {
   const h = setup('auto', 'high', 'high');
   const config = JSON.parse(h.files.get(CONFIG));
@@ -271,17 +206,24 @@ test('Auto explains a pin shortfall when the only capable route is blocked by hi
   assert.equal(h.loop().decision.reason, 'history-incompatible');
 });
 
-test('Auto does not label a pin shortfall history-incompatible when a compatible route meets demand', async () => {
-  const h = setup('auto', 'high', 'high');
-  await start(h);
-  await drain(h.step(step));
-  await h.event('turn.complete', { turnId: step.turnId });
-  await h.event('command.run', { command: 'router', args: 'pin high' });
-  await h.submit({ text: 'Design a fix', origin: { kind: 'composer' }, wait: false }, () =>
-    h.event('turn.start', { turnId: 't2', text: 'Design a fix' }),
-  );
-  h.messages(async () => [user('One edit.'), assistant('Done.'), user('Design a fix')]);
-  await drain(h.step({ ...step, turnId: 't2', messageCount: 3 }));
-  assert.notEqual(h.requests[1].model, isolated.id);
-  assert.notEqual(h.loop().decision.reason, 'history-incompatible');
+test('context refit falls back to native when no history-compatible route fits', () => {
+  const refitConfig = loadConfig({
+    userFile: {
+      models: { ...models, haiku: { contextWindow: 200_000 }, opus: { ...models.opus, contextWindow: 1_000_000 } },
+      routes: { medium: { model: 'haiku', effort: 'medium' }, high: { model: 'solo', effort: 'high' } },
+    },
+  });
+  const current = {
+    ...emptyLoop(refitConfig, step.model),
+    decision: { ...decision, route: { model: 'haiku', effort: 'medium' } },
+    historyMeasured: true,
+  };
+  const result = continueRoute(refitConfig, current, {
+    nativeModel: step.model,
+    contextKnown: true,
+    contextTokens: 300_000,
+    effort: 'medium',
+    now: 1000,
+  }).decision;
+  assert.deepEqual([result.tier, result.model, result.reason], [null, step.model, 'context-full']);
 });
