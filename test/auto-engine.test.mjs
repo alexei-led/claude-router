@@ -1909,12 +1909,12 @@ test('the return rule holds a downgrade from a warm explicit cache; shadow moves
   assert.equal(decided('shadow', 0.95).evidence.returnRule, undefined);
 });
 
-// [model id, Auto's effort at demand 3, the effort `quality` moves an xhigh route to]. GLM, Kimi and DeepSeek offer only
-// low, high and max, so their max is an ordinary level; the id says so, not the alias.
+// [model id, Auto's effort at demand 3, the effort `quality` moves an xhigh route to]. GLM, Kimi, DeepSeek and MiniMax
+// offer no xhigh, so their max is an ordinary level; the id says so, not the alias.
 for (const [id, auto, quality] of [
   ['claude-opus-5-6', 'xhigh', 'xhigh'],
   ['gpt-6.2-sol', 'xhigh', 'xhigh'],
-  ['MiniMax-M4[1m]', 'xhigh', 'xhigh'],
+  ['MiniMax-M4[1m]', 'max', 'max'],
   ['deepseek-flash[1m]', 'max', 'max'],
   ['glm-5.4[1m]', 'max', 'max'],
   ['hf:zai-org/GLM-5.3', 'max', 'max'],

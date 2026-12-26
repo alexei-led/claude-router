@@ -8,18 +8,12 @@ import { matchesTask, probeCases, run, TASKS, usageUsd } from '../scripts/probe-
 const result = (name) =>
   JSON.parse(readFileSync(new URL(`../experiments/mod-router/results/${name}.json`, import.meta.url), 'utf8'));
 
-// The captured calls used the previous MiniMax model, prices and `max` routes. Keep the original evidence intact.
+// The captured calls used the previous MiniMax model and prices. Keep the original evidence intact.
 function recordedConfig(provider) {
   if (provider !== 'minimax') return loadConfig({ provider });
   return loadConfig({
     provider,
-    userFile: {
-      models: { flash: { id: 'MiniMax-M3.1-Flash[1m]', input: 0.15, output: 0.6, cacheRead: 0.015 } },
-      routes: { high: { model: 'flash', effort: 'max' } },
-      activities: Object.fromEntries(
-        ['code', 'debug', 'plan', 'review'].map((a) => [a, { medium: { model: 'flash', effort: 'max' } }]),
-      ),
-    },
+    userFile: { models: { flash: { id: 'MiniMax-M3.1-Flash[1m]', input: 0.15, output: 0.6, cacheRead: 0.015 } } },
   });
 }
 
@@ -34,8 +28,7 @@ test('live microcheck artifacts retain exact answers, costs and all recorded mod
       const expected = probeCases(config).find(
         (c) => c.activity === row.activity && c.model === row.model && c.effort === row.effort,
       );
-      // MiniMax's recorded cells also carry the old quality step into max.
-      if (provider !== 'minimax') assert.deepEqual(row.cells, expected.cells);
+      assert.deepEqual(row.cells, expected.cells);
       assert.equal(row.status, 200);
       assert.equal(row.requested, canonicalModel(config.models[row.model].id));
       assert.equal(row.served, row.requested);

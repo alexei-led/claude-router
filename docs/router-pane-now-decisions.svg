@@ -76,7 +76,7 @@
 <text x="39.6" y="319" fill="#7c7c7c" xml:space="preserve">  haiku@high · 1 · plan · target</text>
 <path d="M893.7 305V324" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 324V343" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="338" fill="#7c7c7c" xml:space="preserve">  fable@low · unrated · plan · eligible</text>
+<text x="39.6" y="338" fill="#7c7c7c" xml:space="preserve">  fable@low · unrated · plan · not auto-picked</text>
 <path d="M893.7 324V343" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 343V362" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="357" fill="#7c7c7c" xml:space="preserve">  sonnet@low · unrated · plan · eligible</text>
@@ -88,10 +88,10 @@
 <text x="39.6" y="395" fill="#7c7c7c" xml:space="preserve">  haiku@medium · 0 · plan · eligible</text>
 <path d="M893.7 381V400" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 400V419" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="414" fill="#7c7c7c" xml:space="preserve">  fable@medium · unrated · plan · eligible</text>
+<text x="39.6" y="414" fill="#7c7c7c" xml:space="preserve">  fable@medium · unrated · plan · not auto-picked</text>
 <path d="M893.7 400V419" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 419V438" fill="none" stroke="#7c7c7c"/>
-<text x="39.6" y="433" fill="#7c7c7c" xml:space="preserve">  fable@high · unrated · plan · eligible</text>
+<text x="39.6" y="433" fill="#7c7c7c" xml:space="preserve">  fable@high · unrated · plan · not auto-picked</text>
 <path d="M893.7 419V438" fill="none" stroke="#7c7c7c"/>
 <path d="M27.9 438V457" fill="none" stroke="#7c7c7c"/>
 <text x="39.6" y="452" fill="#7c7c7c" xml:space="preserve">  +12 more routes not shown</text>

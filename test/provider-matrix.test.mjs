@@ -16,8 +16,14 @@ const GOLDEN = {
   minimax: {
     micro: [[EVERY, ['flash/low', 'flash/low', 'flash/low']]],
     low: [[EVERY, ['flash/low', 'flash/medium', 'flash/high']]],
-    medium: [[EVERY, ['flash/medium', 'flash/high', 'flash/high']]],
-    high: [[EVERY, ['flash/medium', 'flash/high', 'flash/high']]],
+    medium: [
+      [ENGINEERING, ['flash/high', 'flash/max', 'flash/max']],
+      [
+        [null, ...READONLY],
+        ['flash/medium', 'flash/high', 'flash/max'],
+      ],
+    ],
+    high: [[EVERY, ['flash/high', 'flash/max', 'flash/max']]],
   },
   mimo: {
     micro: [[EVERY, ['flash/null', 'flash/null', 'flash/null']]],

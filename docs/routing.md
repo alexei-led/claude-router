@@ -133,7 +133,7 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 
 ## What Router never picks by itself
 
-- **Effort `max`** on Claude, GPT and other models. On Opus 5.6 and Sonnet 5.6 it costs about three times as much as `xhigh` and takes two to three times as long, for 2 to 3 benchmark index points. GLM, Kimi and DeepSeek models are exempt: they offer only `low`, `high` and `max`, so their `max` is an ordinary level, in the built-in routes too. Router reads the family from the model `id`, not from the alias.
+- **Effort `max`** on Claude, GPT and other models. On Opus 5.6 and Sonnet 5.6 it costs about three times as much as `xhigh` and takes two to three times as long, for 2 to 3 benchmark index points. GLM, Kimi, DeepSeek and MiniMax models are exempt: they offer no `xhigh`, so their `max` is the ordinary level after `high`, in the built-in routes too. Router reads the family from the model `id`, not from the alias.
 - **Claude Fable**, in `auto` and `shadow`. `table` runs Fable only where a route names it.
 
 Your own choice still wins: a route you wrote that differs from the built-in one, `morethink` or `/router effort up` from `xhigh`, and the route the session already runs. In `auto`, a written route lets Router use that model at that effort. If nothing else could run the turn, for example in a profile that lists only Fable, Router does not apply the rule.

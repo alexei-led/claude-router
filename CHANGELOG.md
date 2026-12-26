@@ -4,7 +4,7 @@
 
 ### Changes
 
-- **Defaults changed: Router no longer picks effort `max` by itself** for Claude, GPT and other models. `quality` mode now runs the hardest work on Opus 5.6 at `xhigh` instead of `max`, and `auto` leaves `max` out. GLM, Kimi and DeepSeek keep `max`, because they offer only `low`, `high` and `max`. The built-in MiniMax routes now stop at `high`.
+- **Defaults changed: Router no longer picks effort `max` by itself** for Claude, GPT and other models. `quality` mode now runs the hardest work on Opus 5.6 at `xhigh` instead of `max`, and `auto` leaves `max` out. GLM, Kimi, DeepSeek and MiniMax keep `max`, because they offer no `xhigh`.
 - **`auto` no longer picks Claude Fable by itself.** It still runs for a route you wrote, when your session already runs it, or when your profile has nothing else. A `max` or Fable route you wrote keeps working.
 
 ### Fixes

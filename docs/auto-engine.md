@@ -104,11 +104,11 @@ An accepted `execute` phase lowers the effective demand by half a level. The dis
 | `images` | The conversation has images, and the model cannot read them |
 | `cash-cap` | It bills credits, its cache is cold, and the write exceeds `cashCapUsd` |
 
-A Now tab row reads `model@effort · capability · billing · labels`. The labels are `target`, `incumbent` and the reasons above, or `eligible`. An unrated route shows `unrated`. The list holds at most eight routes and counts the rest.
+A Now tab row reads `model@effort · capability · billing · labels`. The labels are `target`, `incumbent`, the reasons above and `not auto-picked`, or `eligible`. An unrated route shows `unrated`. The list holds at most eight routes and counts the rest.
 
 ### Target
 
-`selectTarget` picks from the routes that pass, less [what Router never picks by itself](routing.md#what-router-never-picks-by-itself): first Fable, then `max` outside GLM, Kimi and DeepSeek. A pair that a written route names, and the current route, stay. A filter that would leave nothing but what it removes is not applied. These are not hard constraints, so **Candidates** still lists such a route as `eligible`. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
+`selectTarget` picks from the routes that pass, less [what Router never picks by itself](routing.md#what-router-never-picks-by-itself): first Fable, then `max` outside GLM, Kimi, DeepSeek and MiniMax. A pair that a written route names, and the current route, stay. A filter that would leave nothing but what it removes is not applied. These are not hard constraints: **Candidates** lists such a route with the label `not auto-picked`. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
 
 | Outcome | Selected route |
 | --- | --- |
