@@ -115,18 +115,42 @@ for (const [name, input, sent, brief] of [
     assert.equal(result.sent, sent);
     assert.equal(result.row.brief, brief);
     assert.equal(result.row.briefChars, sent?.length);
-    // A file the classifier did not see is never `micro`.
-    assert.equal(result.row.tier, sent ? 'micro' : 'low');
+    // A typed prompt's document that the classifier did not see is never `micro`.
+    assert.equal(result.row.cls, sent || input.origin ? 'micro' : 'low');
     if (input.local) assert.match(result.h.view().projectError, /router\.local\.json.*invalid or unsupported/);
     if (brief !== 'sent') assert.ok(!result.read.some((path) => path.endsWith('secrets.yaml')));
     assert.doesNotMatch(JSON.stringify(result.row), /brief\.md|retry loop|xxx/);
   });
 }
 
-test('a prompt that names no file keeps `micro`', async () => {
-  const { row, bodies } = await turn({ prompt: 'Show the branch, e.g. main.' });
-  assert.equal(row.tier, 'micro');
-  assert.equal(bodies[0].state.namedFileContent, undefined);
+for (const [name, input, tier] of [
+  ['names no file', { prompt: 'Show the branch, e.g. main.' }, 'micro'],
+  ['names code and configuration only', { profile: {}, prompt: 'Fix lib/a.mjs and package.json' }, 'micro'],
+  ['is from Remote Control and names a document', { origin: 'bridge' }, 'low'],
+  [
+    'sends a code file and names a document besides',
+    { prompt: 'Fix lib/a.mjs as docs/brief.md says', files: { 'lib/a.mjs': 'x', 'docs/brief.md': BRIEF } },
+    'low',
+  ],
+]) {
+  test(`a micro answer for a prompt that ${name} counts as ${tier}`, async () => {
+    assert.equal((await turn(input)).row.tier, tier);
+  });
+}
+
+test('a classified subagent spawn keeps `micro` for a document it names', async () => {
+  const h = harness(JEV_KEY);
+  answering(h, micro());
+  await h.event('session.start', { cwd: ROOT });
+  const { sent } = await h.spawn({
+    tool_use_id: 'toolu_1',
+    prompt: ASK,
+    description: 'Follow the brief',
+    subagentType: 'Explore',
+    provider: { plugin: 'engine', root: '' },
+    parentModel: 'claude-opus-5-6',
+  });
+  assert.equal(sent.model, 'claude-haiku-5-5');
 });
 
 test('the enough-context answer is recorded and never moves the route', async () => {

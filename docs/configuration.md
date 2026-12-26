@@ -599,7 +599,7 @@ With the excerpt, Router also asks Jev, Clef, Valar and OpenAI whether the given
 
 The decision record keeps whether an excerpt was sent, its length, a refusal reason and that answer. It never keeps the file's text or path.
 
-**An unread file is not `micro`.** With the setting on or off: when a prompt names a file that the classifier did not read, or names more than one, a `micro` answer counts as `low`.
+**An unread document is not `micro`.** With the setting on or off: when a prompt you type, also through Remote Control, names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.org`) that the classifier did not read, a `micro` answer counts as `low`. Named code and configuration files do not count, and neither do subagent spawns.
 
 ### OpenAI
 

@@ -5,7 +5,7 @@
 ### Changes
 
 - New, off by default: set `context.sendNamedFile` to `true` in your profile, and when a prompt you type names a file in the project (`read docs/plan.md and do it`), the classifier also reads its first 4,000 characters. Those go to the classifier you selected. Credential files, files outside the project, symlinks, binary files and text that looks like a secret are refused, but an unusual secret can get through. A project cannot turn it on.
-- A prompt that names a file the classifier did not read is no longer treated as the smallest kind of task (`micro`): it counts as `low`. This applies with the setting off too.
+- When you type a prompt that names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc` or `.org`) the classifier did not read, Router no longer treats it as the smallest kind of task (`micro`): it counts as `low`, with the setting on or off.
 
 ### Fixes
 

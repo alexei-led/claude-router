@@ -154,7 +154,7 @@ import {
   readHold,
   releaseHold,
 } from '../lib/failover.mjs';
-import { EXCERPT_CHARS, NAMED_FILE_MAX_BYTES, namedFiles } from '../lib/handoff.mjs';
+import { EXCERPT_CHARS, NAMED_FILE_MAX_BYTES, namedFiles, unreadDocument } from '../lib/handoff.mjs';
 import { heldCause, heldRows, holdsText, holdText, releaseRow } from '../lib/holds.mjs';
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
@@ -314,6 +314,8 @@ const STORE_SLICE = 20;
 // A named file's read gives up after this, or half the classifier's deadline when that is less.
 const BRIEF_READ_MS = 500;
 const NAMED_FILES_TRIED = 4;
+// A person's own typed prompt. Only its named document counts as a brief the classifier may have missed.
+const TYPED_ORIGINS = ['composer', 'bridge'];
 // A slash command's own text, or the echo Claude Code makes of it: its file is the command's argument, not a brief.
 const COMMAND_PROMPT = /^\s*(?:<command-|\/[\w:-]+(?:\s|$))/;
 
@@ -379,7 +381,7 @@ function createRouter(options) {
     // clients of their own (reviewClientOf, spawnClientOf).
     clients: new Map(),
     prompts: new Map(),
-    // The excerpt of the file each turn's prompt names (namedBrief), in memory only.
+    // The excerpt of the file each turn's prompt names (namedBrief), with the name it had there, in memory only.
     turnBriefs: new Map(),
     decisions: new Map(),
     // Where each turn's prompt came from (originKind), matched at turn.start: the submission running its prompt.submit
@@ -3176,7 +3178,8 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
         turns: facts.turns,
         activeGoal: router.turnGoals.get(e.turnId)?.goal,
         currentStep: currentStepText(messages, facts.prompt, cfg.context.maxTextChars),
-        fileExcerpt: router.turnBriefs.get(e.turnId),
+        fileExcerpt: router.turnBriefs.get(e.turnId)?.text,
+        unreadBrief: unreadBriefOf(router.turnOrigins.get(e.turnId), facts.prompt, router.turnBriefs.get(e.turnId)),
         signal: job.controller.signal,
       })
       .then((answer) => {
@@ -3636,6 +3639,7 @@ async function askTurnClassifier($, router, cfg, credentials, asked, signal, goa
     ...asked,
     ...goal,
     fileExcerpt: brief?.text,
+    unreadBrief: unreadBriefOf(origin, asked.prompt, brief),
     signal,
   });
   if (!brief) return result;
@@ -3643,9 +3647,11 @@ async function askTurnClassifier($, router, cfg, credentials, asked, signal, goa
   return { ...result, brief: ['busy', 'paused', 'cancelled'].includes(result.error) ? { reason: 'not-asked' } : brief };
 }
 
+const unreadBriefOf = (origin, prompt, brief) => TYPED_ORIGINS.includes(origin) && unreadDocument(prompt, brief?.name);
+
 // A review of the turn reads the same excerpt, so it judges with no less than the choice did.
 function keepBrief(router, turnId, result) {
-  if (result.brief?.text) router.turnBriefs.set(turnId, result.brief.text);
+  if (result.brief?.text) router.turnBriefs.set(turnId, result.brief);
 }
 
 function currentConsultRoute(cfg, loop, e) {
@@ -4120,12 +4126,12 @@ async function readNamedFile($, router, names) {
     if (file.text === undefined) return file;
     if (!file.text) return { reason: 'empty' };
     if (!consultFileText(file.text)) return { reason: 'content' };
-    return { text: file.text.slice(0, EXCERPT_CHARS) };
+    return { text: file.text.slice(0, EXCERPT_CHARS), name };
   }
   return { reason: 'not-found' };
 }
 
-// What the classifier gets of the file a composer prompt names: `{ text }`, `{ reason }` why nothing, or null when the
+// What the classifier gets of the file a composer prompt names: `{ text, name }`, `{ reason }` why nothing, or null when the
 // setting is off, the prompt is a command or from elsewhere, or it names no file. The read never outlives its budget.
 async function namedBrief($, cfg, router, prompt, origin) {
   if (!cfg.context.sendNamedFile || origin !== 'composer' || COMMAND_PROMPT.test(prompt)) return null;
