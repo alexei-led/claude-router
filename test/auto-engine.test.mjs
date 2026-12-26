@@ -1985,6 +1985,20 @@ test('a Fable route written under one alias allows the model under every alias',
   assert.equal(cfg.models[target.route.model].id, FABLE);
 });
 
+test("auto takes a preset's top route for nobody's choice, and a written max for the person's", () => {
+  const marks = (id, routes) => {
+    const flash = { id, efforts: ['low', 'high', 'xhigh', 'max'] };
+    const cfg = loadConfig({ provider: 'deepseek', userFile: { models: { flash }, routes } });
+    const { candidates } = targetFor(cfg, 1, 'balanced', { incumbent: route('flash', 'high') });
+    const at = (effort) => candidates.find((c) => c.route.model === 'flash' && c.route.effort === effort);
+    return { max: at('max').max === true, fable: at('xhigh').fable === true };
+  };
+  assert.deepEqual(marks('claude-opus-5-6', {}), { max: true, fable: false });
+  assert.deepEqual(marks('claude-opus-5-6', { high: { effort: 'max' } }), { max: false, fable: false });
+  assert.deepEqual(marks(FABLE, {}), { max: true, fable: true });
+  assert.deepEqual(marks(FABLE, { high: { effort: 'xhigh' } }), { max: true, fable: false });
+});
+
 // A stand-in outranks a rated route only when the order between them is known, against every rated route left.
 const unordered = { ...loadConfig({}).models.opus, id: 'glm-5.4', capability: { high: 2, max: 2.5 } };
 delete unordered.strength;

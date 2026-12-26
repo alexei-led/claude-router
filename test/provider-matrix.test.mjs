@@ -98,14 +98,14 @@ for (const [provider, tiers] of Object.entries(GOLDEN)) {
         await drain(h.step({ ...step, turnId: tier, model: config.models[config.routes.low.model].id }));
         const sent = h.requests.at(-1);
         assert.equal(sent.model, config.models[config.routes[tier].model].id);
-        assert.equal(sent.effort ?? null, config.routes[tier].effort);
+        assert.equal(sent.effort ?? null, resolveRoute(config, tier).effort);
       }
       assert.equal(h.files.has('/fixture/team/router.json'), false);
     }
     const h = harness();
     h.env.set('CLAUDE_ROUTER_PROVIDER', provider);
     h.model(config.models[config.routes.low.model].id);
-    const patch = { routes: { low: config.routes.high } };
+    const patch = { routes: { low: resolveRoute(config, 'high') } };
     h.files.set(path, JSON.stringify(patch));
     await start(h);
     await press(h, 'tab-routes');

@@ -42,7 +42,7 @@ import {
   DEFAULTS,
   EFFORTS,
   editActivity,
-  effectiveRoutes,
+  editTier,
   effortFirst,
   episodePolicy,
   loadConfig,
@@ -5676,14 +5676,11 @@ async function changeProjectPreference($, router, intent) {
 // The pane's handlers. `view` is the view the pane was drawn from; a handler reads `router.view` first, which holds
 // any press since.
 function paneActions($, router, view) {
-  const editRoute = (tier, change) => {
-    const draft = routeDraftOf(router.config, router.view ?? view);
-    const current = effectiveRoutes(draft, router.config).routes[tier];
-    return updateView($, router, {
-      routeDraft: { ...draft, routes: { ...draft.routes, [tier]: change(current) } },
+  const editRoute = (tier, kind, value) =>
+    updateView($, router, {
+      routeDraft: editTier(routeDraftOf(router.config, router.view ?? view), router.config, tier, kind, value),
       notice: null,
     });
-  };
   const editCell = (activity, tier, kind, value) =>
     updateView($, router, {
       routeDraft: editActivity(
@@ -5736,12 +5733,8 @@ function paneActions($, router, view) {
       await updateView($, router, { notice: 'Path copied.' });
     },
     close: () => $.ui.close({ id: PANE }),
-    routeModel: (tier, alias) =>
-      editRoute(tier, (route) => ({
-        model: alias,
-        effort: router.config.models[alias]?.efforts.includes(route.effort) ? route.effort : null,
-      })),
-    routeEffort: (tier, effort) => editRoute(tier, (route) => ({ model: route.model, effort })),
+    routeModel: (tier, alias) => editRoute(tier, 'model', alias),
+    routeEffort: (tier, effort) => editRoute(tier, 'effort', effort),
     baseline: async (tier) => {
       const draft = routeDraftOf(router.config, router.view ?? view);
       await updateView($, router, { routeDraft: { ...draft, baselineTier: tier }, notice: null });

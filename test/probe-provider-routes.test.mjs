@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ACTIVITIES, loadConfig } from '../lib/config.mjs';
+import { ACTIVITIES, loadConfig, resolveRoute } from '../lib/config.mjs';
 import { canonicalModel } from '../lib/providers.mjs';
 import { matchesTask, probeCases, run, TASKS, usageUsd } from '../scripts/probe-provider-routes.mjs';
 
@@ -51,7 +51,7 @@ test('native live artifacts prove recorded models and effort through successful 
       assert.equal(report.turns[index].text.trim(), 'NATIVE_PROVIDER_TOOL_OK');
     }
     for (const row of report.requests) {
-      const route = row.turn === 1 ? config.routes.high : config.routes.micro;
+      const route = resolveRoute(config, row.turn === 1 ? 'high' : 'micro');
       assert.equal(row.model, canonicalModel(config.models[route.model].id));
       assert.equal(row.served, row.model);
       assert.equal(row.status, 200);
