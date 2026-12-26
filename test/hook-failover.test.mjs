@@ -11,6 +11,8 @@ process.env.TZ = 'UTC';
 
 const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
+// The model Claude Code falls back to by itself.
+const OPUS_5 = 'claude-opus-5';
 const MEDIUM = jevResponse('medium', { micro: 0, low: 0, medium: 0.97, high: 0.03, uncertain: 0 });
 
 // `router` is the router.json the session loads, if any.
@@ -62,6 +64,59 @@ test('a subagent’s request in between leaves the main request’s model as the
   );
   await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [HAIKU]);
+});
+
+// On a 404 Claude Code sends an agent's request again, on a fallback model of its own, within the same turn.
+test('a subagent’s failure holds the model whose request failed first', (t) =>
+  eachRow(
+    [
+      ['when Claude Code’s own fallback fails too', { error: 'model_not_found' }, [NO_REPLY, NO_REPLY], [OPUS]],
+      [
+        'unless the fallback answered and a later one failed',
+        { error: 'overloaded' },
+        [NO_REPLY, {}, NO_REPLY],
+        [OPUS_5],
+      ],
+      ['of the turn that failed, not of the one before', { error: 'overloaded' }, [NO_REPLY, 'new turn'], [OPUS_5]],
+      [
+        'and nothing when the network is down',
+        { error: 'server_error', last_assistant_message: 'API Error: Connection refused' },
+        [NO_REPLY, NO_REPLY],
+        [],
+      ],
+    ],
+    ([name]) => `a subagent’s failure holds the model whose request failed first, ${name}`,
+    async ([, failure, replies, held]) => {
+      const h = await started(t);
+      // The main loop, where a model's hold lives.
+      await turn(h, 't1');
+      let turnId = 'a1-t';
+      for (const [index, reply] of replies.entries()) {
+        if (reply === 'new turn') turnId = 'a1-t2';
+        const model = index ? OPUS_5 : OPUS;
+        const response = reply === 'new turn' ? NO_REPLY : reply;
+        await drain(h.step({ ...step, turnId, index, agentId: 'a1', model }, response));
+      }
+      await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', ...failure });
+      assert.deepEqual(Object.keys(h.loop().held ?? {}), held);
+    },
+  ));
+
+// The error a failed turn reports is its last request's.
+test('a quota error of a subagent’s fallback model holds that model’s account, not the first model’s', async (t) => {
+  const accounts = { opus: { account: 'first' }, sonnet: { account: 'second' } };
+  const h = await started(t, { models: accounts });
+  await turn(h, 't1');
+  for (const [index, model] of [OPUS, 'claude-sonnet-5-6'].entries())
+    await drain(h.step({ ...step, turnId: 'a1-t', index, agentId: 'a1', model }, NO_REPLY));
+  await h.event('classic.StopFailure', {
+    hook_event_name: 'StopFailure',
+    agent_id: 'a1',
+    error: 'billing_error',
+    last_assistant_message: 'Your credit balance is too low',
+  });
+  const holds = [...h.preferences.keys()].filter((key) => key.startsWith('holds/'));
+  assert.deepEqual([holds, Object.keys(h.loop().held ?? {})], [['holds/second'], []]);
 });
 
 test('a request routing passed on unchanged is the one a failure holds', async (t) => {
@@ -1502,6 +1557,19 @@ test('a failure that lands after the next turn started stays with its own turn',
   );
 });
 
+test('a subagent’s turn that ends meanwhile leaves the main turn’s re-run', (t) =>
+  eachRow(
+    ['answer', 'error'],
+    (reason) => `a subagent’s turn that ends with ${reason} leaves the main turn’s re-run`,
+    async (reason) => {
+      const h = await spendCapped(t);
+      await spendFailure(h);
+      await h.event('turn.complete', { turnId: 'a1-t', agentId: 'a1', isAborted: false, reason });
+      await completeSpendCapped(h);
+      assert.deepEqual(h.submitted, [RERUN]);
+    },
+  ));
+
 // Claude Code reports a sleep, a refused connection and a TLS error as `server_error` too. The model is not at fault.
 const SLEPT = 'API Error: Your computer went to sleep mid-response. The response above may be incomplete.';
 const INTERRUPTED_RERUN =
@@ -1542,4 +1610,7 @@ test('a turn cut off again and again stops after the re-run limit', async (t) =>
     await erroredTurn(h, turnId, { error: 'server_error', last_assistant_message: SLEPT });
   assert.equal(h.submitted.length, 2);
   assert.match(h.toasts.at(-1), /^Stopped retrying after 2 re-runs in a row/);
+  await h.event('session.start', { cwd: '/fixture' });
+  await erroredTurn(h, 't4', { error: 'server_error', last_assistant_message: SLEPT });
+  assert.equal(h.submitted.length, 3, 'a new session starts a new count');
 });
