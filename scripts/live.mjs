@@ -51,14 +51,30 @@ export const settled = (log, event) =>
 export const working = (screen) => /… \([^)\n]*\b\d+s\b/.test(screen);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const agterm = (...args) =>
-  execFileSync('agtermctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
-const id = () => {
+// `agtermctl` never reads AGTERM_SOCKET, and without `--window` it looks in the frontmost window, which the person may
+// have changed since `start`. Both go before the arguments, so never after a `--`.
+function agterm(window, noun, verb, ...args) {
+  const socket = process.env.AGTERM_SOCKET;
+  const named = [...(socket ? ['--socket', socket] : []), ...(window ? ['--window', window] : [])];
+  return execFileSync('agtermctl', [noun, verb, ...named, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trimEnd();
+}
+const activeWindow = () =>
+  JSON.parse(agterm(undefined, 'window', 'list', '--json')).result.windows.find((window) => window.active)?.id;
+// The session id and the window it was made in, one per line.
+function session() {
   if (!existsSync(SESSION)) throw new Error('no live session; run: npm run live -- start');
-  return readFileSync(SESSION, 'utf8');
-};
-const screen = () => agterm('session', 'text', '--target', id());
-const type = (text) => agterm('session', 'type', '--target', id(), '--', text);
+  const [id, window] = readFileSync(SESSION, 'utf8').split('\n');
+  return { id, window };
+}
+function onSession(verb, ...args) {
+  const { id, window } = session();
+  return agterm(window, 'session', verb, '--target', id, ...args);
+}
+const screen = () => onSession('text');
+const type = (text) => onSession('type', '--', text);
 const log = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8') : '');
 const show = () => console.log(screen().replace(/\n\s*(?=\n)/g, ''));
 
@@ -78,7 +94,7 @@ function running() {
 
 async function start(args) {
   if (running())
-    throw new Error(`session ${id()} is still open, maybe from another checkout: stop it only if it is yours`);
+    throw new Error(`session ${session().id} is still open, maybe from another checkout: stop it only if it is yours`);
   rmSync(PLUGIN, { recursive: true, force: true });
   rmSync(LOG, { force: true });
   mkdirSync(PROJECT, { recursive: true });
@@ -95,10 +111,20 @@ async function start(args) {
   const quoted = [...command, ...args].map((arg) => `'${arg.replaceAll("'", "'\\''")}'`).join(' ');
   writeFileSync(LAUNCH, `#!/bin/sh\ncd '${PROJECT}' && exec ${quoted}\n`);
   chmodSync(LAUNCH, 0o755);
-  writeFileSync(
-    SESSION,
-    agterm('session', 'new', '--no-select', '--name', 'router-live', '--cwd', PROJECT, '--command', LAUNCH),
+  const window = process.env.AGTERM_WINDOW_ID || activeWindow();
+  const id = agterm(
+    window,
+    'session',
+    'new',
+    '--no-select',
+    '--name',
+    'router-live',
+    '--cwd',
+    PROJECT,
+    '--command',
+    LAUNCH,
   );
+  writeFileSync(SESSION, [id, window].join('\n'));
   let asked = false;
   await until(
     () => {
@@ -111,7 +137,7 @@ async function start(args) {
     START_MS,
     'the session start',
   );
-  console.log(`live: session ${id()}, debug log ${LOG}`);
+  console.log(`live: session ${id}, debug log ${LOG}`);
   show();
 }
 
@@ -141,7 +167,7 @@ async function click(label) {
 }
 
 function stop() {
-  if (running()) agterm('session', 'close', '--target', id());
+  if (running()) onSession('close');
   // The log stays for reading; the next start replaces it. Claude Code's store for --plugin-dir copies of Router is
   // shared with other checkouts, so it stays too.
   for (const path of [PLUGIN, SESSION, LAUNCH]) rmSync(path, { recursive: true, force: true });

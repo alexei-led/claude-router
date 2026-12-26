@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buttonAt, main, promptText, settled, working } from '../scripts/live.mjs';
 
 const BORDER = '─'.repeat(20);
@@ -43,4 +48,39 @@ test('a turn still works while its spinner counts, whatever its subagents finish
 test('an unknown step prints the usage and starts nothing', async () => {
   assert.equal(await main([]), 2);
   assert.equal(await main(['toString']), 2);
+});
+
+// Stands in for agtermctl: notes each call, and `session new` writes the log line that `start` waits for.
+const FAKE_AGTERM = `#!/usr/bin/env node
+const { appendFileSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+appendFileSync(process.env.CALLS, JSON.stringify(args) + '\\n');
+if (args[1] === 'text') console.log('❯ /router\\n───');
+if (args[1] === 'new') {
+  writeFileSync(process.env.HOME + '/.cache/router-live/debug.log', 'router@inline session.start settled');
+  console.log('sid');
+}
+`;
+
+test('every agtermctl call names the socket and the window the session was made in', { timeout: 30_000 }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'router-live-'));
+  try {
+    writeFileSync(join(home, 'agtermctl'), FAKE_AGTERM);
+    chmodSync(join(home, 'agtermctl'), 0o755);
+    const calls = join(home, 'calls');
+    const env = { ...process.env, HOME: home, PATH: `${home}${delimiter}${process.env.PATH}`, CALLS: calls };
+    const live = (window, ...args) =>
+      execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/live.mjs', import.meta.url)), ...args], {
+        env: { ...env, AGTERM_SOCKET: '/tmp/agterm.sock', AGTERM_WINDOW_ID: window },
+        stdio: 'pipe',
+      });
+    live('made-here', 'start');
+    live('another', 'say', '/router');
+    const made = readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(made.some((args) => args[1] === 'type'));
+    for (const args of made)
+      assert.deepEqual(args.slice(2, 6), ['--socket', '/tmp/agterm.sock', '--window', 'made-here'], args.join(' '));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
