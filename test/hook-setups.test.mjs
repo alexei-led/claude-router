@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { answering, CONFIG, drain, harness, JEV_KEY, press, projectPatch, start, step } from './harness.mjs';
+import {
+  answering,
+  band,
+  CONFIG,
+  controls,
+  drain,
+  harness,
+  JEV_KEY,
+  press,
+  projectPatch,
+  screen,
+  start,
+  step,
+  texts,
+} from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
 
 const command = async (h, args) => (await h.event('command.run', { command: 'router', args })).text;
@@ -129,6 +143,65 @@ test('a setup that does not fit this project is refused and the current one stay
   assert.match(await command(h, 'use wide'), /^Not switched: setup wide does not fit this project: .*plain stays/);
   assert.equal(h.preferences.get(key), 'plain');
   assert.equal(h.view().setup, 'plain');
+});
+
+test('while a setup is in use the pane edits nothing, keeps the unsaved draft and says what a write would hide', async () => {
+  const h = await started();
+  await command(h, '');
+  await press(h, 'tab-routes');
+  await press(h, 'cell-tier-low');
+  await press(h, 'route-low-model', 'sonnet');
+  const draft = structuredClone(h.view().routeDraft);
+  await press(h, 'setup-tabled');
+  assert.equal(h.view().setup, 'tabled');
+  assert.deepEqual(h.view().routeDraft, draft);
+  await press(h, 'tab-routes');
+  assert.match(await command(h, 'engine auto'), /^Not saved: tabled is in use and sets this/);
+  assert.equal(projectPatch(h), undefined);
+  // A change the setup does not cover is written as before.
+  await command(h, 'activities off');
+  assert.deepEqual(projectPatch(h), { activityRouting: 'off' });
+  await press(h, 'setup-profile');
+  assert.deepEqual(h.view().routeDraft?.routes, draft.routes);
+  await press(h, 'save-routing');
+  assert.equal(projectPatch(h).routes.low.model, 'sonnet');
+});
+
+test('the header row wraps in a narrow pane, and the pane, band and footer name the setup in use', async () => {
+  const h = await started(new Map(), { cheap: { mode: 'cost' }, 'a-much-longer-setup-name': {}, deep: {} });
+  await command(h, '');
+  const pane = (bodyColumns, surface) =>
+    h.render({ title: 'Router', isFocused: true, bodyColumns, placement: 'dock' }, surface);
+  for (const columns of [63, 40]) {
+    const rows = screen(await pane(columns)).filter((line) => /^(setup| {7}\[)/.test(line));
+    assert.ok(rows.length > 1 && rows.every((line) => line.length <= columns), rows.join('\n'));
+  }
+  await press(h, 'setup-cheap');
+  for (const surface of [undefined, 'desktop']) {
+    for (const tab of ['routes', 'policy']) {
+      await press(h, `tab-${tab}`);
+      const tree = await pane(100, surface);
+      const keys = controls(tree).map((control) => control.key);
+      assert.ok(keys.includes('setup-profile') && keys.includes('setup-cheap'), `${surface} ${tab}`);
+      assert.ok(
+        texts(tree).some((line) => line.includes('cheap is in use. Choose profile to edit this project’s routes')),
+        `${surface} ${tab}`,
+      );
+      assert.deepEqual(
+        keys.filter((key) => /^(activity-mode|routing-mode|baseline|reset-|consultant)/.test(key)),
+        [],
+        `${surface} ${tab}`,
+      );
+    }
+  }
+  await press(h, 'tab-now');
+  assert.match(screen(await pane(100)).join('\n'), /mode +cost +from cheap/);
+  assert.match((await band(h)).line, / cheap /);
+  const footer = async () => (await h.component('SessionMode', { modes: [] })).props.modes;
+  assert.deepEqual(await footer(), ['setup cheap']);
+  await command(h, 'mode quality');
+  assert.match((await band(h)).line, / cheap {2}quality/);
+  assert.deepEqual(await footer(), ['setup cheap, quality mode (session)']);
 });
 
 test('a switch waits for a project write in progress and both take effect', async () => {
