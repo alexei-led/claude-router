@@ -823,6 +823,52 @@ test('an escalation a hold turned away still escalates on the same failure once 
   assert.deepEqual([after.decision.tier, after.decision.model, after.decision.reason], ['medium', OPUS, 'escalation']);
 });
 
+test('a failure no stronger route can use is followed by no downgrade until a check passes', () => {
+  const failure = "Exit code 1\nnot ok 1 - login\n  error: 'unauthorized'\n";
+  const failed = [
+    user('fix the tests'),
+    assistant('running', ['Bash']),
+    toolResult(failure, { isError: true }),
+    assistant('editing', ['Edit']),
+    toolResult('ok'),
+    assistant('running again', ['Bash']),
+    toolResult(failure, { isError: true }),
+  ];
+  const check = { type: 'tool_use', id: 'check', name: 'Bash', input: { command: 'npm test' } };
+  const passed = [
+    ...failed,
+    { role: 'assistant', content: [check] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'check', content: 'ok' }] },
+  ];
+  const top = { model: 'opus', effort: 'xhigh' };
+  const sonnet = { model: 'sonnet', effort: 'high' };
+  const tiers = loadConfig({ userFile: { routes: { medium: top, high: top } } });
+  const rebased = loadConfig({ userFile: { routes: { medium: sonnet, high: sonnet } } });
+  for (const [name, config, choice, messages, expected] of [
+    ['a tier', tiers, 'low', failed, ['medium', OPUS, 'downgrade-held']],
+    ['the tier’s own cheaper route', rebased, 'medium', failed, ['medium', OPUS, 'downgrade-held']],
+    ['a tier after a passed check', tiers, 'low', passed, ['low', 'claude-haiku-5-5', 'downgrade']],
+  ]) {
+    const loop = {
+      ...emptyLoop(config, OPUS),
+      lastRoute: 'medium',
+      route: top,
+      requests: 10,
+      historyMeasured: false,
+      switchedAt: { requests: 0, messageCount: 0, historyCursor: 0, cursorDomain: 'normalized' },
+    };
+    const facts = nativeFacts(config, loop, { ...context, messages });
+    assert.ok(facts.failure, name);
+    const { decision } = chooseRoute(
+      config,
+      loop,
+      input(loop, { facts, advice: adviceOf(choice, { [choice]: 0.97 }), nativeModel: OPUS }, config),
+    );
+    assert.deepEqual([decision.tier, decision.model, decision.reason], expected, name);
+    assert.equal(decision.state.escalatedSignature, null, `${name}: the failure stays for a stronger route`);
+  }
+});
+
 // Sonnet ran medium before a mode change made the configured medium route Opus; no classifier answer moves it.
 test('a route kept apart from its tier’s configured route keeps running unless it is held', () => {
   for (const [held, expected] of [
