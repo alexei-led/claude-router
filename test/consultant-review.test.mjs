@@ -104,9 +104,90 @@ test('secret files never become packet paths', () => {
     'a/terraform.tfstate.backup',
     '.docker/config.json',
     'project/kubeconfig',
+    'prod.env',
+    'config/production.env',
+    'config/env.production',
+    'api_keys.txt',
+    'apikey.txt',
+    'docs/API-keys.md',
+    'access_keys.csv',
+    'infra/terraform.tfvars',
+    'keys/signing.p8',
+    'keys/server.ppk',
+    'client.ovpn',
+    'auth.json',
+    'config/service-account.json',
+    '.my.cnf',
+    '.s3cfg',
+    '.boto',
+    '.terraformrc',
+    '.yarnrc.yml',
+    'docs/secrets.md',
+    'password-store/notes.txt',
+    'config/\u017Fecrets.yaml',
+    'config/to\u212Aens.json',
   ])
     assert.equal(consultant.consultFilePath(path), false, path);
 });
+
+test('ordinary documents and sources are not taken for secret files', () => {
+  for (const path of [
+    'docs/keyboard.md',
+    'docs/password-reset-flow.md',
+    'docs/token-budget.md',
+    'docs/environment.md',
+    'docs/api-design.md',
+    'src/env.ts',
+    'lib/monkey.mjs',
+  ])
+    assert.equal(consultant.consultFilePath(path), true, path);
+});
+
+for (const text of [
+  'DB_PASS=hunter2',
+  'DB_PWD=x',
+  'export MYSQL_PWD=x',
+  'db_pass: x',
+  'dbPass = "x"',
+  'pass: hunter2',
+  'pwd=hunter2',
+  'SMTP_PASSPHRASE=x',
+  'API_KEYS=a,b',
+  'NPM_AUTH=abc',
+  'SECRET_KEY_BASE=abc',
+  'set DB_PASS=x',
+  '$env:DB_PASS = "x"',
+  '//registry.example/:_authToken=abc',
+  '{"user":"a","password":"x"}',
+  'Server=db;User Id=a;Password=x;',
+  'DefaultEndpointsProtocol=https;AccountKey=abc==',
+  'machine host login me password x',
+  'curl -u me:x https://example.test',
+  'mysqldump --password=x db',
+  '<password>x</password>',
+  '\uFEFFAPI_TOKEN=abcd',
+  '\uFF24\uFF22\uFF3F\uFF30\uFF21\uFF33\uFF33=x',
+]) {
+  test(`a file holding ${JSON.stringify(text)} is not evidence`, () => {
+    assert.equal(consultant.consultFileText(text), false);
+  });
+}
+
+for (const text of [
+  'PASS: 12 tests',
+  'bypass: true',
+  'compass: north',
+  'pass: the second argument of the callback',
+  'pwd: prints the working directory',
+  'PWD=/home/someone',
+  'max_tokens: 4096',
+  'The password reset flow: a user asks for a link, then sets a new password.',
+  'Run curl -u "$USER" https://example.test',
+]) {
+  test(`a file holding ${JSON.stringify(text)} is ordinary text`, () => {
+    assert.equal(consultant.consultFileText(text), true);
+  });
+}
 
 test('packet byte density is learned per profile and increases usable room', () => {
   const profile = 'anthropic.123456ab';
