@@ -10,11 +10,16 @@
 
 ### Fixes
 
+- On 5.x Claude models, a prompt you queue while a turn runs can now take a new effort with it, instead of waiting for the next turn.
 - After `/clear`, the band shows your project's or profile's routing mode at once, not `balanced` until the first turn.
 - Opus, or any model from another family, no longer runs at `max` because you put it into a DeepSeek, z.ai, Kimi or MiniMax profile without an `effort`. It runs at the highest level it has below `max`, and the Routes tab shows that level. A `max` you write or pick yourself still runs. If you picked `max` for such a route in the pane before this version, pick it again: the pane had saved only the model.
 - The transcript shows the whole command again, such as `/router pin high` instead of `/router`.
 - An activity route that changes only the effort no longer counts as a second model: a profile with one model shows its effort mix instead of a savings comparison.
 - A replay of a recorded session no longer picks a stronger route than the session did where an activity is set to **Use tier model**.
+- In `auto` as you pick it in the pane, or with `autoPolicy` set to `effort-first`, `goal-first`, `session` or `episode` (`classic` does not change):
+  - Several hard requests in a row now move to the stronger model even in a long conversation. One hard answer alone still has to justify the cost of the switch.
+  - When the running model is rated too low for the work, such as after a change from code to docs, two hard requests in a row now move to a stronger one. Before, Router stayed because the difficulty had not changed.
+  - The effort comes down again after hard work. A tool step, or one failed or unsure classifier answer, could leave it high for the rest of the session.
 - When a text-only model is held out and the conversation has images, Router now uses the `fallbacks` you set for that model and respects `cashCapUsd`, instead of going straight to the strongest model that reads images.
 - Router no longer hands a turn with images to your session's model when that model cannot read them and another one can. This could happen in the middle of a turn and while the classifier was out.
 - In `table`, when the same check fails again and no tier above has a stronger route, Router no longer moves to a cheaper model on the next turns. While the failure is recent, that move waits for a few replies on the model and a checkpoint, such as a passed check.

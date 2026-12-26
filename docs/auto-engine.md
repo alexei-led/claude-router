@@ -50,7 +50,7 @@ flowchart TD
   H -->|"passes"| T["Target<br/>cheapest qualified route"]
   Q --> T
   T --> S{{"Same request<br/>as now?"}}
-  S -->|"yes"| K["same-route<br/>accept the demand"]
+  S -->|"yes"| K["same-route<br/>accept or keep demand pending"]
   S -->|"no"| G{{"Move gates"}}
   G -->|"blocked"| W["Keep the route<br/>demand stays pending"]
   G -->|"pass"| M["Move<br/>to the target"]
@@ -164,6 +164,10 @@ Without usable advice, keep an adequate current pair. If it falls short, use the
 
 A held tool step can hide the target of an explicit mode or catalog change. That choice stays pending until Router can compare the alternatives without the hold.
 
+It can also hide a lower effort. If Auto voted for a lower demand and a rated lower effort of the current model would meet it, the step keeps the request but does not accept the new demand. The drop stays pending, so a later turn can send the lower effort after the usual move rules.
+
+A voted drop in demand that waits for a move gate is settled only by evidence. A missing or uncertain answer, or an escalation hold that takes no vote, keeps the drop pending on the same route. So does a reentry after a fallback that does not lower the effort. Without a voted drop, such as after a failed first answer, Auto accepts the current demand.
+
 A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
 ### Goal first
@@ -216,7 +220,7 @@ When you select **Auto**, Balanced can try a higher effort on the current model 
 - The classifier must confidently raise demand to high for producing code. The current model must be confirmed Sonnet 5.6 at low, medium or high. The normal upgrade must already qualify for Opus 5.6 xhigh.
 - Both routes must be on the plan. Sonnet xhigh must be eligible, cost less at the upper estimate and rate 2.5 for code. The [bundled rating](plans/router-2.0/rating-sources.md#anthropic-preset) of 1.5 does **not** qualify. The [development screen](plans/router-2.0/stage8-screen.md) uses a separate explicit rating, not a new default.
 - The step does not apply on startup, direct reasoning or debugging requests, near the context limit, under plan pressure, or during recovery. Quality does not take this step. Cost keeps its hard exclusions.
-- Demand and the Opus target stay at 3. The accepted level is only 2.5. An ordinary tool continuation keeps the eligible trial route. A fresh review, repeated failure or another hard prompt can take the stronger model. A later drop and new rise in demand can qualify again.
+- Demand and the Opus target stay at 3. The accepted level is only 2.5. An ordinary tool continuation keeps the eligible trial route. A fresh review, repeated failure or hard prompts that together pass the [bar](#move-reasons) can take the stronger model. A later drop and new rise in demand can qualify again.
 
 The [retry calculation](reports/stage8-contrast.md) shows why the time to a correct result matters. It supplies no measured probability of success.
 
@@ -241,12 +245,16 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 13 | The target is stronger at the same demand | | `no-evidence` |
 | 14 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
 | 15 | Anything else | | `no-evidence` |
+| 16 | Steps 10 to 15 stay, and the current route falls short | `upgrade` | `upgrade-pending` |
 
-- Steps 7, 8, 9 and 11, and the two capability preferences in step 12, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 8, 11 and 12 use probability 1.
+- Steps 7, 8, 9, 11 and 16, and the two capability preferences in step 12, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 8, 11 and 12 use probability 1.
+- In `effort-first`, `goal-first`, `session` and `episode`, steps 9 and 16 add up answers that stay below the bar. Each answer in a row that gives at least `upgradeBase` to the levels above the routed demand, or above the rating of a route that falls short, multiplies the remaining doubt: two answers at 84% count as 97%. The bar and the hard constraints do not change, so one answer alone still has to pass it. A tool step does not count the same answer again. A failed or uncertain answer neither adds nor clears. A usable answer below `upgradeBase`, or a move, clears the count. An answer counted above one level does not count for a higher one. A pinned or keyword turn freezes the count, as it freezes the votes. `classic` uses only the current answer.
 - Step 8 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
+- Step 16 applies in `effort-first`, `goal-first`, `session` and `episode`, to a stronger target, when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. A tool step that can send the stronger model only at a higher effort than it needs leaves the move to the next turn.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
 - `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
+- `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.
 
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.
 

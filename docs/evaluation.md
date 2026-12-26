@@ -346,6 +346,16 @@ The `Consultant:` line in `/router report` shows this session's calls, advice, h
 
 In Usage, consultant cost counts in the routed total and in the difference against unrouted. The **Consultant** section shows calls, outcomes, cost and duration. A `held` outcome means no main request to a stronger model ran after the advice in that turn. It does not establish task success. See [consultation outcomes](architecture.md#outcomes-and-records) for the other counts.
 
+## Auto routing gate
+
+`experiments/adaptive/auto-gate.mjs` judges a change to Auto before it ships. It plays 120 seeded sessions through the hook of a checkout, with a test harness, and needs no network or model. Each turn has a hidden need, and the gate compares the routes with that need, with its own prices. It judges which route is picked, not the quality of answers.
+
+```sh
+node experiments/adaptive/auto-gate.mjs --root <checkout> [--targets sticky,pending-drop]
+```
+
+It checks in this order: validity, guards, quality, targets, cost. The limits are in `auto-gate-baseline.json`, frozen from one base. A target stays open without failing the run unless `--targets` names it. After a change to the gate itself, freeze the base again with `--root <base checkout> --freeze`.
+
 ## Benchmark harness
 
 `scripts/benchmark-routing.mjs` is the harness. Its manifest, `test/fixtures/benchmark-routing.json`, holds 24 synthetic expected-output tasks, each with a `json-equal` check. 16 are `development` and 8 are `heldout`. Three development tasks are the smoke set.
