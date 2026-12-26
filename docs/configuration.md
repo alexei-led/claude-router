@@ -21,16 +21,17 @@ flowchart TD
   P --> S["3. Shared file<br/>mode only"]
   S --> L["4. Local file<br/>routing keys"]
   L --> O["5. Overrides<br/>pane, /router"]
-  O --> M["6. Session<br/>/router mode"]
+  O --> U["6. Setup<br/>/router use"]
+  U --> M["7. Session<br/>/router mode"]
   classDef core fill:#ecfdf5,stroke:#059669,color:#064e3b
   classDef store fill:#fff7ed,stroke:#ea580c,color:#431407
   classDef ext fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
   class D,P core
   class S,L ext
-  class O,M store
+  class O,U,M store
 ```
 
-Layers 3 to 5 are [project settings](#project-routing-settings). Layer 6 changes only `mode`, and `/router mode default` clears it. A [pin or prompt keyword](user-guide.md#change-routing) changes one turn, not a setting.
+Layers 3 to 5 are [project settings](#project-routing-settings). Layer 6 is the [setup](#setups) the session uses, if any. Layer 7 changes only `mode`, and `/router mode default` clears it. A [pin or prompt keyword](user-guide.md#change-routing) changes one turn, not a setting.
 
 How a file merges:
 
@@ -82,6 +83,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `subagents` | 5 keys | See section | [Subagent routing](#subagent-routing) |
 | `fallbacks` | One list per alias | `{}` | [Accounts and fallback chains](#accounts-and-fallback-chains) |
 | `accounts` | One entry per account | `{}` | [Accounts and fallback chains](#accounts-and-fallback-chains) |
+| `setups` | One routing patch per name | `{}` | [Setups](#setups) |
 
 Defaults on this page are the Anthropic profile. Another provider replaces `models`, `routes`, `activities`, `subagents` and `cache` ([provider defaults](providers.md#built-in-defaults)). A provider without a preset also starts with `subagentRouting` off.
 
@@ -115,6 +117,28 @@ The local file accepts `mode`, `routingEngine`, `activityRouting`, `baselineTier
 **Which directory counts.** It is the directory where you start Claude Code, not the Git root. Your home and profile directories have no project settings. `.claude` and the files in it must be regular, not symlinks. The link check is best effort.
 
 To save, undo or clear stored overrides, see [Edit routes and policy](user-guide.md#edit-routes-and-policy).
+
+## Setups
+
+A setup is a name for a few routing changes on top of your profile. A session switches between them with `/router use <name>`, and goes back with `/router use profile`. The models, accounts, credentials, classifier and consultant stay those of the profile.
+
+```json
+{
+  "setups": {
+    "deep": { "mode": "quality" },
+    "cheap": { "mode": "cost", "routes": { "high": { "model": "sonnet", "effort": "xhigh" } } }
+  }
+}
+```
+
+- Only the profile file holds `setups`. A project file and the stored overrides cannot.
+- A name is 1 to 24 of `a-z`, `0-9` and `-`, and starts with a letter. `profile` is reserved.
+- A setup accepts what the [local project file](#project-routing-settings) accepts: `mode`, `routingEngine`, `activityRouting`, `baselineTier`, `routes`, `activities`, `policy`, `modes.<mode>.policy` and `classifiers.<id>.timeoutMs` (at most 5000).
+- Each setup must give a valid configuration on the profile. One broken setup makes the file invalid, and the notice names `setups.<name>` and the setting.
+- A setup applies over the project's layers, so it wins over a project file and a stored override for the settings it holds. `/router mode`, a pin, a prompt keyword and `/router effort` still go on top.
+- A setup that does not fit a project's layers is refused there with the reason. One that stops fitting or is removed leaves the session on the profile, with one toast.
+
+`/router save <name>` makes a setup from the session without editing a file. It takes the project's stored overrides, the unsaved **Routes** and **Policy** edits, the setup in use and the `/router mode` setting, a later one over an earlier one. Classifier and consultant picks are left out. Router keeps it in its plugin store, for every project of the same profile folder and provider. `/router forget <name>` removes it. A name in `router.json` wins over a saved one, and you remove it in the file.
 
 ## Built-in defaults
 

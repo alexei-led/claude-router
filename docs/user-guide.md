@@ -54,6 +54,7 @@ In this guide, `router.json` means the active profile's file. With `CLAUDE_ROUTE
 | Change effort one step on one turn | `/router effort up`, `down` or `cancel` |
 | Stop routing for now | `/router off`, then `/router on` |
 | Make routing cheaper or stronger | `/router mode cost` or `quality`. See [Modes](routing.md#modes) |
+| Switch several routing settings at once | `/router use <name>`. See [Setups](#switch-between-setups) |
 | See what routing cost | The **Usage** tab. See [Compare routing with no routing](#compare-routing-with-no-routing) |
 | Free a model held after an error | `/router holds`, then `/router release <model>` |
 
@@ -360,6 +361,9 @@ Type `/router ` and a letter to see the matching words in the prompt.
 | `/router pin <micro\|low\|medium\|high>` | Pin the next turn and its tool continuations. Routing must be on |
 | `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it |
 | `/router activities <off\|on>` | Set activity routing. Saved as a project override with **Undo** |
+| `/router use [name]` | Use a [setup](#switch-between-setups) for this session from the next turn, or `profile` to go back. With no name, list them |
+| `/router save <name>` | Keep this session's routing changes as a setup |
+| `/router forget <name>` | Remove a saved setup |
 | `/router line <off\|moves\|all>` | Choose when a turn leaves a [route line](#the-route-line). Default `moves` |
 | `/router report` | Print this session’s recorded costs and routing outcomes |
 | `/router decisions [n]` | Print the last `n` routing decisions. Default 20, from 1 to 60 |
@@ -377,6 +381,18 @@ Other controls:
 | Pin on the band or the Now tab | Pin that tier for the next turn |
 
 A mode moves each tier's route one step toward cost or quality. A pin and a `micro` turn do not move. The band shows the mode and where it comes from, such as `cost (session)`. When a mode keeps the model and changes only effort, the band adds `effort only`. For what each mode does, see [Modes](routing.md#modes).
+
+### Switch between setups
+
+A setup is a name for a few routing changes on top of your profile, such as “cheap for the next hour”. Make one in [`router.json`](configuration.md#setups), or change routing in the pane or with `/router` words and run `/router save <name>`.
+
+1. Run `/router use cheap`, or press **cheap** in the `setup` row under the engine in the pane. The row shows once you have a setup.
+2. Work. The setup applies from the next turn, and the band and footer name it. A resume keeps it, and other sessions do not change.
+3. Run `/router use profile` to go back.
+
+`/router use` also drops a `/router mode` setting, so the last command wins. A later `/router mode` changes only the mode, and the band shows it beside the setup's name.
+
+While a setup is in use, **Routes** and **Policy** show what runs and cannot be edited, because a save would go under the setup. Edits you had not saved wait for `profile`. A change from elsewhere, such as `/router engine`, is refused when the setup sets that same setting.
 
 ### Consultant
 

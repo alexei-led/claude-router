@@ -170,6 +170,7 @@ The arrows show the main imports. Every function that takes `$` stays in the hoo
 | **Config** | |
 | `config.mjs` | Defaults, validation and `MIN_CLAUDE_CODE` |
 | `project-routing.mjs` | Project files and pane overrides on top of the profile |
+| `setups.mjs` | Named routing patches on top of those layers |
 | `providers.mjs`, `prices.mjs` | Provider presets and list prices |
 | `evidence.mjs`, `evidence-apply.mjs` | Bundled capability data and the private overlay |
 | **Records** | |
@@ -371,7 +372,9 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 | Key | Content | Lifetime |
 | --- | --- | --- |
 | `mode:<session>` | Routing on or off | The newest 100 stay |
-| `routing-mode:<session>` | `/router mode` | Until `/router mode default` |
+| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use` |
+| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; the newest 100 stay |
+| `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |
 | `holds/<account>` | An account hold | Until an answer, a release or a newer hold |
 | `usage:v1:<session>` | Priced replies by day | 400 days, 1,000 other sessions |
