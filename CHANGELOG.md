@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- In `auto` with the `classic` policy, which a profile uses when it sets `"routingEngine": "auto"` and no `autoPolicy`: when the running model is rated too low for the work, such as after a change from code to docs, two hard requests in a row now move to a stronger one. Before, Router stayed because the difficulty had not changed. Expect more model switches and a slightly higher cost.
+
 ## 2.3.0 (2026-12-26)
 
 ### Changes

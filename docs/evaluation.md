@@ -354,7 +354,7 @@ In Usage, consultant cost counts in the routed total and in the difference again
 node experiments/adaptive/auto-gate.mjs --root <checkout> [--targets sticky,pending-drop]
 ```
 
-It checks in this order: validity, guards, quality, targets, cost. The limits are in `auto-gate-baseline.json`, frozen from one base. A target stays open without failing the run unless `--targets` names it. After a change to the gate itself, freeze the base again with `--root <base checkout> --freeze`.
+It checks in this order: validity, guards, quality, targets, cost. The limits are in `auto-gate-baseline.json`, frozen from one base: 2.3.1. Against the base before it, 2.2.2, the maintainer accepted two misses for `classic`, which now leaves a route that is rated too low: 602 late easy turns at high effort with a limit of 600, and a changed route in 3 of 120 sequences, or 13 in `quality`, that the guard does not allow. A target stays open without failing the run unless `--targets` names it. After a change to the gate itself, freeze the base again with `--root <base checkout> --freeze`.
 
 ## Benchmark harness
 

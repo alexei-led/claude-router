@@ -351,7 +351,7 @@ test('tax or cash blocks consume the only startup chance without a second-turn r
       }
       await turn(h, 'second');
       if (engine === 'auto') {
-        assert.equal(h.loop().decision.reason, gate === 'tax' ? 'no-evidence' : 'same-route');
+        assert.equal(h.loop().decision.reason, gate === 'tax' ? 'upgrade-pending' : 'same-route');
         assert.equal(h.requests.at(-1).effort, 'low');
       } else {
         const record = traceOf(h);
@@ -359,7 +359,7 @@ test('tax or cash blocks consume the only startup chance without a second-turn r
         assert.deepEqual(table.mismatches, []);
         const rows = replayAuto(record, table.rows);
         assert.equal(rows[0].reason, gate === 'tax' ? 'upgrade-pending' : 'no-route-native');
-        assert.equal(rows[1].reason, gate === 'tax' ? 'no-evidence' : 'same-route');
+        assert.equal(rows[1].reason, gate === 'tax' ? 'upgrade-pending' : 'same-route');
         assert.deepEqual(
           rows.map((r) => r.pair.effort),
           ['low', 'low'],

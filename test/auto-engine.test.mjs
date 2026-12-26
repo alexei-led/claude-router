@@ -1111,7 +1111,7 @@ test('a running route rated too low for an accepted demand moves up on the votes
           last = result.state;
           return result.move.move;
         });
-        assert.equal(at, autoPolicy === 'classic' ? -1 : moved, autoPolicy);
+        assert.equal(at, moved, autoPolicy);
       }
     },
   );
