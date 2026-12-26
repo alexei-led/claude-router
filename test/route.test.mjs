@@ -995,6 +995,58 @@ test('a chain skips a target that cannot run this turn, to the next one', () =>
     },
   ));
 
+// Between two steps of a turn with images: a held text-only model takes its chain, and a session model that reads no
+// images does not take the turn while a tier can.
+test('a move between two steps keeps the held model’s chain and the images readable', () => {
+  const blind = { ...GLM, imageInput: false };
+  const haiku = 'claude-haiku-5-5';
+  const running = (config, alias, tier, extra = {}) => ({
+    ...emptyLoop(config, OPUS),
+    decision: { tier, activity: null, model: config.models[alias].id, route: { model: alias, effort: null } },
+    ...extra,
+  });
+  const held = { [GLM.id]: { error: 'overloaded', until: now + 300_000 } };
+  const chain = chained({
+    models: { glm: blind },
+    fallbacks: { glm: ['haiku'] },
+    routes: { medium: { model: 'glm' } },
+  });
+  const small = chained({
+    models: { glm: blind, haiku: { contextWindow: 200_000 } },
+    fallbacks: { glm: ['sonnet'] },
+    routes: { low: { model: 'haiku' }, medium: { model: 'glm' }, high: { model: 'glm' } },
+  });
+  const native = chained({ models: { glm: blind } });
+  for (const [name, config, loop, change, expected] of [
+    ['a held text-only model', chain, running(chain, 'glm', 'medium', { held }), {}, [haiku, 'model-held']],
+    [
+      'a window outgrown onto a held tier',
+      small,
+      running(small, 'haiku', 'low', { held }),
+      { contextTokens: 170_000 },
+      ['claude-sonnet-5-6', 'model-held'],
+    ],
+    [
+      'a model that left availableModels',
+      native,
+      running(native, 'opus', 'high'),
+      { nativeModel: GLM.id, availableModels: [GLM.id, haiku] },
+      [haiku, 'model-unavailable'],
+    ],
+  ]) {
+    const { decision } = continueRoute(config, loop, {
+      nativeModel: OPUS,
+      contextTokens: 10_000,
+      contextKnown: true,
+      effort: 'medium',
+      hasImages: true,
+      now,
+      ...change,
+    });
+    assert.deepEqual([decision.model, decision.reason], expected, name);
+  }
+});
+
 test('a chain skips a smaller window while the context is unmeasured', () => {
   const small = chained({
     models: { glm: { ...GLM, contextWindow: 200_000 } },

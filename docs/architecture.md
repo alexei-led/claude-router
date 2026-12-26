@@ -309,6 +309,8 @@ Each later step of a turn runs these in order:
 2. **Observed move.** `observedMove` can take a stronger route for the observed work. Only the cash gate and the fit checks can stop it.
 3. **Fit.** `continueRoute` keeps the route unless the context, images, model list or a hold rules it out.
 
+When a tool returns an image, a running model that cannot read it moves to the strongest tier that can. A held model takes its stand-in instead, so its `fallbacks` chain and `cashCapUsd` still apply. Where the turn would go to the session's model and that model cannot read the images, a tier that can takes the turn.
+
 Pinned and keyword turns skip steps 1 and 2. An outage turn skips all three. With `auto`, `continueProposal` replaces steps 2 and 3.
 
 ### Decision record
