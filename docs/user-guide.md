@@ -590,6 +590,7 @@ flowchart TD
 | `billing_error`, or a balance or credit text | The account | Until released | `/router release`, or an answer |
 | `authentication_failed`, `invalid_request`, a cut-off answer, an unknown error | Nothing | None | Not applicable |
 
+- A subagent's failure holds the model whose request failed first in its turn, not a fallback model Claude Code then tried. When that fallback answers, no failure is reported and nothing is held.
 - A text that names a plan window (`session limit`, `5-hour limit`, `weekly limit`) is never a spend cap or a balance. A window needs one plan account. With plan models in two or more accounts, `rate_limit` holds the model only.
 - An account hold stops every model on that account. Claude plan models share the account `plan`. Other models are their own account unless `models.<alias>.account` groups them. See [Accounts and fallback chains](configuration.md#accounts-and-fallback-chains).
 - Account holds are kept in the plugin store, so other sessions and restarts see them. Model holds stay in the session.

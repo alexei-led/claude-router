@@ -11,6 +11,8 @@ process.env.TZ = 'UTC';
 
 const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
+// The model Claude Code falls back to by itself.
+const OPUS_5 = 'claude-opus-5';
 const MEDIUM = jevResponse('medium', { micro: 0, low: 0, medium: 0.97, high: 0.03, uncertain: 0 });
 
 // `router` is the router.json the session loads, if any.
@@ -63,6 +65,42 @@ test('a subagent’s request in between leaves the main request’s model as the
   await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [HAIKU]);
 });
+
+// On a 404 Claude Code sends an agent's request again, on a fallback model of its own, within the same turn.
+test('a subagent’s failure holds the model whose request failed first', (t) =>
+  eachRow(
+    [
+      ['when Claude Code’s own fallback fails too', { error: 'model_not_found' }, [NO_REPLY, NO_REPLY], [OPUS]],
+      [
+        'unless the fallback answered and a later one failed',
+        { error: 'overloaded' },
+        [NO_REPLY, {}, NO_REPLY],
+        [OPUS_5],
+      ],
+      ['of the turn that failed, not of the one before', { error: 'overloaded' }, [NO_REPLY, 'new turn'], [OPUS_5]],
+      [
+        'and nothing when the network is down',
+        { error: 'server_error', last_assistant_message: 'API Error: Connection refused' },
+        [NO_REPLY, NO_REPLY],
+        [],
+      ],
+    ],
+    ([name]) => `a subagent’s failure holds the model whose request failed first, ${name}`,
+    async ([, failure, replies, held]) => {
+      const h = await started(t);
+      // The main loop, where a model's hold lives.
+      await turn(h, 't1');
+      let turnId = 'a1-t';
+      for (const [index, reply] of replies.entries()) {
+        if (reply === 'new turn') turnId = 'a1-t2';
+        const model = index ? OPUS_5 : OPUS;
+        const response = reply === 'new turn' ? NO_REPLY : reply;
+        await drain(h.step({ ...step, turnId, index, agentId: 'a1', model }, response));
+      }
+      await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', ...failure });
+      assert.deepEqual(Object.keys(h.loop().held ?? {}), held);
+    },
+  ));
 
 test('a request routing passed on unchanged is the one a failure holds', async (t) => {
   const h = await started(t);

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- When a subagent's model failed and Claude Code's own fallback model failed too, Router held the fallback out and kept the failed model in routing, so every next subagent failed on it. Router now holds the model that failed first.
+
 ## 2.2.0 (2026-12-26)
 
 ### Changes

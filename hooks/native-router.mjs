@@ -515,7 +515,7 @@ function createRouter(options) {
     // each parent loop last finished an agent of a type, for respawns.
     agents: new Map(),
     finished: new Map(),
-    // The model each agent's last request ran, for holding after a StopFailure, which names no model.
+    // The request of each agent that a StopFailure, which names no model, is about (stepAgent).
     agentRequests: new Map(),
     // Main steps in flight, and the agent's hold clears they must merge into their own loop write (clearAgentHeld).
     mainInFlight: 0,
@@ -5307,14 +5307,21 @@ async function subagentTtlOf($) {
 // A subagent's step runs exactly as Claude Code sent it: a model switch between its steps would rewrite its context
 // cold. Its reply is added to its spawn record; the record never breaks the step.
 async function* stepAgent($, router, e, next) {
-  // The model this agent's request ran, for a failure's hold: StopFailure names no model and `lastRequested` is the
-  // main conversation's request.
-  if (typeof e.model === 'string') router.agentRequests.set(e.agentId, e.model);
+  // The model to hold if this agent's turn fails: StopFailure names no model and `lastRequested` is the main
+  // conversation's request. After a request with no reply, Claude Code can send it again on a fallback model of its
+  // own, so the first one to fail stays until a reply.
+  const known = router.agentRequests.get(e.agentId);
+  const request =
+    known?.turnId === e.turnId && !known.answered ? known : { turnId: e.turnId, model: e.model, answered: false };
+  if (typeof request.model === 'string') router.agentRequests.set(e.agentId, request);
   const sentAt = Date.now();
   const sentHolds = router.accountHolds?.value;
   const response = reportedResponse(router.config, yield* next(e));
-  if (response?.usage)
+  if (response?.usage) {
+    request.answered = true;
+    request.model = e.model;
     await endAnsweredHold($, router, router.config, e.model, response.usage, { at: sentAt, holds: sentHolds });
+  }
   if (router.agents.has(e.agentId) && response?.usage) {
     try {
       const ttl = await subagentTtlOf($);
@@ -7130,7 +7137,7 @@ async function modelCommand($, router, e, next) {
 // have started. Null for an agent whose request is unknown.
 function failedRequestOf(router, e) {
   if (e.agent_id === undefined) return { agent: false, turnId: router.mainTurnId, model: router.lastRequested };
-  const model = router.agentRequests.get(e.agent_id);
+  const model = router.agentRequests.get(e.agent_id)?.model;
   return model === undefined ? null : { agent: true, turnId: null, model };
 }
 
