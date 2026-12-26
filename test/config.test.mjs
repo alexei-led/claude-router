@@ -445,6 +445,12 @@ const draftOf = (config) => {
 
 test('a draft edits only the activity cells it changed and follows the saved config elsewhere', () => {
   const loaded = loadConfig({});
+  const picked = editActivity(draftOf(loaded), loaded, 'code', 'low', 'model', 'opus');
+  const { code } = effectiveActivities(picked, loaded).activities;
+  assert.deepEqual(code.low, { model: 'opus', effort: 'high' }, 'a new model keeps the effort');
+  // A cell on the tier's own route has no effect, and Use tier model still removes it.
+  const noEffect = loadConfig({ userFile: { activities: { docs: { low: { model: 'haiku', effort: 'high' } } } } });
+  assert.equal(editActivity(draftOf(noEffect), noEffect, 'docs', 'low', 'remove').activities.docs.low, null);
   const draft = editActivity(draftOf(loaded), loaded, 'ops', 'low', 'effort', 'medium');
   const saved = loadConfig({ userFile: { activities: { code: { low: { effort: 'high' } } }, activityRouting: 'on' } });
   const { activities, activityRouting } = effectiveActivities(draft, saved);
@@ -595,6 +601,7 @@ test('a chain or account that cannot work is rejected', () =>
     [
       ['a chain for an unknown model', { fallbacks: { gpt: ['glm'] } }, /fallbacks\.gpt is not in models/],
       ['an unknown target', { fallbacks: { opus: ['gpt'] } }, /fallbacks\.opus\[0\] is not in models/],
+      ['two efforts', { fallbacks: { opus: ['glm@high@max'] } }, /fallbacks\.opus\[0\] must be a models key/],
       [
         'the second target unknown',
         { fallbacks: { opus: ['glm', 'gpt@max'] } },

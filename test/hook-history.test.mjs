@@ -188,22 +188,53 @@ test('history compatibility treats dated snapshots symmetrically', () => {
   assert.equal(historyCompatible(config, 'claude-opus-5-6', snapshot), false);
 });
 
-test('Auto explains a pin shortfall when the only capable route is blocked by history', async () => {
-  const h = setup('auto', 'high', 'high');
-  const config = JSON.parse(h.files.get(CONFIG));
-  config.models.opus.capability = { xhigh: 1 };
-  h.files.set(CONFIG, JSON.stringify(config));
-  await start(h);
-  await drain(h.step(step));
-  await h.event('turn.complete', { turnId: step.turnId });
-  await h.event('command.run', { command: 'router', args: 'pin high' });
-  await h.submit({ text: 'Design a fix', origin: { kind: 'composer' }, wait: false }, () =>
-    h.event('turn.start', { turnId: 't2', text: 'Design a fix' }),
-  );
-  h.messages(async () => [user('One edit.'), assistant('Done.'), user('Design a fix')]);
-  await drain(h.step({ ...step, turnId: 't2', messageCount: 3 }));
-  assert.notEqual(h.requests[1].model, isolated.id);
-  assert.equal(h.loop().decision.reason, 'history-incompatible');
+test('a stale pinned alias cannot escape history checks after the alias disappears', () => {
+  const config = loadConfig({
+    userFile: { models: { ...models, strict: isolated }, routes: { high: { model: 'strict', effort: 'high' } } },
+  });
+  const stale = {
+    ...emptyLoop(config, step.model),
+    decision: {
+      model: isolated.id,
+      tier: 'high',
+      activity: null,
+      route: { model: 'removed', effort: 'high' },
+      effort: 'high',
+      pinned: true,
+    },
+  };
+  const continued = continueRoute(config, stale, {
+    nativeModel: step.model,
+    contextKnown: true,
+    contextTokens: 1000,
+    effort: 'medium',
+    now: 1000,
+  });
+  assert.equal(continued.decision.model, step.model);
+  assert.equal(continued.decision.reason, 'history-incompatible');
+});
+
+test('Auto names the history for a pin shortfall only when no compatible route meets the demand', async () => {
+  for (const [strength, named] of [
+    [1, true],
+    [3, false],
+  ]) {
+    const h = setup('auto', 'high', 'high');
+    const config = JSON.parse(h.files.get(CONFIG));
+    config.models.opus.capability = { xhigh: strength };
+    h.files.set(CONFIG, JSON.stringify(config));
+    await start(h);
+    await drain(h.step(step));
+    await h.event('turn.complete', { turnId: step.turnId });
+    await h.event('command.run', { command: 'router', args: 'pin high' });
+    await h.submit({ text: 'Design a fix', origin: { kind: 'composer' }, wait: false }, () =>
+      h.event('turn.start', { turnId: 't2', text: 'Design a fix' }),
+    );
+    h.messages(async () => [user('One edit.'), assistant('Done.'), user('Design a fix')]);
+    await drain(h.step({ ...step, turnId: 't2', messageCount: 3 }));
+    assert.notEqual(h.requests[1].model, isolated.id);
+    assert.equal(h.loop().decision.reason === 'history-incompatible', named, `Opus at strength ${strength}`);
+  }
 });
 
 test('Auto names the history, not a missing route, when it closes every route the session allows', async () => {

@@ -677,6 +677,7 @@ test('target outcome precedence and unknowns, including level zero and empty map
   ]) {
     const { target } = targetFor(config(models), demand);
     assert.deepEqual([target.route.model, target.outcome, target.capability], [expected, outcome, cap], name);
+    assert.doesNotMatch(String(target.reason), /^escalation/, name);
   }
 });
 

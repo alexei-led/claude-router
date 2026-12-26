@@ -211,6 +211,8 @@ const ROUTED = [
   ['allCredits high escalation', 'allCredits', 'high', 'low', { failure: BOOM }],
   // A history with no measured reply yet.
   ['mixed fresh-history low->micro', 'mixed', 'low', 'micro', { cache: 'none', historyMeasured: false }],
+  // Context the router cannot measure: no switch is priced.
+  ['mixed low->micro known-false measured-true', 'mixed', 'low', 'micro', { ...BOTH, contextKnown: false }],
   // Models the session cannot use.
   [
     'mixed available-haiku low->high',

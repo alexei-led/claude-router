@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { STORE_KEY, STORE_PREFIX } from '../lib/activity-stats.mjs';
 import { DEFAULTS } from '../lib/config.mjs';
+import { comparedModel } from '../lib/display.mjs';
 import { modelAlias } from '../lib/savings.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
 import {
@@ -15,6 +16,7 @@ import {
   shadowHarness,
   start,
   step,
+  switchModel,
   texts,
   traceOf,
 } from './harness.mjs';
@@ -388,6 +390,19 @@ test('with routing off a reply is not counted, and your model’s cache still fo
   h.surfaces([]);
   const { text } = await h.event('command.run', { command: 'router', args: '' });
   assert.match(text, /^Session: no routed replies yet$/m);
+});
+
+test('after a /model change the session is still compared with the model each reply ran against', async () => {
+  const h = harness(JEV_KEY);
+  answering(h, jevResponse('low', LOW));
+  await h.event('session.start', { cwd: '/fixture' });
+  await turn(h, 't1', 'claude-haiku-5-5');
+  const before = sessionOf(h);
+  assert.equal(comparedModel(DEFAULTS, h.view(), before), 'Haiku 5.5 · medium');
+  await switchModel(h, 'claude-opus-5-6');
+  const after = sessionOf(h);
+  assert.deepEqual([after.replies, after.yoursUsd], [before.replies, before.yoursUsd]);
+  assert.equal(comparedModel(DEFAULTS, h.view(), after), 'Haiku 5.5');
 });
 
 test('turns on an unchanged session model and effort keep your model’s cache warm', async () => {

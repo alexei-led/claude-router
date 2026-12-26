@@ -155,7 +155,7 @@ test(`${surface}: the save bar is last on every tab, lists the changes on Routes
     const listed = tab === 'routes' || tab === 'policy';
     assert.equal(words.includes('Micro route'), listed, tab);
     assert.equal(
-      words.some((word) => /listed on Routes and Policy/.test(word)),
+      words.some((word) => /^\d+ changes?, listed on Routes and Policy$/.test(word)),
       !listed,
       tab,
     );

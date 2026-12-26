@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
@@ -132,6 +133,31 @@ test('a review never uses assistant text from before the current user request as
   }
   assert.ok(bodies.length > 1);
   assert.ok(bodies.slice(1).every((body) => body.state.currentStep.text === goal));
+});
+
+test('unassociated progress cannot use a phase-only ops route', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ policy: { minDwellRequests: 0 } }));
+  answering(h, answer(0));
+  h.model('claude-opus-5-6');
+  await h.event('session.start', { cwd: '/fixture' });
+  const goal = 'Implement a service endpoint and tests.';
+  await run(h, 'n1', goal, []);
+  answering(h, answer(0.99, 'verify'));
+  await run(
+    h,
+    'n2',
+    'A previous task completed; run its checks.',
+    [
+      user(goal),
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'npm test' } }] },
+      toolResult('passed'),
+    ],
+    'task-notification',
+  );
+  assert.notEqual(h.loop().decision.activity, 'ops');
+  const starts = h.preferences.get(`${DECISIONS_PREFIX}s1`).rows.filter((row) => row.kind === 'start');
+  assert.equal(starts.at(-1).down, false);
 });
 
 test('an async verification phase cannot weaken the route after newer implementation progress', async () => {

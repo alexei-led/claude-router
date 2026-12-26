@@ -124,7 +124,8 @@ test('a user patch replaces those policy fields in its mode only', () => {
   assert.equal(applyMode(config, { mode: 'cost', source: 'profile' }).policy.minDwellRequests, 2);
   assert.equal(applyMode(config, { mode: 'cost', source: 'profile' }).policy.downgradeVotes, 1);
   assert.equal(applyMode(config, { mode: 'balanced', source: 'default' }).policy.minDwellRequests, 6);
-  assert.equal(applyMode(config, { mode: 'quality', source: 'profile' }).policy.minDwellRequests, 16);
+  const quality = applyMode(config, { mode: 'quality', source: 'profile' }).policy;
+  assert.deepEqual([quality.minDwellRequests, quality.upgradeVotes], [16, 1]);
 });
 
 test('the session override beats the project file, which beats the profile', () => {
