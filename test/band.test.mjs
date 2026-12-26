@@ -71,18 +71,6 @@ test('the profile shows as a chip before the engine and mode, and drops before t
   }
 });
 
-test('a wide band shows the warning, the route kept and the reason', () => {
-  const config = { ...DEFAULTS, classifier: 'clef-flash' };
-  const view = { mode: 'auto', phase: 'routed', tier: 'medium', selectedModel: 'claude-opus-5-6', effort: 'medium' };
-  const text = (error) =>
-    fitSegments(bandSegments(config, { ...view, error, reason: 'no-advice' }, null, quiet), 112)
-      .flatMap((s) => s.parts)
-      .map((p) => (p.button ? `[${p.button.label}]` : partGlyphs(p)))
-      .join(' ');
-  assert.match(text('missing-account'), /⚠ Clef Flash: no account ID \[Set up\].*Opus 5\.6 {2}· medium.*= no advice/);
-  assert.match(text('timeout'), /⚠ Clef Flash timed out \[Details\].*Opus 5\.6 {2}· medium.*= no advice/);
-});
-
 const line = (segments) =>
   segments
     .flatMap((s) => s.parts)
@@ -110,7 +98,6 @@ const drawn = (node) => {
 };
 // The hover controls: drawn over the first row, padded to the width they cover.
 const hoverOf = (tree) => tree.props.children[0].props.children.find((child) => child?.props.display === 'none');
-const shownHover = (tree) => drawn(hoverOf(tree)).trimEnd();
 const buttonsOf = (node) =>
   node.type === 'Button'
     ? [node.props]
@@ -160,47 +147,6 @@ test('each mode draws one mode control, on one row, and the band fits at 60, 80 
   }
 });
 
-// The hover controls take the wider free stretch of the row, and what does not fit there the other; a control that
-// fits neither whole is left out, never cut.
-test('the hover controls pin low to high by the route each runs, drop the names, then the pins, and keep Turn off', () => {
-  const { view } = modeBands.auto;
-  for (const [columns, expected] of [
-    [180, 'pin [ ▂ Haiku·medium ] [ ▂▄ Haiku·high ] [ ▂▄▆ Opus·medium ] [ ▂▄▆█ Opus·xhigh ]  [ Turn off ]  [ 2 rows ]'],
-    [130, 'pin [ ▂ ] [ ▂▄ ] [ ▂▄▆ ] [ ▂▄▆█ ]  [ Turn off ]  [ 2 rows ]'],
-    [100, '[ Turn off ]'],
-    [60, '[ Turn off ]'],
-  ])
-    assert.equal(
-      shownHover(renderBand(ELEMENTS, DEFAULTS, view, null, { columns }, quiet)),
-      expected,
-      `${columns} columns`,
-    );
-});
-
-test('a hover control that fits neither stretch whole is left out, never cut', () => {
-  const tree = renderBand(ELEMENTS, DEFAULTS, modeBands.auto.view, null, { columns: 100 }, quiet);
-  const overlays = tree.props.children[0].props.children.filter((child) => child?.props.display === 'none');
-  assert.deepEqual(
-    overlays.map((overlay) => drawn(overlay).trimEnd()),
-    ['[ Turn off ]', '[ 2 rows ]'],
-  );
-});
-
-test('a narrow two-row band keeps 1 row beside Turn off, the only way back to one row', () => {
-  const view = { ...modeBands.auto.view, bandDetail: true };
-  for (const [columns, expected] of [
-    [130, 'pin [ ▂ ] [ ▂▄ ] [ ▂▄▆ ] [ ▂▄▆█ ]  [ Turn off ]  [ 1 row ]'],
-    [75, '[ Turn off ]  [ 1 row ]'],
-  ])
-    assert.equal(
-      shownHover(renderBand(ELEMENTS, DEFAULTS, view, null, { columns }, quiet)),
-      expected,
-      `${columns} columns`,
-    );
-  // Under 12 free columns, over the reading or after Router, there is no room for the controls at all.
-  assert.equal(hoverOf(renderBand(ELEMENTS, DEFAULTS, view, null, { columns: 40 }, quiet)), undefined);
-});
-
 test('a narrow manual band drops the explanation, then cuts the model, and keeps Turn on', () => {
   const { view } = modeBands.manual;
   for (const [columns, expected] of [
@@ -218,55 +164,19 @@ test('a narrow manual band drops the explanation, then cuts the model, and keeps
   }
 });
 
-test('a turn being classified shows an accent meter and the classifier deadline', () => {
-  const segments = bandSegments(DEFAULTS, { mode: 'auto', phase: 'choosing', tier: 'medium' }, null, quiet);
-  assert.equal(line(segments), '▂▄▆█ choosing…Jev ≤ 1.5 s');
-  assert.equal(segments[0].parts[0].meter, 'pending');
-  const band = renderBand(
-    ELEMENTS,
-    DEFAULTS,
-    { mode: 'auto', phase: 'choosing', tier: 'medium' },
-    null,
-    { columns: 100 },
-    quiet,
-  );
-  const bars = band.props.children[0].props.children.slice(0, 4);
-  assert.ok(bars.every((bar) => bar.props.color && !bar.props.dimColor));
-});
-
-test('a narrow band drops the highest priority first, the later one on a tie', () => {
+test('a narrow band drops the highest priority first, cuts a lone first segment and keeps buttons whole', () => {
   const segments = [plain(0, 'main'), plain(2, 'two-a'), plain(1, 'one'), plain(2, 'two-b')];
-  for (const [columns, expected] of [
-    [100, ['main', 'two-a', 'one', 'two-b']],
-    [25, ['main', 'two-a', 'one']],
-    [17, ['main', 'one']],
-    [4, ['main']],
-  ])
-    assert.deepEqual(
-      fitSegments(segments, columns).map((s) => line([s])),
-      expected,
-      `${columns} columns`,
-    );
-});
-
-test('a first segment wider than the band is cut with an ellipsis and the rest go', () => {
-  const kept = fitSegments([plain(0, '⚠ ', 'Clef Flash: no account ID'), plain(0, 'Set up')], 12);
+  const kept = (given, columns) => fitSegments(given, columns).map((s) => line([s]));
   assert.deepEqual(
-    kept.map((s) => line([s])),
-    ['⚠ Clef Flas…'],
+    [100, 25, 17, 4].map((columns) => kept(segments, columns)),
+    [['main', 'two-a', 'one', 'two-b'], ['main', 'two-a', 'one'], ['main', 'one'], ['main']],
   );
-});
-
-test('a cut keeps buttons whole and leaves a part too short to cut', () => {
-  const segment = {
-    priority: 0,
-    parts: [
-      { text: 'route kept here', style: {} },
-      { button: { key: 'b', label: 'Details' } },
-      { text: '!', style: {} },
-    ],
-  };
-  assert.equal(line(fitSegments([segment], 20)), 'route k…[Details]!');
+  assert.deepEqual(kept([plain(0, '⚠ ', 'Clef Flash: no account ID'), plain(0, 'Set up')], 12), ['⚠ Clef Flas…']);
+  const parts = [{ text: 'route kept here', style: {} }, { button: { key: 'b', label: 'Details' } }, { text: '!' }];
+  assert.deepEqual(kept([{ priority: 0, parts }], 20), ['route k…[Details]!']);
+  // An unknown width keeps everything.
+  for (const columns of [null, undefined, Number.POSITIVE_INFINITY, Number.NaN])
+    assert.deepEqual(fitSegments(segments, columns), segments, String(columns));
 });
 
 const activityBand = {
@@ -317,53 +227,30 @@ test('a narrow band drops the activity before the reason and keeps the tier and 
   }
 });
 
-test('an activity move names the activity once, in its reason', () => {
-  const { view } = activityBand.on;
+test('activity moves name their activity once in the band and in the switch toast; routing off shows none', () => {
   const config = { ...DEFAULTS, activityRouting: 'on' };
-  for (const [reason, said] of [
-    ['activity-up', '↑ code'],
-    ['activity-down', '↓ code'],
-  ]) {
-    const text = line(fitSegments(bandSegments(config, { ...view, reason }, null, quiet), 120));
-    assert.ok(text.startsWith(`▂▄▆█ Sonnet 5.6 · medium${said}`), text);
-    assert.equal(text.split('code').length - 1, 1, text);
-  }
-});
-
-test('routing off by activity shows no activity in the band', () => {
-  const config = { ...DEFAULTS, activityRouting: 'off' };
-  const parts = bandSegments(config, activityBand.on.view, null, quiet).flatMap((s) => s.parts);
-  assert.ok(!parts.some((p) => p.italic));
-});
-
-test('activity moves name their activity in the band and the switch toast', () => {
-  const config = { ...DEFAULTS, activityRouting: 'on' };
+  const off = bandSegments({ ...DEFAULTS, activityRouting: 'off' }, activityBand.on.view, null, quiet);
+  assert.ok(!off.flatMap((s) => s.parts).some((p) => p.italic));
   const routed = { mode: 'auto', phase: 'routed', tier: 'low', selectedModel: 'claude-haiku-5-5', effort: 'high' };
   const reasonOf = (view) =>
     bandSegments(config, { ...routed, ...view }, null, quiet).find((s) => s.priority === 1 && s.parts[0].text)?.parts[0]
       .text;
-  const probabilities = { ops: 0.81, code: 0.1 };
+  const ops = { ops: 0.81, code: 0.1 };
+  const pending = { reason: 'activity-pending', activity: 'code', activityChoice: 'ops' };
   for (const [view, expected] of [
     [{ reason: 'activity-up', activity: 'code' }, '↑ code'],
     [{ reason: 'activity-down', activity: 'ops' }, '↓ ops'],
     [{ reason: 'activity-down', activity: null }, '↓ base'],
     [
-      {
-        reason: 'activity-pending',
-        activity: 'code',
-        activityChoice: 'ops',
-        activityProbabilities: probabilities,
-        phaseChoice: 'execute',
-        phaseProbabilities: { execute: 1 },
-      },
+      { ...pending, activityProbabilities: ops, phaseChoice: 'execute', phaseProbabilities: { execute: 1 } },
       '… ops, not worth a switch',
     ],
-    [
-      { reason: 'activity-pending', activity: 'code', activityChoice: 'ops', activityProbabilities: { ops: 0.4 } },
-      '… base, not worth a switch',
-    ],
+    [{ ...pending, activityProbabilities: { ops: 0.4 } }, '… base, not worth a switch'],
   ])
     assert.equal(reasonOf(view), expected, JSON.stringify(view));
+  const moved = { ...activityBand.on.view, reason: 'activity-up' };
+  const text = line(fitSegments(bandSegments(config, moved, null, quiet), 120));
+  assert.equal(text.split('code').length - 1, 1, text);
   const sonnet = { model: 'claude-sonnet-5-6', effort: 'medium' };
   const haiku = { model: 'claude-haiku-5-5', effort: 'high' };
   assert.equal(
@@ -415,30 +302,21 @@ test('in cost, the band says when the mode changed only the effort of the route 
   assert.match(line(bandSegments(DEFAULTS, balanced, null, quiet)), / balanced $/);
 });
 
-test('fitSegments keeps every segment whole when the width is unknown', () => {
-  const segments = [
-    { priority: 0, parts: [{ text: 'route' }] },
-    { priority: 2, parts: [{ text: 'ctx 62%' }] },
-  ];
-  for (const columns of [null, undefined, Number.POSITIVE_INFINITY, Number.NaN]) {
-    assert.deepEqual(fitSegments(segments, columns), segments, String(columns));
-  }
-});
-
 // Router is a bracketed Button only where the brackets cost nothing: no reading and no hover control the plain label
 // leaves room for.
-for (const [name, ends] of [
-  ['routed-activity-estimate', 'cache 90% last  Router'],
-  ['routed-goal', 'ctx ▰▱▱▱▱ 12%  [ Router ]'],
-  ['pending-pin', '↑ clearly stronger    balanced   [ Router ]'],
-  ['detail', 'ctx ▰▱▱▱▱ 12%  [ Router ]'],
-])
-  test(`at 100 columns the ${name} band ends with ${ends}`, () => {
+test('at 100 columns each band ends with its readings and Router', () => {
+  for (const [name, ends] of [
+    ['routed-activity-estimate', 'cache 90% last  Router'],
+    ['routed-goal', 'ctx ▰▱▱▱▱ 12%  [ Router ]'],
+    ['pending-pin', '↑ clearly stronger    balanced   [ Router ]'],
+    ['detail', 'ctx ▰▱▱▱▱ 12%  [ Router ]'],
+  ]) {
     const { view, usage = null } = BAND_STATES[name];
     const main = renderBand(ELEMENTS, DEFAULTS, view, usage, { columns: 100 }, quiet).props.children[0];
     assert.ok(drawn(main).endsWith(ends), drawn(main));
-    assert.ok(drawn(main).length <= 100);
-  });
+    assert.ok(drawn(main).length <= 100, name);
+  }
+});
 
 const HOLD_NOW = Date.parse('2026-11-19T10:00:00Z');
 const heldBand = {

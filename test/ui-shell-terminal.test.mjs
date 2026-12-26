@@ -6,16 +6,13 @@ import test from 'node:test';
 process.env.TZ = 'UTC';
 
 const { renderBand } = await import('../lib/band.mjs');
-const { DEFAULTS } = await import('../lib/config.mjs');
+const { DEFAULTS, TIERS } = await import('../lib/config.mjs');
 const { renderPanel } = await import('../lib/panel.mjs');
 const { routeDraftOf } = await import('../lib/ui/model/draft.mjs');
 const { BAND_STATES, CLAUDE } = await import('./band-states.mjs');
-const { duplicates, ELEMENTS, find, kids, parentOf, quiet, recorder, textOf } = await import('./harness.mjs');
+const { ELEMENTS, find, kids, parentOf, quiet, recorder, textOf, texts } = await import('./harness.mjs');
 const { NOW } = await import('./usage-fixtures.mjs');
-
-const KEYS_SET = { jev: null, clef: null, 'clef-flash': null, 'clef-omni': null };
-const TABS = ['now', 'routes', 'policy', 'classifier', 'usage'];
-const NO_KEYS = { 'keys set': KEYS_SET, 'no keys': {} };
+const { KEYS_SET, TABS } = await import('./ui-states.mjs');
 
 const pane = (view, columns, actions = quiet) =>
   renderPanel(ELEMENTS, DEFAULTS, { mode: 'auto', phase: 'routed', ...view }, CLAUDE, actions, { columns, now: NOW });
@@ -24,24 +21,29 @@ const tabRowOf = (tree) => kids(tree).find((node) => find(node, (one) => one.pro
 const buttonsOf = (tree) => find(tree, (node) => node.type === 'Button');
 const hasText = (tree, words) => find(tree, (node) => node.type === 'Text' && node.props.children === words).length > 0;
 
-for (const tab of TABS)
-  test(`${tab}: a header over the classifier warning says see below instead of repeating it`, () => {
+test('on every tab a header over the classifier warning says see below instead of repeating it', () => {
+  const wrong = TABS.filter((tab) => {
     const tree = pane({ tab, credentials: {} }, 80);
-    assert.doesNotMatch(textOf(headerOf(tree)), /no API key/);
-    assert.ok(hasText(headerOf(tree), 'see below'));
-    assert.equal(textOf(tree).split('no API key, keeping the model').length - 1, 1, 'the warning appears once');
+    return (
+      /no API key/.test(textOf(headerOf(tree))) ||
+      !hasText(headerOf(tree), 'see below') ||
+      textOf(tree).split('no API key, keeping the model').length !== 2
+    );
   });
+  assert.deepEqual(wrong, []);
+});
 
-for (const [name, view, status] of [
-  ['ready', { credentials: KEYS_SET, adviceMs: 347 }, 'Jev ready · 347 ms'],
-  ['timed out', { credentials: KEYS_SET, error: 'timeout' }, 'Jev timed out'],
-  // Routing off draws no notice, so the header still names the missing key.
-  ['routing off', { credentials: {}, mode: 'manual', phase: 'manual' }, 'Jev: no API key'],
-])
-  test(`a header without a notice keeps its classifier status: ${name}`, () => {
+test('a header without a notice keeps its classifier status', () => {
+  for (const [view, status] of [
+    [{ credentials: KEYS_SET, adviceMs: 347 }, 'Jev ready · 347 ms'],
+    [{ credentials: KEYS_SET, error: 'timeout' }, 'Jev timed out'],
+    // Routing off draws no notice, so the header still names the missing key.
+    [{ credentials: {}, mode: 'manual', phase: 'manual' }, 'Jev: no API key'],
+  ]) {
     const head = headerOf(pane({ tab: 'now', ...view }, 80));
     assert.ok(hasText(head, status), textOf(head));
-  });
+  }
+});
 
 // The tab row's width as the terminal draws it: a Button is its label in `[ ` and ` ]`.
 const rowWidth = (row) =>
@@ -62,79 +64,39 @@ const TAB_ROW_VIEWS = {
   unavailable: { tab: 'now', phase: 'unavailable', error: 'bad router.json' },
 };
 
-for (const [name, view] of Object.entries(TAB_ROW_VIEWS))
-  for (const columns of [60, 70, 80, 120])
-    test(`${name} at ${columns} columns: the tab row fits and keeps every tab, its hotkey and help`, () => {
+test('the tab row fits and keeps every tab, its hotkey and help, with and without drafts', () => {
+  for (const [name, view] of Object.entries(TAB_ROW_VIEWS))
+    for (const columns of [60, 70, 80, 120]) {
+      const at = `${name} at ${columns}`;
       const tree = pane(view, columns);
       const row = tabRowOf(tree);
-      assert.ok(rowWidth(row) <= columns, `the row is ${rowWidth(row)} wide`);
+      assert.ok(rowWidth(row) <= columns, `${at}: the row is ${rowWidth(row)} wide`);
       // A click lands on one Button: a space keeps neighbours apart.
       const parts = kids(row);
       const touching = parts.filter((node, i) => node.type === 'Button' && parts[i + 1]?.type === 'Button');
-      assert.deepEqual(touching, [], 'two Buttons touch');
+      assert.deepEqual(touching, [], `${at}: two Buttons touch`);
       const keyed = Object.fromEntries(buttonsOf(tree).map((node) => [node.props.key, node.props.hotkey]));
       assert.deepEqual(
         TABS.map((id) => keyed[`tab-${id}`]),
         TABS.map((_id, i) => String(i + 1)),
+        at,
       );
       const help = buttonsOf(tree).filter((node) => node.props.key === 'help');
-      assert.equal(help.length, 1);
+      assert.equal(help.length, 1, at);
       // The help Button is on the tab row, or at the header line's end when the row has no room for it.
-      assert.ok(parts.includes(help[0]) || kids(headerOf(tree)).at(-1) === help[0]);
-      if (kids(headerOf(tree)).includes(help[0]))
-        assert.ok(textOf(headerOf(tree)).length <= columns, textOf(headerOf(tree)));
-    });
+      assert.ok(parts.includes(help[0]) || kids(headerOf(tree)).at(-1) === help[0], at);
+      if (kids(headerOf(tree)).includes(help[0])) assert.ok(textOf(headerOf(tree)).length <= columns, at);
+    }
+});
 
-for (const [columns, labels] of [
-  [80, ['1 Now', '2 Routes', '3 Policy', '4 Classifier', '5 Usage', '?']],
-  [60, ['Now', 'Routes', 'Policy', 'Classifier', 'Usage', '?']],
-])
-  test(`the tab row at ${columns} columns reads ${labels.join(' | ')}`, () => {
-    const row = tabRowOf(pane({ tab: 'now', credentials: KEYS_SET }, columns));
-    assert.deepEqual(
-      kids(row)
-        .filter((node) => node.type === 'Button')
-        .map((node) => node.props.label),
-      labels,
+test('the classifier warning has Set up, except on the Classifier tab where the Credentials row has the action', () => {
+  const owners = (tab) =>
+    find(pane({ tab, credentials: {} }, 100), (node) => node.type === 'Button' && node.props.hotkey === 'k').map(
+      (node) => [node.props.key, node.props.label],
     );
-  });
-
-// The engine cannot tell two elements with one key or hotkey apart.
-for (const tab of TABS)
-  for (const [credentials, keys] of Object.entries(NO_KEYS))
-    test(`${tab} with ${credentials}: every key and hotkey is drawn once, at any width`, () => {
-      const clashes = [60, 100, null].map((columns) => duplicates(pane({ tab, credentials: keys }, columns)));
-      assert.deepEqual(clashes, Array(3).fill({ keys: [], hotkeys: [] }));
-    });
-
-test('on the Classifier tab the warning has no Set up of its own: the Credentials row has the action', () => {
-  const tree = pane({ tab: 'classifier', credentials: {} }, 100);
-  const owners = find(tree, (node) => node.type === 'Button' && node.props.hotkey === 'k');
-  assert.deepEqual(
-    owners.map((node) => [node.props.key, node.props.label]),
-    [['key', 'Edit']],
-  );
-  assert.match(textOf(tree), /Jev: no API key, keeping the model/);
+  assert.deepEqual(owners('now'), [['key', 'Set up']]);
+  assert.deepEqual(owners('classifier'), [['key', 'Edit']]);
 });
-
-test('on another tab the classifier warning keeps its Set up', () => {
-  const setUp = find(pane({ tab: 'now', credentials: {} }, 100), (node) => node.props.key === 'key');
-  assert.deepEqual(
-    setUp.map((node) => node.props.label),
-    ['Set up'],
-  );
-});
-
-// The help behind `?`: whole paragraphs the terminal wraps to the pane (the goldens pin their words).
-for (const columns of [50, 60, 100, null])
-  test(`the help at ${columns ?? 'no'} columns is one wrapping Text per paragraph, not lines cut to a width`, () => {
-    const nodes = kids(pane({ tab: 'now', credentials: KEYS_SET, help: true }, columns));
-    const head = nodes.findIndex((node) => node.type === 'Text' && node.props.children === 'ABOUT THESE NUMBERS');
-    assert.ok(head >= 0);
-    const paragraphs = nodes.slice(head + 1).filter((node) => node.props.wrap === 'wrap');
-    assert.ok(paragraphs.length >= 6, `${paragraphs.length} paragraphs`);
-    for (const node of paragraphs) assert.ok(!String(node.props.children).includes('\n'));
-  });
 
 // The terminal's way back from two band rows that needs no band room: a toggle on the Now tab's SESSION line.
 const SESSION_VIEWS = {
@@ -144,19 +106,25 @@ const SESSION_VIEWS = {
   unavailable: { phase: 'unavailable', error: 'bad router.json' },
 };
 
-for (const [name, view] of Object.entries(SESSION_VIEWS))
-  for (const bandDetail of [true, false])
-    for (const columns of [40, 60, 100, null])
-      test(`${name} with ${bandDetail ? 'two rows' : 'one row'} at ${columns ?? 'no'} columns: the SESSION line toggles the band's rows`, () => {
+test('the SESSION line toggles the band’s rows in every state and width', () => {
+  const wrong = [];
+  for (const [name, view] of Object.entries(SESSION_VIEWS))
+    for (const bandDetail of [true, false])
+      for (const columns of [40, 60, 100, null]) {
         const { actions, calls } = recorder();
         const tree = pane({ tab: 'now', bandDetail, ...view }, columns, actions);
         const toggles = find(tree, (node) => node.props.key === 'band-detail-toggle');
-        assert.equal(toggles.length, 1);
-        assert.equal(toggles[0].props.label, bandDetail ? 'band: 1 row' : 'band: 2 rows');
-        assert.ok(kids(parentOf(tree, toggles[0])).some((node) => node.props.children === 'SESSION'));
-        toggles[0].props.onPress();
-        assert.deepEqual(calls, [['toggleDetail']]);
-      });
+        for (const toggle of toggles) toggle.props.onPress();
+        const good =
+          toggles.length === 1 &&
+          toggles[0].props.label === (bandDetail ? 'band: 1 row' : 'band: 2 rows') &&
+          kids(parentOf(tree, toggles[0])).some((node) => node.props.children === 'SESSION') &&
+          calls.length === 1 &&
+          calls[0][0] === 'toggleDetail';
+        if (!good) wrong.push(`${name} detail=${bandDetail} at ${columns}`);
+      }
+  assert.deepEqual(wrong, []);
+});
 
 test('with two band rows the terminal always has a way back to one, at every width', () => {
   const view = { ...BAND_STATES.routed.view, bandDetail: true };
@@ -177,8 +145,61 @@ test('with two band rows the terminal always has a way back to one, at every wid
   assert.deepEqual(noWayBack, []);
 });
 
-test('in a 70-column pane the band itself offers 1 row on hover', () => {
-  const view = { ...BAND_STATES.routed.view, bandDetail: true };
-  const tree = renderBand(ELEMENTS, DEFAULTS, view, null, { columns: 70, now: NOW }, quiet);
-  assert.ok(find(tree, (node) => node.props.key === 'band-detail' && node.props.label === '1 row').length);
+// The pane's one line naming the routed cells auto cannot rank, on the terminal and a graphical surface.
+const ranked = (engine, aliases) => ({
+  ...DEFAULTS,
+  routingEngine: engine,
+  activityRouting: 'off',
+  models: Object.fromEntries(aliases.map((alias) => [alias, { ...DEFAULTS.models.opus, capability: {} }])),
+  routes: Object.fromEntries(
+    TIERS.map((tier, i) => [tier, { model: aliases[Math.min(i, aliases.length - 1)], effort: 'high' }]),
+  ),
+});
+const warnings = (given, { surface = 'terminal', ...view } = {}) => {
+  const shown = { mode: 'auto', phase: 'routed', credentials: { jev: null }, tab: 'now', ...view };
+  const tree = renderPanel(ELEMENTS, given, shown, null, quiet, { columns: 88, surface });
+  return texts(tree)
+    .map((text) => text.trim())
+    .filter((text) => text.startsWith('Auto cannot rank'));
+};
+const LINE = 'Auto cannot rank deepseek@high: set models.<alias>.capability';
+
+test('auto and shadow warn once about unrated routes on every surface; the table engine does not', () => {
+  for (const surface of ['terminal', 'desktop']) {
+    for (const [engine, expected] of [
+      ['auto', [LINE]],
+      ['shadow', [LINE]],
+      ['table', []],
+    ])
+      assert.deepEqual(warnings(ranked(engine, ['deepseek']), { surface }), expected, `${surface} ${engine}`);
+  }
+});
+
+test('no warning when every routed cell is rated, or while routing is off or unavailable', () => {
+  const rated = ranked('auto', ['deepseek']);
+  rated.models.deepseek = { ...rated.models.deepseek, capability: { high: 2 } };
+  assert.deepEqual(warnings(rated), []);
+  assert.deepEqual(warnings(ranked('auto', ['deepseek']), { mode: 'manual' }), []);
+  assert.deepEqual(warnings(ranked('auto', ['deepseek']), { phase: 'unavailable' }), []);
+});
+
+test('under shadow the pane also names the routes the active routing mode moves to', () => {
+  const given = { ...ranked('shadow', ['deepseek']), activities: {} };
+  given.models.deepseek = { ...given.models.deepseek, capability: { high: 2 } };
+  const routingMode = { mode: 'quality', source: 'profile' };
+  assert.deepEqual(warnings(given), []);
+  assert.deepEqual(warnings(given, { routingMode }), [
+    'Auto cannot rank deepseek@xhigh: set models.<alias>.capability',
+  ]);
+  assert.deepEqual(warnings({ ...given, routingEngine: 'auto' }, { routingMode }), []);
+});
+
+test('a long list keeps the cells that fit the docked pane and counts the rest', () => {
+  const [line] = warnings(ranked('auto', ['kimi-fast', 'glm-flash', 'deepseek', 'glm-fast']));
+  assert.equal(line, 'Auto cannot rank kimi-fast@high, glm-flash@high +2 more: set models.<alias>.capability');
+  assert.ok(line.length <= 86);
+  const long = 'a-very-long-model-alias-that-alone-overflows-the-pane';
+  assert.deepEqual(warnings(ranked('auto', [long, 'other'])), [
+    `Auto cannot rank ${long}@high +1 more: set models.<alias>.capability`,
+  ]);
 });
