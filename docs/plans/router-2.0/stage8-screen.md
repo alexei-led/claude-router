@@ -26,4 +26,4 @@ One observation per arm and task is a development screen, not evidence of equal 
 
 ## Local checks
 
-The adapter shares `stage7-run.mjs`; `stage8-screen.test.mjs` checks matrix, admission, task isolation and contrast reporting without launching a client. Run the project's test suite before proposing a trial. The Docker control results above are separate from these unit tests. End-to-end session isolation remains a prerequisite, not a result of either check.
+The adapter shares `stage7-run.mjs`; `stage8-screen.test.mjs` checks only the screen matrix (its probes, cells, lead-in and arm profiles), without launching a client. Run the project's test suite before proposing a trial. The Docker control results above are separate from these unit tests. End-to-end session isolation remains a prerequisite, not a result of either check.

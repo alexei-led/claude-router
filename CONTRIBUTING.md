@@ -101,11 +101,12 @@ Rules that keep the layers apart:
 
 - Name a test as a sentence of behaviour: `a resumed subagent keeps its first spawn's model`.
 - One area per file, named after the unit: `test/<unit>.test.mjs`.
-- A matrix is one `test()` per row, not a loop in one test.
+- A matrix is one test over a table with `eachRow` from `test/table.mjs`, which runs every row and names each wrong one.
+- A test must earn its place: it catches a fault a user would notice that no other test, golden, type check or lint rule catches. No styling props and no restated constants. Do not test one rule both in `lib/` and again through the hook without a reason. Keep one golden per state, not per width.
 - Use the helpers in `test/harness.mjs`: `harness()` (the engine stand-in), `recorder`, `quiet`, `find`, `texts`, `press`. Its element stubs refuse what the engine refuses; do not hand-roll your own.
 - Mock only boundaries: network, files, clock, processes. Inject `now`; never wait on a real timer, and never depend on the time zone or machine load. A test with a real child process needs a generous deadline.
 - A bug fix starts with a regression test that fails for the right reason. Run it before the fix and read the failure.
-- Assert what a person sees: the label equals what pressing the button runs. Do not assert styling props.
+- Assert what a person sees: the label equals what pressing the button runs.
 - Goldens pin terminal output (`test/fixtures/ui-golden/*.txt`) and routing decisions (`test/fixtures/route-golden.json`). Change them only for an intended UI or routing change: `UPDATE_GOLDEN=1 node --test test/ui-golden.test.mjs test/route-golden.test.mjs`, and name the changed files in the PR.
 
 ## Lessons from review
