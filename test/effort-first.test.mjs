@@ -136,7 +136,6 @@ for (const [name, update, accepted] of [
   ['is accepted when no lower effort is rated', ({ config }) => delete config.models.opus.capability.medium, 2],
   ['is accepted when the lower effort is too weak', ({ config }) => (config.models.opus.capability.medium = 1), 2],
   ['is accepted in classic Auto', ({ config }) => (config.autoPolicy = 'classic'), 2],
-  ['waits no higher than the running route is rated', ({ config }) => (config.models.opus.capability.xhigh = 2.5), 2.5],
   [
     'is accepted when nobody voted for it',
     (input) => Object.assign(input, { state: initialAutoState({ demand: 2, routedDemand: 3 }), advice: null }),
@@ -247,25 +246,6 @@ for (const [name, update, move, accepted] of [
     2,
   ],
   [
-    'on a route rated below it',
-    (input) => {
-      input.config.models.opus.capability.xhigh = 2.5;
-      input.advice = null;
-    },
-    'same-route',
-    2.5,
-  ],
-  [
-    'on a gate, with a route rated below it',
-    (input) => {
-      input.config.models.opus.capability.xhigh = 2.5;
-      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['xhigh'], capability: { xhigh: 2 } };
-      input.facts.dwellAllowed = false;
-    },
-    'dwell-held',
-    2.5,
-  ],
-  [
     'on a reentry at the same effort',
     (input) => {
       input.config.models.haiku = { ...input.config.models.haiku, efforts: ['xhigh'], capability: { xhigh: 3 } };
@@ -292,4 +272,101 @@ for (const [name, update, move, accepted] of [
     const result = proposeAutoRoute(input);
     assert.equal(result.move.reason, move);
     assert.equal(result.state.routedDemand, accepted);
+  });
+
+// Whole turns, because a rule that is right for one decision can leave a state that blocks the next one.
+const on = (activity, level, p = 0.99, extra = {}) => {
+  const other = level === 'high' ? 'medium' : 'high';
+  const signal = advice(level, { [level]: p, [other]: 1 - p }, { continuation: 1 });
+  return {
+    activity,
+    advice: { ...signal, activity: { choice: activity, probabilities: { [activity]: 1 } } },
+    ...extra,
+  };
+};
+const closed = { facts: { dwellAllowed: false } };
+const review = { facts: { midTurn: true }, wireHold: true };
+const by = (code, docs) => ({ code, docs, default: code });
+for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1000, state, upgradeVotes = 1 } of [
+  {
+    name: 'a drop held by a gate still lowers the effort of a route rated no higher than it',
+    models: { opus: { medium: 2, xhigh: by(3, 2) } },
+    from: high,
+    to: low,
+    turns: [
+      on('code', 'high'),
+      on('docs', 'medium', 0.99, closed),
+      on('docs', 'medium', 0.99, closed),
+      on('docs', 'medium'),
+    ],
+  },
+  {
+    name: 'hard new work after a held drop moves up',
+    models: { sonnet: { low: 1, high: by(3, 2), xhigh: 3 } },
+    from: { model: 'sonnet', effort: 'high' },
+    to: { model: 'sonnet', effort: 'xhigh' },
+    turns: [
+      ...[on('code', 'high'), on('docs', 'low', 0.99, closed), on('docs', 'low', 0.99, { ...closed, ...review })],
+      ...[on('docs', 'high'), on('docs', 'high')],
+    ],
+  },
+  {
+    name: 'hard new work after a start rated above its demand moves up',
+    models: { opus: { medium: 2, xhigh: by(3, 2) }, sonnet: { xhigh: by(2, 3) } },
+    from: high,
+    to: { model: 'sonnet', effort: 'xhigh' },
+    state: initialAutoState({ demand: 2, routedDemand: 3 }),
+    upgradeVotes: 2,
+    turns: [on('code', 'medium', 0.85, closed), on('docs', 'high'), on('docs', 'high'), on('docs', 'high')],
+  },
+  {
+    name: 'new work short of the quality margin moves up',
+    models: { opus: { medium: by(2, 1.5), xhigh: by(3, 2) }, sonnet: { xhigh: by(2, 2.5) } },
+    mode: 'quality',
+    from: high,
+    to: { model: 'sonnet', effort: 'xhigh' },
+    turns: [
+      on('code', 'high'),
+      on('docs', 'low', 0.99, closed),
+      on('docs', 'medium', 0.99, closed),
+      on('docs', 'medium'),
+      on('docs', 'medium'),
+    ],
+  },
+  {
+    name: 'hard answers add up across a review on a held tool step',
+    models: { sonnet: { medium: 2 }, opus: { medium: 2, xhigh: 3 } },
+    contextTokens: 600_000,
+    state: initialAutoState({ demand: 2 }),
+    from: { model: 'sonnet', effort: 'medium' },
+    to: high,
+    turns: [on('code', 'high', 0.84), on('code', 'high', 0.84, review), on('code', 'high', 0.84)],
+  },
+])
+  test(name, () => {
+    const base = fixture({ mode });
+    base.config.policy = { ...base.config.policy, upgradeVotes };
+    const spec = (alias) => {
+      const known = {
+        ...base.config.models[alias],
+        ...{ sonnet: { ...base.config.models.haiku, id: 'claude-sonnet-5-6' } }[alias],
+      };
+      return { ...known, contextWindow: 1_000_000, efforts: Object.keys(models[alias]), capability: models[alias] };
+    };
+    base.config.models = Object.fromEntries(Object.keys(models).map((alias) => [alias, spec(alias)]));
+    let last = { state: state ?? initialAutoState({ demand: 3 }), incumbent: from };
+    const seen = turns.map(({ wireHold, facts, ...turn }) => {
+      const result = proposeAutoRoute({
+        ...base,
+        ...last,
+        ...turn,
+        facts: { ...base.facts, contextTokens, ...facts },
+        ...(wireHold
+          ? { wireHold: { model: base.config.models[last.incumbent.model].id, effort: last.incumbent.effort } }
+          : {}),
+      });
+      last = { state: result.state, incumbent: result.move.route };
+      return `${result.move.route.model}@${result.move.route.effort} ${result.move.reason}`;
+    });
+    assert.deepEqual(last.incumbent, to, seen.join(', '));
   });

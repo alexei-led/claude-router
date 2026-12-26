@@ -1052,7 +1052,7 @@ test('same-route accepts zero, rising and falling effective demand without chang
   }
 });
 
-test('new work that the running route is rated too low for moves up on the votes of an ordinary upgrade', async () => {
+test('a running route rated too low for an accepted demand moves up on the votes of an ordinary upgrade', async () => {
   const by = (code, docs) => ({ capability: { default: { code, docs } } });
   const cfg = config(
     { a: model(null, 1, by(3, 2)), b: model(3, 2, { contextWindow: 1_000_000 }), c: model(null, 1, by(1, 3)) },
@@ -1067,17 +1067,13 @@ test('new work that the running route is rated too low for moves up on the votes
     ...extra,
   });
   const docs = answer('docs');
-  // The activity stays `docs` from a tool, but the answer names none.
-  const kept = { ...answer(null), activity: 'docs' };
   await eachRow(
     [
       { name: 'two hard answers', turns: [docs, docs], moved: 1 },
       { name: 'one hard answer', turns: [docs, { activity: 'docs', advice: null }], moved: -1 },
       { name: 'an easier answer', turns: [docs, answer('docs', { level: 'medium' })], moved: -1 },
       { name: 'the same work', turns: [answer('code'), answer('code')], moved: -1 },
-      { name: 'an activity that no answer named', turns: [kept, kept], moved: -1 },
       { name: 'tool steps', turns: [docs, docs].map((t) => ({ ...t, continuation: true })), moved: -1 },
-      { name: 'reviews in a turn', turns: [docs, docs].map((t) => ({ ...t, facts: { midTurn: true } })), moved: -1 },
       { name: 'an expensive switch', turns: [0.85, 0.85].map((p) => answer('docs', { p })), price: 400, moved: -1 },
       { name: 'the route the first turn moved to', from: 'c', turns: [docs, docs], moved: 1 },
       {

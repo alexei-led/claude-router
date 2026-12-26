@@ -166,7 +166,7 @@ A held tool step can hide the target of an explicit mode or catalog change. That
 
 It can also hide a lower effort. If Auto voted for a lower demand and a rated lower effort of the current model would meet it, the step keeps the request but does not accept the new demand. The drop stays pending, so a later turn can send the lower effort after the usual move rules.
 
-A voted drop in demand that waits for a move gate is settled only by evidence. A missing or uncertain answer, or an escalation hold that takes no vote, keeps the drop pending on the same route. So does a reentry after a fallback that does not lower the effort. The demand that stays accepted is never above the current route's rating. Without a voted drop, such as after a failed first answer, Auto accepts the current demand.
+A voted drop in demand that waits for a move gate is settled only by evidence. A missing or uncertain answer, or an escalation hold that takes no vote, keeps the drop pending on the same route. So does a reentry after a fallback that does not lower the effort. Without a voted drop, such as after a failed first answer, Auto accepts the current demand.
 
 A different target gets the reason `effort-first`. The move rules below still decide if it runs. Shadow continues to compare Table with classic Auto.
 
@@ -242,7 +242,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 10 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
 | 11 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
 | 12 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
-| 13 | The target is stronger at the same demand | `upgrade`, after a change of work | `upgrade-pending`, `no-evidence` |
+| 13 | The target is stronger at the same demand | `upgrade`, when the current route falls short | `upgrade-pending`, `no-evidence` |
 | 14 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
 | 15 | Anything else | | `no-evidence` |
 
@@ -250,7 +250,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 - In `effort-first`, `goal-first`, `session` and `episode`, step 9 adds up answers that stay below the bar. Each answer in a row that gives at least `upgradeBase` to the levels above the routed demand multiplies the remaining doubt: two answers at 84% count as 97%. The bar and the hard constraints do not change, so one answer alone still has to pass it. A tool step does not count the same answer again. A failed or uncertain answer neither adds nor clears. A usable answer below `upgradeBase`, or a move, clears the count. A pinned or keyword turn freezes the count, as it freezes the votes. `classic` uses only the current answer.
 - Step 8 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
-- Step 13 moves only in `effort-first`, `goal-first`, `session` and `episode`, and only when the kind of work changed: the running route met the requirement for the last activity an answer named, and falls short of the same demand for the new one. It needs `upgradeVotes` answers in a row at that demand or above. Only the start of a turn counts, not a tool step or a review, and an answer that names no activity changes nothing.
+- Step 13 moves only in `effort-first`, `goal-first`, `session` and `episode`, and only when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. A tool step does not repeat its turn's answer.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
 - `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
 - `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.
