@@ -8,6 +8,9 @@
 - The transcript shows the whole command again, such as `/router pin high` instead of `/router`.
 - An activity route that changes only the effort no longer counts as a second model: a profile with one model shows its effort mix instead of a savings comparison.
 - A replay of a recorded session no longer picks a stronger route than the session did where an activity is set to **Use tier model**.
+- When a text-only model is held out and the conversation has images, Router now uses the `fallbacks` you set for that model and respects `cashCapUsd`, instead of going straight to the strongest model that reads images.
+- Router no longer hands a turn with images to your session's model when that model cannot read them and another one can. This could happen in the middle of a turn and while the classifier was out.
+- In `table`, when the same check fails again and no stronger route exists, Router no longer moves to a cheaper model on the next turns. It waits until a check passes.
 
 ## 2.2.2 (2026-12-26)
 
