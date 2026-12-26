@@ -14,7 +14,7 @@ import {
   step,
   traceOf,
 } from './harness.mjs';
-import { assistant, jevResponse, savedCounts, toolResult, user } from './helpers.mjs';
+import { assistant, jevResponse, savedCounts, sessionOf, toolResult, user } from './helpers.mjs';
 import { eachRow } from './table.mjs';
 
 // The native router hook with activity routing: the classifier asked inside a turn, moves up and down, and the escalation watch.
@@ -45,9 +45,10 @@ test('an interrupted Table downgrade counts the move and prints interrupted in t
   h.model('claude-opus-5-6');
   answering(h, jevResponse('low', LOW));
   await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-opus-5-6', [], { isAborted: true });
+  await turn(h, 't1', 'claude-opus-5-6', ['Edit'], { isAborted: true });
   assert.equal(h.loop().decision.reason, 'downgrade');
-  assert.equal(h.preferences.get('decisions:v1:s1').rows.at(-1).after, 'interrupted');
+  const { after, observed } = h.preferences.get('decisions:v1:s1').rows.at(-1);
+  assert.deepEqual([after, observed], ['interrupted', 'code']);
   assert.deepEqual(h.preferences.get('activity:metrics:v1:s1').afterDown, {
     moves: 1,
     escalated: 0,
@@ -273,6 +274,7 @@ test('a turn routed as ops moves up once its own tool calls edit code, and stays
   assert.deepEqual([h.loop().decision.reason, h.loop().lastActivity], ['activity-up', 'code']);
   assert.equal(h.toasts.length, 1);
   assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.6 · medium · ↑ code/);
+  assert.equal(h.view().lastSwitch.activity, 'code');
   await h.event('turn.complete', { turnId: step.turnId });
   const { text } = await h.event('command.run', { command: 'router', args: 'decisions' });
   const observed = text.split('\n').find((line) => /\bobserved\b/.test(line));
@@ -311,6 +313,60 @@ test('inside a turn a cheaper answer moves down only after the dwell and a passe
     assert.equal(reviewed(h).at(-1), expected, name);
     if (!result || result.content[0].is_error) assert.equal(h.loop().decision.reason, 'downgrade-held', name);
   }
+});
+
+test('a review answer is decided on the checkpoint at the step it applies to, not the one it was asked at', async () => {
+  const model = 'claude-opus-5-6';
+  const h = harness(JEV_KEY);
+  h.model(model);
+  answering(h, jevResponse('medium', MEDIUM), jevResponse('low', { low: 0.99, uncertain: 0.01 }));
+  h.messages(async () => [user('Fix it.')]);
+  await start(h);
+  await longTurn(h, model, 1);
+  h.messages(async () => [user('Fix it.'), bash('v', 'npm test'), ran('v')]);
+  await longTurn(h, model, 10, 1);
+  h.messages(async () => [user('Fix it.'), bash('v', 'npm test'), ran('v'), bash('w', 'npm test'), ran('w', true)]);
+  await longTurn(h, model, 11, 10);
+  assert.deepEqual([reviewed(h).at(-1), h.loop().decision.reason], ['claude-opus-5-6@medium', 'downgrade-held']);
+});
+
+test('an accepted cheaper activity is not undone by edits the review already saw', async () => {
+  const model = 'claude-opus-5-6';
+  const h = harness(JEV_KEY);
+  h.model(model);
+  answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.97, code: 0.03 }, 'execute'));
+  const history = [user('Run the brief.')];
+  h.messages(async () => history);
+  await start(h);
+  await longTurn(h, model, 1);
+  history.push(assistant('fixing', ['Edit']), toolResult('ok'));
+  await longTurn(h, model, 2, 1);
+  assert.equal(h.loop().decision.model, 'claude-opus-5-6');
+  history.push(bash('v', 'npm test'), ran('v'));
+  await longTurn(h, model, 14, 2);
+  const routes = reviewed(h);
+  assert.equal(routes.at(-1), 'claude-haiku-5-5@high');
+  assert.equal(routes.lastIndexOf('claude-opus-5-6@medium') + 1, routes.indexOf('claude-haiku-5-5@high', 1));
+});
+
+test('a transcript that cannot be read inside a turn keeps the running route', async () => {
+  const model = 'claude-haiku-5-5';
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ policy: { reviewEveryRequests: 1 } }));
+  h.model(model);
+  answering(
+    h,
+    jevResponse('medium', MEDIUM, 0, { ops: 0.9, code: 0.1 }, 'execute'),
+    jevResponse('high', { high: 0.97, uncertain: 0.03 }),
+  );
+  h.messages(async () => [user('Run the brief.'), assistant('running', ['Bash']), toolResult('ok')]);
+  await start(h);
+  await longTurn(h, model, 2);
+  h.messages(async () => {
+    throw new Error('transcript unavailable');
+  });
+  await longTurn(h, model, 4, 2);
+  assert.deepEqual(reviewed(h), Array(4).fill('claude-haiku-5-5@high'));
 });
 
 test('a step does not wait for the classifier review it starts', { timeout: 5_000 }, async () => {
@@ -376,6 +432,13 @@ test('with activity routing on, an ops turn moves from Sonnet to Haiku inside it
       ops: { ...reply, pricedRequests: 1, routes: { 'claude-haiku-5-5@high': 1 } },
     },
   );
+  // Each activity's cost is its replies' share of the routed total, and the usage record names the activity.
+  assert.ok(byActivity.ops.routedUsd > 0 && byActivity.code.routedUsd > byActivity.ops.routedUsd);
+  assert.ok(Math.abs(byActivity.code.routedUsd + byActivity.ops.routedUsd - sessionOf(h).routedUsd) < 1e-12);
+  assert.deepEqual(Object.keys(sessionOf(h).cells), [
+    'balanced|code|low|claude-sonnet-5-6@high',
+    'balanced|ops|low|claude-haiku-5-5@high',
+  ]);
   assert.deepEqual(counts, {
     switches: { tier: 0, activity: 1 },
     lateral: { taken: 1, refused: 0 },
@@ -387,6 +450,12 @@ test('with activity routing on, an ops turn moves from Sonnet to Haiku inside it
     runs: { code: [1, 0, 0, 0, 0] },
     lateral: { taken: 1, refused: 0 },
   });
+  await h.event('session.end', { reason: 'clear' });
+  h.clear('s2');
+  await h.event('session.start', { cwd: '/fixture' });
+  await turn(h, 't3', 'claude-sonnet-5-6', ['Bash']);
+  assert.deepEqual(h.view().strip.cells, [{ low: 1 }], 'a new session starts its own strip');
+  assert.equal(h.view().lastSwitch, null);
 });
 
 // Routing goes off and on again around the turn that moved down: mid-turn, before it finishes, or while it is recorded.

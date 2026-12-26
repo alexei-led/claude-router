@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
 import { readTrace } from '../lib/replay-trace.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, press, step, texts, traceOf } from './harness.mjs';
+import { answering, CONFIG, controls, drain, harness, JEV_KEY, press, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 import { eachRow } from './table.mjs';
 
@@ -604,6 +604,15 @@ test('/router holds lists a plan hold and a model hold with scope, kind, cause a
   ]);
 });
 
+test('a new session start forgets the last session’s request: a failure before any holds the session’s model', async (t) => {
+  const h = await started(t);
+  answering(h, LOW);
+  assert.equal((await turn(h, 't1')).model, HAIKU);
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
+  assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
+});
+
 test('/router release plan ends the account hold, and routing may use the account at once', async (t) => {
   const h = await started(t);
   h.usage(planReadings(['five_hour', 100, 3 * HOUR]));
@@ -622,7 +631,14 @@ test('/router release opus ends a model hold, and says why a model held through 
   const h = await started(t);
   await turn(h, 't1', { error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
+  // The pane's list and the typeahead follow a release and its Undo at once.
+  const listed = async () => [Object.keys(h.view().holds.models), await typeahead(h, '/router release o')];
+  assert.deepEqual(await listed(), [[OPUS], ['opus']]);
   assert.equal((await command(h, 'release opus')).text, 'Released Opus 5.6: routing may use it from the next turn.');
+  assert.deepEqual(await listed(), [[], []]);
+  await press(h, 'undo');
+  assert.deepEqual(await listed(), [[OPUS], ['opus']]);
+  await command(h, 'release opus');
   assert.equal(h.loop().held[OPUS], undefined);
   assert.equal((await turn(h, 't2')).model, OPUS);
   h.usage(planReadings(['five_hour', 100, 3 * HOUR]));
@@ -650,6 +666,11 @@ test('the pane lists a hold from its failure, Release ends it with Undo, and Und
   assert.deepEqual(h.preferences.get(HOLDS_PLAN), stored);
   assert.equal(h.view().notice, 'Undid: released Claude plan.');
   assert.ok(texts(await h.render()).includes('HELD OUT'));
+  // Another session ends the hold while the pane still offers Release.
+  const release = controls(await h.render()).find((node) => node.key === 'release-account-plan');
+  h.preferences.delete(HOLDS_PLAN);
+  await release.onPress();
+  assert.deepEqual([h.view().notice, h.view().lastWrite ?? null], ['Already released.', null]);
 });
 
 test('Undo of a release keeps an account hold set since, and says so', async (t) => {

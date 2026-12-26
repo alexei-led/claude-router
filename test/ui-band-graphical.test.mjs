@@ -201,7 +201,9 @@ test('the subagent band is one graphical row with no Router, and a Back button o
     const bare = draw(ROUTED, null, { agentId: 'a1', agent: null, surface });
     assert.match(textOf(bare), /^agent/);
     assert.deepEqual(controlsOf(bare), []);
-    const [back, ...rest] = controlsOf(draw(ROUTED, null, { agentId: 'a1', agent, back: true, surface }));
+    const returning = draw(ROUTED, null, { agentId: 'a1', agent, back: true, surface });
+    assert.match(textOf(returning), /^agent.*Haiku 5\.5.*from Opus 5\.6/);
+    const [back, ...rest] = controlsOf(returning);
     assert.deepEqual([back.props.key, rest.length], ['band-back', 0]);
     back.props.onPress();
     assert.deepEqual(calls.splice(0), [['back']]);

@@ -18,6 +18,7 @@ import {
   texts,
 } from './harness.mjs';
 import { jevResponse, savedCounts, sessionOf } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 test('a saved route edit writes a project override and routes the next turn', async () => {
   const h = harness();
@@ -274,6 +275,9 @@ test('a classifier row switches at once, Undo from any tab returns to the previo
   );
   assert.equal(controls(pane).find((node) => node.key === 'timeoutMs').value, '1500');
   await press(h, 'classifier-clef-flash');
+  assert.match(h.view().notice, /^Saved:/);
+  await h.event('command.run', { command: 'router', args: '' });
+  assert.equal(h.view().notice, null, 'the pane opens without the last notice');
   const calls = [];
   h.http(async (url) => {
     calls.push(url);
@@ -286,31 +290,51 @@ test('a classifier row switches at once, Undo from any tab returns to the previo
   assert.equal(h.view().lastWrite.label, 'classifier Jev → Clef Flash');
 });
 
-test('a switch clears the previous classifier readings, so no label claims them', async () => {
-  const h = harness({ typesafe_api_key: 'synthetic-key', ...CLOUDFLARE_KEYS });
-  h.http(async () => ({
-    ok: true,
-    status: 200,
-    text: JSON.stringify(jevResponse('high', { micro: 0, low: 0.05, medium: 0.05, high: 0.9, uncertain: 0 })),
-    headers: {},
-  }));
-  await start(h);
-  await drain(h.step(step));
-  assert.equal(h.view().probabilities.high, 0.9);
-  await press(h, 'tab-classifier');
-  await press(h, 'classifier-clef');
-  for (const field of ['adviceMs', 'adviceChoice', 'probabilities', 'estimate', 'error'])
-    assert.equal(h.view()[field], null, field);
-  await press(h, 'tab-now');
-  const pane = await h.render();
-  assert.ok(texts(pane).some((line) => /^Clef 2 ready/.test(line)));
-  assert.ok(!texts(pane).some((line) => /Clef 2 gave/.test(line)));
-  const pin = controls(pane).find((c) => c.key === 'pin');
-  assert.deepEqual(
-    pin.options.map((o) => o.label),
-    ['Pin to a tier', '▂ Haiku·medium —', '▂▄ Haiku·high —', '▂▄▆ Opus·medium —', '▶ ▂▄▆█ Opus·xhigh —'],
-  );
-});
+test('a switch clears the previous classifier readings, so no label claims them', () =>
+  eachRow(
+    [
+      [
+        'a press in the pane',
+        async (h) => {
+          await press(h, 'tab-classifier');
+          await press(h, 'classifier-clef');
+        },
+      ],
+      [
+        'a hand-edited file, at the next start',
+        async (h) => {
+          h.files.set(CONFIG, '{"classifier":"clef"}');
+          await start(h);
+        },
+      ],
+    ],
+    ([name]) => name,
+    async ([, change]) => {
+      const h = harness({ typesafe_api_key: 'synthetic-key', ...CLOUDFLARE_KEYS });
+      h.http(async () => ({
+        ok: true,
+        status: 200,
+        text: JSON.stringify(jevResponse('high', { micro: 0, low: 0.05, medium: 0.05, high: 0.9, uncertain: 0 })),
+        headers: {},
+      }));
+      await start(h);
+      await drain(h.step(step));
+      assert.equal(h.view().probabilities.high, 0.9);
+      const readings = ['adviceMs', 'adviceChoice', 'probabilities', 'estimate'];
+      for (const field of readings) assert.notEqual(h.view()[field], null, field);
+      await change(h);
+      for (const field of [...readings, 'error']) assert.equal(h.view()[field], null, field);
+      await press(h, 'tab-now');
+      const pane = await h.render();
+      assert.ok(texts(pane).some((line) => /^Clef 2 ready/.test(line)));
+      assert.ok(!texts(pane).some((line) => /Clef 2 gave/.test(line)));
+      const pin = controls(pane).find((c) => c.key === 'pin');
+      assert.deepEqual(
+        pin.options.map((o) => o.label),
+        ['Pin to a tier', '▂ Haiku·medium —', '▂▄ Haiku·high —', '▂▄▆ Opus·medium —', '▶ ▂▄▆█ Opus·xhigh —'],
+      );
+    },
+  ));
 
 test('a turn classified when the switch lands keeps its route, and its answer touches neither health nor status', async () => {
   const h = harness({ typesafe_api_key: 'synthetic-key', ...CLOUDFLARE_KEYS });
@@ -374,6 +398,8 @@ test('activity edits join the routing draft: Save writes them with the mode, and
   await press(h, 'tab-routes');
   await press(h, 'cell-review-high');
   await press(h, 'activity-review-high-effort', 'max');
+  await press(h, 'reset-routes');
+  assert.equal(h.view().notice, 'No stored overrides changed.', 'Reset routes keeps the pending edits');
   await press(h, 'save-routing');
   assert.match(h.view().notice, /^Saved: routing changes\./);
   assert.deepEqual(projectPatch(h), {

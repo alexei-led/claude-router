@@ -130,10 +130,11 @@ test('a stored record reads day by day: a bad day is dropped and the others stay
 
 test('a model id __proto__ is kept as its own entry, never as the prototype', () => {
   const odd = { ...entry(NOW), whatIf: JSON.parse('{"__proto__": 0.01}'), yours: '__proto__' };
-  const day = mergeUsage([turnOf(emptyUsage(), [odd], NOW)]).days['2026-10-13'];
+  const record = turnOf(emptyUsage(), [odd], NOW);
+  const day = mergeUsage([record, record]).days['2026-10-13'];
   assert.ok(Object.hasOwn(day.whatIf, '__proto__'));
-  assert.deepEqual(Object.entries(day.whatIf), [['__proto__', [1, 0.01]]]);
-  assert.deepEqual(Object.entries(day.yours), [['__proto__', 1]]);
+  assert.deepEqual(Object.entries(day.whatIf), [['__proto__', [2, 0.02]]]);
+  assert.deepEqual(Object.entries(day.yours), [['__proto__', 2]]);
 });
 
 test('a day with a negative count or cost does not read, apart from the cheaper part', () => {

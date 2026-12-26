@@ -415,6 +415,20 @@ for (const resetBeforePrefix of [false, true])
     }
   });
 
+test('a newer short export cannot erase a longer compatible prefix in either order', () => {
+  const longer = appendTrace(initial(), [event()], NOW + 1);
+  const shorter = { ...initial(), updatedAt: NOW + 5 };
+  const merge = (a, b) =>
+    mergeTraceExport(null, [
+      [key('one'), a],
+      [key('one'), b],
+    ]).sessions[key('one')];
+  const merged = merge(longer, shorter);
+  assert.equal(merged.events.length, longer.events.length);
+  assert.equal(merged.updatedAt, shorter.updatedAt);
+  assert.deepEqual(merge(shorter, longer), merged);
+});
+
 test('export rejects a nonnumeric stored Delete history time', () => {
   assert.throws(() => mergeTraceExport({ version: 1, resetAt: 'yesterday', sessions: {} }, []), /invalid trace export/);
 });

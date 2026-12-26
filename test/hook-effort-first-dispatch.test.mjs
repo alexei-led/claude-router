@@ -138,6 +138,33 @@ test('a failed first write does not spend an effort override on a tool step', ()
     },
   ));
 
+test('an index-zero retry after an abandoned reservation gets its own choice', async () => {
+  const h = fixture();
+  await start(h);
+  const { read } = h.$.settings;
+  h.$.settings.read = async () => null;
+  await drain(h.step(step));
+  h.$.settings.read = read;
+  await command(h, 'pin high');
+  const delayed = { ...step };
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.id === 'main') {
+      if (delayed.index === 1) return { isSet: false, version: 9 };
+      delayed.index = 1;
+    }
+    return set(ref, value, options);
+  };
+  await drain(h.step(delayed));
+  h.$.state.set = set;
+  assert.equal(h.view().pendingPin, 'high');
+  await command(h, 'pin low');
+  await drain(h.step({ ...step }));
+  assert.equal(h.loop().decision.requestedPin, 'low');
+  assert.equal(h.requests.at(-1).model, step.model);
+  assert.equal(h.view().pendingPin, null);
+});
+
 test('a first-use effort substitution keeps external reentry across a policy change', async () => {
   const h = fixture({ autoPolicy: 'classic' });
   answering(h, jevResponse('low', { low: 0.57, micro: 0.43 }));
@@ -438,6 +465,22 @@ function unreadable(h, failure) {
     return Promise.reject(new Error('synthetic read failure'));
   };
 }
+
+test('a classic index-zero retry keeps its pinned pair when the retry reply write loses', async () => {
+  const h = retryFixture({ autoPolicy: 'classic' });
+  await start(h);
+  await command(h, 'pin high');
+  await drain(h.step(step));
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) =>
+    ref.id === 'main' && value.requests > 1 ? { isSet: false, version: 99 } : set(ref, value, options);
+  await drain(h.step(step));
+  assert.equal(h.loop().requests, 1);
+  assert.equal(h.requests.at(-1).model, sonnet);
+  const next = retryFixture({}, h);
+  await drain(next.step({ ...step, index: 1 }));
+  assert.deepEqual(next.requests, [{ ...step, index: 1, model: sonnet, effort: 'high' }]);
+});
 
 test('a failed index-zero FIRST read preserves suspension', () =>
   eachRow(

@@ -12,6 +12,7 @@ import {
   harness,
   JEV_KEY,
   press,
+  projectPatch,
   start,
   step,
   substituted,
@@ -47,6 +48,8 @@ test('only a provider that gives each effort its own cache splits the observed c
   eachRow(
     [
       ['CLAUDE_CODE_USE_BEDROCK', '1', 'claude-opus-5-6@xhigh'],
+      ['CLAUDE_CODE_USE_VERTEX', 'true', 'claude-opus-5-6@xhigh'],
+      ['CLAUDE_CODE_USE_FOUNDRY', '1', 'claude-opus-5-6@xhigh'],
       ['CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1', 'claude-opus-5-6@xhigh'],
       ['ANTHROPIC_BASE_URL', 'https://gateway.example', 'claude-opus-5-6'],
     ],
@@ -240,6 +243,9 @@ test('while routing is unavailable, /router says why and its on, off, engine and
   assert.equal(h.files.get(CONFIG), undefined);
   await drain(h.step(step));
   assert.deepEqual([h.view().phase, h.view().pendingPin, h.requests[0]], ['unavailable', null, step]);
+  await press(h, 'tab-classifier');
+  await press(h, 'classifier-clef');
+  assert.equal(projectPatch(h), undefined);
   h.surfaces([]);
   const text = await command('');
   assert.equal(text.split('\n')[0], why);
@@ -329,6 +335,23 @@ test('an interrupt while the transcript is still loading never publishes choosin
   assert.equal(h.requests[0].model, step.model);
 });
 
+test('turn completion removes an interrupted choosing indicator', async () => {
+  const h = harness(JEV_KEY);
+  let calls = 0;
+  h.http(() => {
+    calls += 1;
+    return new Promise(() => {});
+  });
+  await start(h);
+  const pending = drain(h.step(step));
+  for (let i = 0; i < 100 && !calls; i += 1) await Promise.resolve();
+  assert.equal(h.view().phase, 'choosing');
+  await h.event('turn.complete', { turnId: 't1' });
+  await pending;
+  assert.equal(h.view().phase, 'ready');
+  assert.equal(h.view().health.failures, 0);
+});
+
 test('a session that starts on a model no route names keeps it when routing is turned on: its failures do not escalate below it', async () => {
   const fable = 'claude-fable-5-2';
   const fableStep = { ...step, model: fable, effort: 'xhigh' };
@@ -387,7 +410,7 @@ test('a model switch with no /model command keeps or leaves the mode by its sour
     async ([source, mode]) => {
       const h = harness();
       await start(h);
-      h.model('claude-opus-5-6');
+      // The session still reports the old model.
       await h.event('classic.PostModelSwitch', modelSwitch(source));
       assert.equal(h.view().mode, mode);
       assert.equal(h.preferences.get('mode:s1'), mode === 'manual' ? 'manual' : undefined);
@@ -452,6 +475,7 @@ test('a typed /model claims no later command switch', () =>
     [
       ['a switch that already used it', (h) => h.event('classic.PostModelSwitch', modelSwitch('command'))],
       ['a plugin that sets the model', (h) => h.event('config.set', { key: 'model', origin: { kind: 'plugin' } })],
+      ['a new session', (h) => h.event('session.start', { cwd: '/fixture' })],
     ],
     ([name]) => `a typed /model claims no later command switch after ${name}`,
     async ([, between]) => {
@@ -492,6 +516,15 @@ test('a substituted reply is not counted as the requested tier, and its usage is
   const cells = Object.keys(summarize(readUsage(h.preferences.get('usage:v1:s1')), { from: null, to: null }).cells);
   assert.equal(cells.length, 1);
   assert.match(cells[0], /^balanced\|none\|none\|claude-sonnet-5-6@/);
+});
+
+test('a /router command that fails to register leaves routing ready', async () => {
+  const h = harness(JEV_KEY);
+  h.$.command.register = async () => {
+    throw new Error('register failed');
+  };
+  await start(h);
+  assert.equal(h.view().phase, 'ready');
 });
 
 test('a 1.1 router.json makes routing unavailable and points to the migration script', async () => {

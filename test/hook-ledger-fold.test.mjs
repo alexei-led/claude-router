@@ -261,6 +261,27 @@ test('a record its session wrote again while it was folded stays out of the arch
   assert.equal(repliesOf(preferences.get(`${USAGE}archive:s1`)), FOLD_MIN);
 });
 
+test('a fold leaves out a record an archive came to hold after the fold read it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [first] = others(1);
+  const held = {
+    ...settled('2026-09-01'),
+    folded: [[first[0], readUsage(first[1]).since, JSON.stringify(first[1]).length]],
+  };
+  const preferences = new (class extends Map {
+    set(key, value) {
+      // Another start folded old0 into its archive meanwhile, and its delete of old0 failed.
+      if (key === 'ledger:fold:v1' && !super.has(`${USAGE}archive:a`)) super.set(`${USAGE}archive:a`, held);
+      return super.set(key, value);
+    }
+  })(others(FOLD_MIN + 1));
+  await harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
+  const reader = harness(JEV_KEY, preferences);
+  reader.clear('s9');
+  await reader.event('command.run', { command: 'router', args: '' });
+  assert.equal(summarize(reader.view().usageStore, ALL).replies, FOLD_MIN + 1);
+});
+
 test('a session whose record another session folded starts its record over, so no reply counts twice', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 20, 12).getTime() });
   const preferences = new Map();
@@ -336,15 +357,35 @@ test('a fold goes a few records at a time, with a pause between, so other store 
   assert.equal(usageKeys(preferences).length, 1);
 });
 
+const METRICS = 'activity:metrics:v1:';
+const metrics = {
+  version: 1,
+  since: 5,
+  latency: {},
+  afterDown: { moves: 1, escalated: 0, overridden: 0, interrupted: 0 },
+};
+
+test('a fold leaves an undated record whose session wrote usage after the read that planned the fold', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const written = { ...metrics, afterDown: { ...metrics.afterDown, moves: 2 } };
+  let resumed = false;
+  const preferences = new (class extends Map {
+    get(key) {
+      // old0 resumes while the scan runs: it writes usage today, then its metrics, before the scan reads them.
+      if (key === `${METRICS}old0` && !resumed) {
+        resumed = true;
+        super.set(`${USAGE}old0`, settled('2026-11-25'));
+        super.set(key, written);
+      }
+      return super.get(key);
+    }
+  })([...others(FOLD_MIN), ...Array.from({ length: FOLD_MIN + 1 }, (_, i) => [`${METRICS}old${i}`, metrics])]);
+  await harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
+  assert.deepEqual(preferences.get(`${METRICS}old0`), written);
+});
+
 test('a session start leaves the metrics of a session at work, and folds an idle one’s', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const METRICS = 'activity:metrics:v1:';
-  const metrics = {
-    version: 1,
-    since: 5,
-    latency: {},
-    afterDown: { moves: 1, escalated: 0, overridden: 0, interrupted: 0 },
-  };
   const preferences = new Map([
     ...others(FOLD_MIN),
     [`${USAGE}busy`, settled('2026-11-25')],

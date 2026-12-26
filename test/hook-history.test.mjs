@@ -206,6 +206,23 @@ test('Auto explains a pin shortfall when the only capable route is blocked by hi
   assert.equal(h.loop().decision.reason, 'history-incompatible');
 });
 
+test('Auto names the history, not a missing route, when it closes every route the session allows', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'auto',
+      models: { opus: { requiresOwnHistory: true, capability: { xhigh: 3 } } },
+    }),
+  );
+  h.settings({ availableModels: ['opus'] });
+  answering(h, jevResponse('high', { high: 1 }));
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await drain(h.step(step));
+  assert.equal(h.view().reason, 'history-incompatible');
+});
+
 test('context refit falls back to native when no history-compatible route fits', () => {
   const refitConfig = loadConfig({
     userFile: {

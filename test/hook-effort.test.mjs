@@ -42,7 +42,8 @@ test('the next effort is sent and recorded on the model that actually replied', 
       const down = EFFORTS.indexOf(first.effort) > 0;
       const target = EFFORTS[EFFORTS.indexOf(first.effort) + (down ? -1 : 1)];
       await h.event('turn.complete', { turnId: 't1' });
-      await h.event('command.run', { command: 'router', args: `effort ${down ? 'down' : 'up'}` });
+      const answer = await h.event('command.run', { command: 'router', args: `effort ${down ? 'down' : 'up'}` });
+      assert.match(answer.text, new RegExp(`\\b${target}\\b`, 'i'));
 
       const firstOverride = { ...step, turnId: 't2' };
       await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
@@ -306,19 +307,42 @@ test('an effort queued while settings are pending replaces the captured pin', as
   assert.equal(h.view().pendingPin, null);
 });
 
-test('clear removes the served-effort binding before the next session can queue a command', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, '{}');
-  answering(h, jevResponse('low', { low: 1 }));
-  await start(h);
-  await h.event('command.run', { command: 'router', args: 'pin low' });
-  await drain(h.step(step));
-  await h.event('session.end', { reason: 'clear' });
-  h.clear();
-  const result = await h.event('command.run', { command: 'router', args: 'effort down' });
-  assert.match(result.text, /no matched served response/i);
-  assert.equal(h.view()?.pendingEffort ?? null, null);
-});
+test('an effort command cannot start from an effort that no longer runs', () =>
+  eachRow(
+    [
+      [
+        'clear',
+        async (h) => {
+          await h.event('session.end', { reason: 'clear' });
+          h.clear();
+        },
+      ],
+      [
+        'a native reply after the settings cannot be read',
+        async (h) => {
+          await h.event('turn.complete', { turnId: step.turnId });
+          h.$.settings.read = async () => {
+            throw new Error('offline');
+          };
+          await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+          await drain(h.step({ ...step, turnId: 't2' }));
+        },
+      ],
+    ],
+    ([name]) => name,
+    async ([, change]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, '{}');
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin high' });
+      await drain(h.step(step));
+      await change(h);
+      const result = await h.event('command.run', { command: 'router', args: 'effort down' });
+      assert.match(result.text, /no matched served response/i);
+      assert.equal(h.view()?.pendingEffort ?? null, null);
+    },
+  ));
 
 test('a command during transcript loading supersedes the pending effort', () =>
   eachRow(
@@ -844,9 +868,10 @@ async function opsTurn(h) {
   return h.requests.map((r) => `${r.model}@${r.effort}`);
 }
 
-test('on a 5.x Claude model a tool step keeps the effort the turn began with, and the record says so', async () => {
+test('on a 5.x Claude model a tool step keeps the effort the turn began with, and the record and the trace say so', async () => {
   const h = harness(JEV_KEY);
   h.version(WIRE_EFFORT_FROM);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
   assert.deepEqual(await opsTurn(h), [
     'claude-haiku-5-5@high',
     'claude-haiku-5-5@high',
@@ -858,6 +883,8 @@ test('on a 5.x Claude model a tool step keeps the effort the turn began with, an
   assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.6 · high/);
   assert.deepEqual(h.view().lastSwitch.to, { tier: 'medium', model: 'claude-opus-5-6', effort: 'high' });
   assert.equal(h.loop().servedRoute, 'claude-opus-5-6@high', 'the dwell follows the effort that was sent');
+  await h.event('turn.complete', { turnId: 't1' });
+  assert.deepEqual(replayTable(traceOf(h)).mismatches, []);
 });
 
 test('an observed move that only strengthens the effort is not announced when the wire keeps the old one', async () => {

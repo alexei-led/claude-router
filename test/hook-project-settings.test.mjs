@@ -162,6 +162,7 @@ test('corrupt owned overrides are ignored and require confirmed Clear; Delete hi
   await press(h, 'ask-clear-project-routing');
   await press(h, 'clear-project-routing');
   assert.deepEqual(projectPatch(h), {});
+  assert.equal(h.view().confirmProjectClear, false);
   assert.equal(h.view().lastWrite, null);
   assert.equal(h.view().projectPreferenceError, null);
   assert.equal(h.view().routingMode.source, 'project local');

@@ -242,6 +242,9 @@ test('the band lists the running agents and a press opens one in the main view',
   await press(h, 'band-agent-a2');
   assert.deepEqual(h.views, [{ agentId: 'a2' }]);
   assert.deepEqual(h.toasts, []);
+  h.viewAnswer({ deny: 'the agent is not in the tasks list' });
+  await press(h, 'band-agent-a2');
+  assert.deepEqual(h.toasts, ['the agent is not in the tasks list']);
 });
 
 test('the rows follow the agents that run: the view holds their ids and a finished agent leaves', async () => {

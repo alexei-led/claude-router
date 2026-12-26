@@ -94,6 +94,8 @@ test('every word and value in the table runs a command, not the pane', async () 
     }
     if (sub.hint === '[n]') assert.equal(typeof (await run(`${sub.name} 3`)).text, 'string');
   }
+  assert.match((await run('off')).text, /^Routing off:/);
+  assert.match((await run('on')).text, /^Routing on\./);
   assert.deepEqual(pane, {});
   assert.deepEqual(await run('nonsense'), {});
 });

@@ -141,6 +141,20 @@ const control = (tree, key) => {
   return found;
 };
 
+test('a stale pane cancel cannot erase a newer effort change', async () => {
+  const h = harness(JEV_KEY);
+  answering(h, jevResponse('low', { low: 1 }));
+  await start(h);
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: 't1' });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  const cancelOlder = controls(await h.render()).find((item) => item.key === 'effort-cancel').onPress;
+  await h.event('command.run', { command: 'router', args: 'effort down' });
+  const newer = h.view().pendingEffort.effort;
+  await cancelOlder();
+  assert.equal(h.view().pendingEffort?.effort, newer);
+});
+
 test('two patches applied while the first view read is pending both stay in the view', async () => {
   const h = harness();
   const tree = await h.render();

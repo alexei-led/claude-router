@@ -195,6 +195,18 @@ test('a failed trace write loses nothing: the next flush writes every held turn'
   assert.equal(JSON.stringify(record(h)).includes('CANARY'), false);
 });
 
+test('a store near its size limit takes no trace, and the turn waits for the next flush', async () => {
+  const h = setup();
+  await begin(h);
+  h.preferences.set('usage:large', 'x'.repeat(3 * 1024 * 1024));
+  await turn(h);
+  assert.equal(record(h), undefined);
+  h.preferences.delete('usage:large');
+  await turn(h, 't2');
+  assert.equal(ends(record(h)), 2);
+  assert.equal(usableTrace(record(h)), true);
+});
+
 test('quota reads fail closed, preserve usage, and keep the turn for the next flush', async () => {
   const h = setup();
   await begin(h);
@@ -603,6 +615,16 @@ test('pins/mode/off-on/config changes and compaction carry explicit replay bound
   assert.equal(usableTrace(record(h)), true);
 });
 
+test('a trace export right after a turn includes that turn’s queued trace', async () => {
+  const h = setup();
+  await begin(h);
+  h.$.clock.after = () => ({ cancel: () => {} });
+  await turn(h);
+  assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 1 /);
+  const exported = JSON.parse(h.files.get('/fixture/team/router-traces.json'));
+  assert.equal(ends(readTrace(exported.sessions[`${TRACE_PREFIX}s1`])), 1);
+});
+
 test('a trace export after Delete history leaves out the traces it deleted, before its background delete runs too', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 25, 12).getTime() });
   const h = setup();
@@ -617,6 +639,31 @@ test('a trace export after Delete history leaves out the traces it deleted, befo
   assert.equal(record(h), undefined);
   assert.ok(record(h, 'other'), 'another session’s trace deleted inside the press');
   assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 0 /);
+});
+
+test('a trace recorded after Delete history cannot make an older export of the session usable again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 25, 12) });
+  const h = setup();
+  const path = '/fixture/team/router-traces.json';
+  const exportTrace = async () => {
+    await h.event('command.run', { command: 'router', args: 'trace export' });
+    return JSON.parse(h.files.get(path));
+  };
+  const usable = (...exports) => evaluateReplay(exports).coverage.exportCohort.usableSessions;
+  await begin(h);
+  await turn(h);
+  const before = await exportTrace();
+  t.mock.timers.tick(1000);
+  await press(h, 'tab-usage');
+  await press(h, 'delete-history');
+  await press(h, 'delete-confirm');
+  t.mock.timers.tick(1000);
+  await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
+  assert.deepEqual([usable(before), usable(await exportTrace())], [1, 0]);
+  // A separate file after the reset carries the same boundary into offline replay, in either order.
+  h.files.delete(path);
+  const separate = await exportTrace();
+  assert.deepEqual([usable(before, separate), usable(separate, before)], [0, 0]);
 });
 
 test('a shadow turn’s trace is written after turn.complete returns, and session.end writes one still waiting', async () => {

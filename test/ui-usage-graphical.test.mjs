@@ -109,7 +109,8 @@ test(`${surface}: the cards in order, Delete history on its own row, and Cache w
   const cached = draw({ usageSession: CACHE_SESSION, usageStore: CACHE_SESSION }, { surface });
   assert.equal(cards(cached).map(titleOf)[3], 'Cache writes');
   const words = texts(card(cached, 'Cache writes'));
-  for (const text of ['95.0K', '≈$0.36', 'Sonnet 5.6', 'Opus 5.6', '100%']) assert.ok(words.includes(text), text);
+  for (const text of ['Return after TTL', '95.0K', '≈$0.36', 'Sonnet 5.6', 'Opus 5.6', '100%'])
+    assert.ok(words.includes(text), text);
   assert.ok(words.includes('≈$0.82 above cache reads · ≈$0.70 of it a hit would have saved'), words.join('|'));
 });
 
@@ -169,7 +170,8 @@ test(`${surface}: Breakdown is a table with bars; What if adds rows and an open 
     assert.ok(byKey(breakdown, key), key);
   assert.equal(byKey(breakdown, 'group-activity').props.label, 'By activity');
   assert.equal(byKey(breakdown, 'group-activity').props.variant, 'primary');
-  for (const words of ['Replies', 'Cost', 'Vs unrouted', 'Share']) assert.ok(texts(breakdown).includes(words), words);
+  for (const words of ['Replies', 'Cost', 'Vs unrouted', 'Share', '≈$3.80'])
+    assert.ok(texts(breakdown).includes(words), words);
   const compared = card(draw({ usageCompare: true }, { surface }), 'Breakdown');
   assert.equal(byKey(compared, 'usage-compare').props.variant, 'primary');
   for (const words of ['What if', 'Routed', 'Opus 5.6 · yours']) assert.ok(texts(compared).includes(words), words);

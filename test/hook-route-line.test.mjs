@@ -43,6 +43,10 @@ test('by default a row shows only when the route moved', async () => {
   assert.deepEqual(h.places, [{ id: 'rl-t1' }, { id: 'rl-t3' }]);
   const moved = h.state.get('lines:rl-t3').value;
   assert.notEqual(moved.model, h.state.get('lines:rl-t1').value.model);
+  // A new session's first row shows even on the last session's route.
+  await h.event('session.start', { cwd: '/fixture' });
+  await turn(h, 't4', { answer: HIGH });
+  assert.deepEqual(h.places.at(-1), { id: 'rl-t4' });
 });
 
 test('/router line sets the density and keeps it for later sessions', async () => {

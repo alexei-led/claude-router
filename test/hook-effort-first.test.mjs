@@ -388,6 +388,50 @@ test('an excluded native model is not dispatched when the only alternative lacks
   assert.equal(h.requests.length, 1);
 });
 
+test('a late correction opens an initially empty candidate pool before native refusal', async () => {
+  const h = restricted();
+  await start(h);
+  await drain(h.step(step));
+  h.settings({ availableModels: ['opus'] });
+  const event = { ...tool };
+  const { set } = h.$.state;
+  h.$.state.set = async (ref, value, options) => {
+    const written = await set(ref, value, options);
+    if (ref.id === 'main' && h.requests.length === 1) event.index = 0;
+    return written;
+  };
+  await drain(h.step(event));
+  assert.deepEqual([h.requests.length, h.requests[1].model, h.requests[1].effort], [2, opus, 'xhigh']);
+  assert.equal(h.view().routeSnapshot?.route, 'opus@xhigh');
+  assert.equal(h.loop().auto.state.turn, 1);
+});
+
+test('a rejected review write cannot publish its switch, advice, or request', async () => {
+  const h = fixture({ policy: { reviewEveryRequests: 1 } });
+  await start(h);
+  await drain(h.step(step));
+  answering(h, high);
+  await drain(h.step(tool));
+  await tick();
+  const { set } = h.$.state;
+  let rejected = false;
+  const views = [];
+  h.$.state.set = async (ref, value, options) => {
+    if (ref.key === 'view') views.push(value);
+    if (ref.id === 'main' && h.requests.length === 2) {
+      rejected = true;
+      return { isSet: false, version: 99 };
+    }
+    return set(ref, value, options);
+  };
+  const incoming = { ...tool, index: 2 };
+  await drain(h.step(incoming));
+  assert.equal(rejected, true);
+  assert.deepEqual(h.requests.at(-1), incoming);
+  assert.ok(!views.some((v) => v.lastSwitch?.to.model === opus || v.adviceChoice === 'high'));
+  assert.ok(!h.toasts.some((t) => t.includes('Opus')));
+});
+
 test('a lost continuation write shows only the native request', () =>
   eachRow(
     ['rejected', 'thrown'],

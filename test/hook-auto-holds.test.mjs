@@ -358,6 +358,9 @@ test('an explicit profile policy stays authoritative when Auto is selected', () 
       const h = await open({ autoPolicy });
       await command(h, 'engine auto');
       assert.equal(await send(h), autoPolicy);
+      const selected = await open();
+      await command(selected, 'engine auto');
+      assert.equal(await send(await open({ autoPolicy }, selected)), autoPolicy, 'written after Auto was selected');
     },
   ));
 test('a legacy Auto preference changes only on deliberate selection and Undo restores it', async () => {

@@ -108,6 +108,10 @@ test('a routed reply is priced against your model in the session readout and, at
     assert.ok(Math.abs(total.routedUsd - usd) < 1e-6);
     assert.deepEqual(Object.keys(total.cells), ['balanced|none|low|claude-haiku-5-5@high']);
     assert.deepEqual(total.yours, { 'claude-haiku-5-5': 1 });
+    // What the model's first reply wrote to the cache, and what that cost beyond a read of the same tokens.
+    const { first, ...otherCauses } = total.cache.causes;
+    assert.deepEqual([first.slice(0, 2), otherCauses], [[1, 200], {}]);
+    assert.ok(Math.abs(first[2] - ((0.1 * writeMultiplier - 0.01) * 200) / 1e6) < 1e-9);
     assert.ok(Number.isFinite(record.since));
     assert.deepEqual([h.view().usageSession, h.view().usageStore], [record, record]);
     assert.equal(h.preferences.get('savings:v1:s1'), undefined);
@@ -249,11 +253,12 @@ test('a Reset in one session drops what another session still holds from before 
   const preferences = new Map();
   const [a, b] = [harness(JEV_KEY, preferences), harness(JEV_KEY, preferences)];
   b.clear('s2');
-  answering(b, jevResponse('low', LOW));
-  await b.event('session.start', { cwd: '/fixture' });
-  await turn(b, 't1', 'claude-haiku-5-5');
-  assert.equal(totalOf(preferences.get(`${USAGE}s2`)).replies, 1);
-  await a.event('session.start', { cwd: '/fixture' });
+  for (const h of [a, b]) {
+    answering(h, jevResponse('low', LOW));
+    await h.event('session.start', { cwd: '/fixture' });
+    await turn(h, 't1', 'claude-haiku-5-5');
+  }
+  assert.equal(totalOf(b.view().usageStore).replies, 2);
   t.mock.timers.tick(1);
   await press(a, 'tab-usage');
   await press(a, 'delete-history');
@@ -300,6 +305,49 @@ test('another session’s usage with no day left in the kept window is deleted w
     [h.preferences.has(`${USAGE}s0`), h.preferences.get(`${USAGE}s8`), h.preferences.get(`${USAGE}s9`)],
     [false, widerDay, later],
   );
+});
+
+test('a record another session wrote again after it was read for pruning stays', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 13, 12).getTime() });
+  const day = {
+    cells: { 'none|low|claude-haiku-5-5@high': [1, 0.1, 0.2, -0.1, 0, 0, 10, 5, 1] },
+    whatIf: {},
+    yours: {},
+    hours: {},
+    turns: 1,
+    switches: { tier: 0, activity: 0 },
+  };
+  const old = { version: 1, since: 1, days: { '2025-01-02': day } };
+  const fresh = { version: 1, since: 1, days: { '2025-01-02': day, '2026-10-13': day } };
+  let reads = 0;
+  const preferences = new (class extends Map {
+    get(key) {
+      // The other session writes its record between the read for pruning and the delete.
+      if (key === `${USAGE}s0` && ++reads === 2) super.set(key, fresh);
+      return super.get(key);
+    }
+  })([[`${USAGE}s0`, old]]);
+  const h = harness(JEV_KEY, preferences);
+  await h.event('session.start', { cwd: '/fixture' });
+  assert.deepEqual(preferences.get(`${USAGE}s0`), fresh);
+  assert.equal(totalOf(h.view().usageStore).replies, 2);
+});
+
+test('the Usage period is kept across sessions, and a period the store cannot name opens Session', async () => {
+  const h = harness(JEV_KEY);
+  await h.event('session.start', { cwd: '/fixture' });
+  await press(h, 'tab-usage');
+  await press(h, 'period-7d');
+  assert.deepEqual([h.view().usagePeriod, h.preferences.get('usage:period')], ['7d', '7d']);
+  for (const [sessionId, saved, shown] of [
+    ['s2', '7d', '7d'],
+    ['s3', 'fortnight', 'session'],
+  ]) {
+    h.preferences.set('usage:period', saved);
+    h.clear(sessionId);
+    await h.event('session.start', { cwd: '/fixture' });
+    assert.equal(h.view().usagePeriod, shown);
+  }
 });
 
 test('Delete history asks again after a tab change, and when the store refuses, this session alone starts over', async () => {

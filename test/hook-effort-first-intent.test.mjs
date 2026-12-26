@@ -299,6 +299,18 @@ test('a delayed issued intent does not return after clear and reload', async () 
   assert.equal(next.loop().decision.pinned, false);
 });
 
+test('a queued pin cannot return after clear and reload', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  await h.event('session.end', { reason: 'clear' });
+  const next = fixture(h);
+  await next.event('session.start', { cwd: '/fixture' });
+  await turn(next, 'next');
+  await drain(next.step({ ...step, turnId: 'next' }));
+  assert.equal(next.loop().decision.pinned, false);
+});
+
 test('a verified snapshot cannot revive a pin cancelled during a later read', async () => {
   const h = fixture();
   await start(h);
