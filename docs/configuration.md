@@ -215,6 +215,7 @@ The numbers show the shape. They are not ratings.
 
 - `default` covers the activities you leave out. An effort you leave out is unknown, not 0.
 - Your map replaces all other ratings for that model, so list every effort you want rated. `{}` clears them.
+- A `models` section copied from the built-in defaults carries their `capability`, and that counts as your map. When it turns other ratings off, `auto` and `shadow` say so once per session and name the file and key. Delete the key unless you mean it.
 - For a model with `efforts: []`, use the single key `default`.
 - A rating for an effort the model does not list makes the file invalid.
 

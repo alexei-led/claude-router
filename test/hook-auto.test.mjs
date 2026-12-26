@@ -1112,3 +1112,29 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
   const listing = await command(h, 'decisions');
   assert.match(listing.text, /cash-capped \(plan-equivalent\); move forced/);
 });
+
+// A `models` section copied from the defaults carries their `capability`, which turns the other ratings off.
+for (const [name, config, warned] of [
+  [
+    'a copied capability is named with its file',
+    { autoPolicy: 'episode', models: { sonnet: { capability: {} } } },
+    true,
+  ],
+  ['the table engine reads none', { routingEngine: 'table', models: { sonnet: { capability: {} } } }, false],
+  [
+    'a capability of the person’s own is theirs',
+    { autoPolicy: 'episode', models: { sonnet: { capability: { low: 1 } } } },
+    false,
+  ],
+])
+  test(`at session start, ${name}`, async () => {
+    const h = harness(JEV_KEY);
+    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', ...config }));
+    await h.event('session.start', { cwd: '/fixture', isInteractive: true, surface: 'terminal' });
+    assert.equal(
+      h.toasts.includes(
+        'router.json: models.sonnet.capability repeats the built-in value and turns other ratings off. Delete the key unless you mean that.',
+      ),
+      warned,
+    );
+  });

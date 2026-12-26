@@ -42,7 +42,7 @@ Details:
 
 The opt-in [session policy](auto-engine.md#session-routing) also reads matching public priors outside Codex. Run `node scripts/session-coverage.mjs` in the checkout for a read-only inventory. It lists default ratings by model and supported effort, the count available without a private overlay, unresolved efforts and the provisional slots. The OpenAI and gateway matrices are candidate slots, not assertions of endpoint availability. An activity-only prior can inform its activity while the default still reads unknown.
 
-User declarations, including `{}`, win for the entire model. Next come the local overlay, existing preset seeds, matching bundled evidence and then explicitly provisional policy judgments. **Candidates** marks those judgments as `policy prior`. They are not published measurements. The [source inventory](plans/router-2.0/rating-sources.md) lists sources and gaps.
+User declarations, including `{}`, win for the entire model. A declaration that only repeats the built-in value wins too, and Router warns once ([Capability](configuration.md#capability)). Next come the local overlay, existing preset seeds, matching bundled evidence and then explicitly provisional policy judgments. **Candidates** marks those judgments as `policy prior`. They are not published measurements. The [source inventory](plans/router-2.0/rating-sources.md) lists sources and gaps.
 
 For Synthetic, an attested `hf:` model ID can use its exact underlying evidence identity. The wire ID does not change. A moving `syn:` role does not inherit a weight's ratings. DeepSeek V4.1 Flash 1214 has its own import identity. Session Auto never applies an October 1017 benchmark to the unversioned `deepseek-flash` or to 1214. Explicit capability declarations still work.
 

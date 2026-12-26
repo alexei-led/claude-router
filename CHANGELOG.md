@@ -10,6 +10,7 @@
 ### Fixes
 
 - When a model is held out after an error, `auto` no longer drops a hard task to Haiku or to the lowest effort: it takes the strongest model left, at an effort that fits the task.
+- A `models` section copied from the built-in defaults carries `capability`, which silently turned your ratings off. Router now names the file and key to delete.
 
 - A sleeping computer, a refused or lost connection, a DNS or a certificate error no longer makes Router hold a healthy model out and move your task to another one. After a sleep or a lost connection Router continues the turn; for the others, check your network and prompt again.
 
