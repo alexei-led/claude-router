@@ -20,7 +20,7 @@ import { eachRow } from './table.mjs';
 // The native router hook with activity routing: the classifier asked inside a turn, moves up and down, and the escalation watch.
 
 // These tests follow a route's moves inside a turn, effort included: a session where Claude Code sends each step's
-// effort. With the experimental betas on, a 5.x Claude model keeps the turn's first effort (hook-wire-effort.test.mjs).
+// effort. With the experimental betas on, a 5.x Claude model keeps the turn's first effort (hook-effort.test.mjs).
 const harness = (...args) => {
   const h = baseHarness(...args);
   void h.$.env.set('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1');
