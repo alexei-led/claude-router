@@ -11,6 +11,7 @@
 ### Fixes
 
 - When a model is held out after an error, `auto` no longer drops a hard task to Haiku or to the lowest effort: it takes the strongest model left, at an effort that fits the task.
+- When the hold ends, `auto` now goes back to the held model on your next turn. It could stay on the stand-in for the rest of the session.
 - A `models` section copied from the built-in defaults carries `capability`, which silently turned your ratings off. Router now names the file and key to delete.
 - "invalid router configuration" now names the router file and the setting that failed, and says when an unknown key may mean that your installed plugin is older than the file. It never shows a value from the file, and the `migrate-config` script no longer prints part of a file that is not JSON.
 - A router file that holds only `null` is now reported as invalid. Router used to run its defaults without saying so.

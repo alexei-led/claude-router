@@ -160,6 +160,18 @@ test('the auto engine holds the failed model out and routes the next turn around
   assert.ok(Object.keys(h.view().holds.models).includes(OPUS));
 });
 
+// The forced move accepts the stand-in's demand, so without the return nothing at that demand would move back.
+for (const autoPolicy of ['classic', 'episode'])
+  test(`${autoPolicy} auto returns to the held model on the first turn after its hold ends`, async (t) => {
+    const h = await started(t, { routingEngine: 'auto', autoPolicy });
+    answering(h, jevResponse('high', { high: 1 }, 0.9, { code: 1 }, 'produce'));
+    await turn(h, 't1', { error: 'overloaded' });
+    assert.notEqual((await turn(h, 't2')).model, OPUS);
+    t.mock.timers.tick(5 * 60_000);
+    assert.deepEqual([(await turn(h, 't3')).model, h.loop().decision.reason], [OPUS, 'reentry']);
+    assert.deepEqual([(await turn(h, 't4')).model, h.loop().decision.reason], [OPUS, 'same-route']);
+  });
+
 test('when a model hold ends the model is eligible again, and rising demand moves back through normal gates', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });

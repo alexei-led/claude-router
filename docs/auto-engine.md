@@ -138,6 +138,8 @@ A target reason says what narrowed the choice:
 
 A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than the model of every remaining rated route, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise, and when a rated model declares no `strength`, the highest rated route stands.
 
+A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore keeps the model the hold took away (`heldFrom`) until the first turn start that can run it. If that turn's target is that model, the move is `reentry`, without demand votes. Later steps of a turn never make this return.
+
 #### Unrated routes on an escalation
 
 An escalation never takes an unrated destination whose model has a lower `strength` or whose effort is lower. Without a rating, nothing shows that a stronger model at a lower effort is stronger than the current route.
@@ -228,19 +230,20 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 4 | Escalation found no route to try | | `escalation-exhausted` |
 | 5 | The target is the same request | | `same-route` |
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
-| 7 | First routed decision of the history | `startup` | `upgrade-pending` |
-| 8 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
-| 9 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
-| 10 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
-| 11 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
-| 12 | The target is stronger at the same demand | | `no-evidence` |
-| 13 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
-| 14 | Anything else | | `no-evidence` |
+| 7 | A [hold ended](#a-held-model), and the target is the model it took away | `reentry` | `upgrade-pending` |
+| 8 | First routed decision of the history | `startup` | `upgrade-pending` |
+| 9 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
+| 10 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
+| 11 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
+| 12 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
+| 13 | The target is stronger at the same demand | | `no-evidence` |
+| 14 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
+| 15 | Anything else | | `no-evidence` |
 
-- Steps 7, 8 and 10, and the two capability preferences in step 11, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 10 and 11 use probability 1.
-- Step 7 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
+- Steps 7, 8, 9 and 11, and the two capability preferences in step 12, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 8, 11 and 12 use probability 1.
+- Step 8 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
-- In steps 10 and 12, a pair with only one rated route also counts as stronger.
+- In steps 11 and 13, a pair with only one rated route also counts as stronger.
 - `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
 
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.
