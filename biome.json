@@ -58,6 +58,9 @@
         "usePromiseRejectErrors": "error",
         "noNumberArgumentOutOfRange": "error",
         "noObjectLiteralComparison": "error",
+        "noBooleanSortComparator": "error",
+        "useGlobalRegexInMatchAll": "error",
+        "useGlobalRegexInReplaceAll": "error",
         "useAtomicUpdates": "warn",
         "noUselessAssignment": "warn",
         "noDynamicDelete": "warn"
@@ -185,6 +188,18 @@
           "style": {
             "useNumberNamespace": "off",
             "useErrorCause": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.test.mjs", "**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExportsInTest": "error",
+            "noFocusedTests": "error",
+            "noSkippedTests": "error"
           }
         }
       }

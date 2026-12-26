@@ -13,6 +13,7 @@
     "useUnknownInCatchVariables": true,
     "strictFunctionTypes": true,
     "strictBindCallApply": true,
+    "strictBuiltinIteratorReturn": true,
     "noImplicitThis": true,
     "noImplicitReturns": true,
     "noImplicitOverride": true,
