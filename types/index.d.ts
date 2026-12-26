@@ -252,6 +252,9 @@ declare module 'claude-code' {
     consultSession?: RouterConsultStore | null;
     phase: 'ready' | 'choosing' | 'routed' | 'manual' | 'unavailable';
     mode: 'auto' | 'manual';
+    // The Router version this session runs, and a newer installed one that `/reload-plugins` would load.
+    pluginVersion?: string | null;
+    newerVersion?: string | null;
     // The routing mode the next turn starts with; absent in views saved before 1.15.
     routingMode?: RouterRoutingMode;
     // Canonical workspace scope and optional source warnings, without store records or keys.

@@ -176,6 +176,7 @@ import {
 import { addTurn, checkDue, checkedHeld, heldRecord, historyKeys, LEDGER_KINDS, LEDGERS } from '../lib/ledgers.mjs';
 import { applyMode, modeLabel, readProjectMode, resolveRoutingMode } from '../lib/modes.mjs';
 import { renderPanel } from '../lib/panel.mjs';
+import { newerInstalled } from '../lib/plugin-version.mjs';
 import { adviceOutage, CLASSIFIER_OUTAGE, cashGate, sameTaskOf } from '../lib/policy.mjs';
 import {
   applyRoutingEdits,
@@ -1691,8 +1692,9 @@ async function refreshAfterStart($, router) {
   const sessionId = await $.session.id();
   // The holds first: the sums go to the view as soon as they are read, so no turn's newer sums are written over.
   const holds = await readHolds($, router);
+  const versions = await pluginVersions($);
   const { patch, read } = await readLedgers($, router);
-  await updateView($, router, { ...patch, holds }).catch(() => {});
+  await updateView($, router, { ...patch, holds, ...versions }).catch(() => {});
   await loadDecisionRecord($, router).catch(() => {});
   await settleConsultRows($, router, sessionId).catch(() => {});
   await loadLearned($, router).catch(() => {});
@@ -1736,7 +1738,22 @@ function refreshPane($, router) {
 
 async function refreshPaneNow($, router) {
   await loadDecisionRecord($, router).catch(() => {});
-  await updateView($, router, { holds: await readHolds($, router), ...(await storeView($, router)) });
+  const versions = await pluginVersions($);
+  await updateView($, router, { holds: await readHolds($, router), ...versions, ...(await storeView($, router)) });
+}
+
+// The version this session runs, from the plugin's own folder, which an update leaves as it is, and a newer installed
+// one. A file that cannot be read leaves its part null.
+async function pluginVersions($) {
+  const readJson = async (path) => JSON.parse(await $.fs.read(path));
+  const root = $.plugin.root;
+  const own = await readJson(`${root}/.claude-plugin/plugin.json`).catch(() => null);
+  const installed = await readJson(`${await profileDir($)}/plugins/installed_plugins.json`).catch(() => null);
+  const version = own?.version ?? null;
+  return {
+    pluginVersion: version,
+    newerVersion: newerInstalled(installed, { root, version, cwd: await $.session.cwd() }),
+  };
 }
 
 async function changeMode($, router, mode) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- The Router pane shows the version this session runs, next to `ROUTER`. **?** also shows links to the release notes, the GitHub repository and a new issue.
+- When a newer Router was installed while a session is open, the pane says so. Run `/reload-plugins` to load it: a restart is not needed.
+
 ## 2.2.0 (2026-12-26)
 
 ### Changes

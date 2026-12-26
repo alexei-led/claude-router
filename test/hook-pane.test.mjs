@@ -41,6 +41,23 @@ test('a saved route edit writes a project override and routes the next turn', as
   assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-sonnet-5-6', 'xhigh']);
 });
 
+test('the pane shows the version this session runs and a newer one installed since', async () => {
+  const h = harness();
+  const root = '/fixture/team/plugins/cache/market/router/2.1.1';
+  h.$.plugin = { name: 'router', root };
+  h.files.set(`${root}/.claude-plugin/plugin.json`, JSON.stringify({ version: '2.1.1' }));
+  await start(h);
+  const open = async () => {
+    await h.event('command.run', { command: 'router', args: '' });
+    return texts(await h.render());
+  };
+  const said = (lines) => lines.filter((line) => /2\.1\.1|installed/.test(line));
+  assert.deepEqual(said(await open()), [' 2.1.1']);
+  const installed = { plugins: { 'router@market': [{ scope: 'user', version: '2.2.0' }] } };
+  h.files.set('/fixture/team/plugins/installed_plugins.json', JSON.stringify(installed));
+  assert.deepEqual(said(await open()), [' 2.1.1', '  Router 2.2.0 is installed. Run /reload-plugins to load it.']);
+});
+
 test('session effort on a tier sends the effort Claude Code asked for', async () => {
   const h = harness();
   await start(h);
