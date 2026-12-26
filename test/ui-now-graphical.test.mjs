@@ -185,6 +185,21 @@ test(`${surface}: empty states read as words`, () => {
   assert.doesNotMatch(all(draw(nan, { surface, usage: null })), /NaN|undefined|\?/);
 });
 
+test(`${surface}: each effort button steps the way its label says`, () => {
+  const tree = draw({}, { surface });
+  calls.length = 0;
+  const labels = ['effort-down', 'effort-up'].map((key) => {
+    const { label, onPress } = byKey(tree, key).props;
+    onPress();
+    return label;
+  });
+  assert.deepEqual(labels, ['−', '+']);
+  assert.deepEqual(calls, [
+    ['effort', 'down'],
+    ['effort', 'up'],
+  ]);
+});
+
 test(`${surface}: details in Context still opens the readings, and the old keys answer`, () => {
   const closed = draw({}, { surface });
   const context = card(closed, 'Context');

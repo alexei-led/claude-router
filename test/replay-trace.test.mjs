@@ -213,6 +213,11 @@ test('intentional cap retains a usable whole-turn prefix and counts excluded tur
   const next = appendTrace(capped, [event()], NOW + 2);
   assert.equal(next.capped.turns, 2);
   assert.equal(next.events.length, 1);
+  // The default cap is 512 KiB a session, to the byte.
+  const padded = (length) =>
+    appendTrace({ ...initial(), padding: 'x'.repeat(length) }, [{ type: 'end', at: NOW }], NOW);
+  const room = 524_288 - storedBytes(padded(0));
+  assert.deepEqual([padded(room).capped, padded(room + 1).capped?.turns], [null, 1]);
 });
 
 // A record can be capped by size, or by the reload or resume that restored it; either way it takes no more events.

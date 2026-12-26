@@ -203,6 +203,10 @@ test(`${surface}: the notes sit in their own card and Delete history asks before
     'Answer quality not measured',
   ]);
   assert.equal(byKey(tree, 'delete-confirm'), undefined);
+  // The first press only asks: nothing is deleted before the second.
+  calls.length = 0;
+  byKey(tree, 'delete-history').props.onPress();
+  assert.deepEqual(calls, [['confirmDelete', true]]);
   const asking = draw({ confirmDelete: true }, { surface });
   assert.equal(byKey(asking, 'delete-history'), undefined);
   assert.equal(byKey(asking, 'delete-confirm').props.variant, 'primary');
