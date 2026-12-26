@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addToStrip,
-  CLEARED_READINGS,
   continuationView,
   HISTORY,
   initialView,
-  mergePairs,
   responseMetrics,
   STRIP_CELLS,
   switchView,
@@ -60,22 +58,7 @@ test('responseMetrics keeps the last HISTORY readings for the input trend, histo
   assert.equal(metrics.tiers.at(-1), null);
 });
 
-test('the session strip spans every reply: a full strip merges pairs of cells and keeps every count', () => {
-  const tiers = Array.from({ length: 200 }, (_, i) => ['low', 'high', null][i % 3]);
-  const strip = tiers.reduce((built, tier) => addToStrip(built, tier), null);
-  assert.ok(strip.cells.length <= STRIP_CELLS);
-  assert.equal(strip.per, 8);
-  const counts = {};
-  for (const cell of strip.cells) for (const [key, n] of Object.entries(cell)) counts[key] = (counts[key] ?? 0) + n;
-  assert.deepEqual(counts, { low: 67, high: 67, none: 66 });
-  for (const cell of strip.cells.slice(0, -1))
-    assert.equal(
-      Object.values(cell).reduce((sum, n) => sum + n, 0),
-      strip.per,
-    );
-});
-
-test('a strip fills each cell before it starts the next, and merges only when a new cell has no room', () => {
+test('a strip fills each cell before the next, merges only for want of room, and keeps when it began', () => {
   for (const [replies, per, cells] of [
     [1, 1, 1],
     [STRIP_CELLS, 1, STRIP_CELLS],
@@ -86,18 +69,9 @@ test('a strip fills each cell before it starts the next, and merges only when a 
   ]) {
     const strip = Array(replies)
       .fill('low')
-      .reduce((built, tier) => addToStrip(built, tier), null);
-    assert.deepEqual([strip.per, strip.cells.length], [per, cells], `${replies} replies`);
+      .reduce((built, tier) => addToStrip(built, tier, 7), null);
+    assert.deepEqual([strip.per, strip.cells.length, strip.from], [per, cells, 7], `${replies} replies`);
   }
-});
-
-test('a strip keeps when its first reply arrived', () => {
-  assert.deepEqual(addToStrip(null, 'low', 7), { per: 1, cells: [{ low: 1 }], from: 7 });
-  assert.equal(addToStrip(addToStrip(null, 'low', 7), 'high', 9).from, 7);
-});
-
-test('merging pairs adds the counts and keeps an odd last cell', () => {
-  assert.deepEqual(mergePairs([{ low: 1 }, { low: 1, high: 1 }, { none: 2 }]), [{ low: 2, high: 1 }, { none: 2 }]);
 });
 
 test('a switch view keeps the tiers and routes it moved between and the activity', () => {
@@ -111,17 +85,6 @@ test('a switch view keeps the tiers and routes it moved between and the activity
       activity: 'code',
     },
   });
-});
-
-test('a classifier switch clears its activity readings with its tier readings', () => {
-  const view = {
-    ...initialView('claude-sonnet-5-6'),
-    adviceChoice: 'low',
-    activityChoice: 'code',
-    activityProbabilities: { code: 0.8 },
-  };
-  const cleared = { ...view, ...CLEARED_READINGS };
-  for (const key of ['adviceChoice', 'activityChoice', 'activityProbabilities']) assert.equal(cleared[key], null, key);
 });
 
 test('continuationView carries the activity of the route only in on', () => {

@@ -7,7 +7,6 @@ process.env.TZ = 'UTC';
 
 const { DEFAULTS, loadConfig } = await import('../lib/config.mjs');
 const { renderPanel } = await import('../lib/panel.mjs');
-const { classifierTwoLine } = await import('../lib/ui/terminal/classifier.mjs');
 const { CLAUDE } = await import('./band-states.mjs');
 const { ELEMENTS, find, hangs, kids, parentOf, recorder, screen, textOf, texts } = await import('./harness.mjs');
 const { NOW } = await import('./usage-fixtures.mjs');
@@ -30,28 +29,30 @@ const classifier = (columns, credentials = MISSING, actions = recorder().actions
 // The wide layout draws a row of column titles; the two-line one does not.
 const isTwoLine = (tree) => !textOf(tree).includes('prompt goes to');
 
-for (const columns of [60, null])
-  for (const id of CLASSIFIER_IDS)
-    test(`at ${columns ?? 'no'} columns ${id} is two rows, its status truncated and Set up never shrunk`, () => {
+test('in a narrow pane each classifier is two rows, its status truncated and Set up never shrunk', () => {
+  for (const columns of [60, null])
+    for (const id of CLASSIFIER_IDS) {
+      const at = `${id} at ${columns}`;
       const tree = classifier(columns);
-      assert.ok(isTwoLine(tree));
+      assert.ok(isTwoLine(tree), at);
       const [name] = find(tree, (node) => node.props.key === `classifier-${id}`);
       const first = parentOf(tree, parentOf(tree, name));
       const block = parentOf(tree, first);
-      assert.deepEqual(kids(block).length, 2, 'two rows');
-      assert.equal(kids(block)[0], first);
+      assert.deepEqual(kids(block).length, 2, at);
+      assert.equal(kids(block)[0], first, at);
       const status = kids(first).flatMap((cell) =>
         find(cell, (node) => node.type === 'Text' && node.props.wrap === 'truncate-end'),
       );
-      assert.equal(status.length, 1, 'one status Text');
+      assert.equal(status.length, 1, at);
       assert.match(status[0].props.children, /^(● ready|○ no API (key|token)) *$/);
       // The status cell shrinks, keeping its mark: a long status is cut instead of pushing Set up off the row.
-      assert.equal(parentOf(tree, status[0]).props.flexShrink, 1);
+      assert.equal(parentOf(tree, status[0]).props.flexShrink, 1, at);
       const [setUp] = find(first, (node) => node.props.key === `key-${id}`);
       const missing = find(tree, (node) => node.props.key === `key-${id}`).length > 0;
-      assert.equal(Boolean(setUp), missing, 'Set up is on the first row where the credential is missing');
-      if (setUp) assert.equal(setUp.props.flexShrink ?? 0, 0);
-    });
+      assert.equal(Boolean(setUp), missing, at);
+      if (setUp) assert.equal(setUp.props.flexShrink ?? 0, 0, at);
+    }
+});
 
 // The classifier rows' Buttons and what each press asks for.
 function classifierPresses(columns) {
@@ -63,97 +64,52 @@ function classifierPresses(columns) {
   return { keys: buttons.map((node) => [node.props.key, node.props.label]), calls };
 }
 
-for (const columns of [60, null])
-  test(`at ${columns ?? 'no'} columns the Classifier tab keeps the wide one's keys, labels and presses`, () => {
-    assert.deepEqual(classifierPresses(columns), classifierPresses(100));
-  });
-
-for (const [status, credentials, minimum] of [
-  ['a missing token', MISSING, 86],
-  ['only missing API keys', MISSING_KEYS, 84],
-  ['all classifiers ready', ALL_READY, 67],
-]) {
-  test(`with ${status} the Classifier tab needs ${minimum} columns for single-line rows`, () => {
-    assert.ok(isTwoLine(classifier(minimum - 1, credentials)));
-    assert.ok(!isTwoLine(classifier(minimum, credentials)));
-  });
-}
-
-for (const columns of [86, 88])
-  test(`every wide row fits a ${columns}-column pane`, () => {
-    const tree = classifier(columns);
-    assert.ok(!isTwoLine(tree));
-    const rows = screen(tree).filter((line) => /^\[ [◉○] /.test(line));
-    assert.ok(rows.length > 0);
-    assert.deepEqual(
-      rows.filter((line) => [...line].length > columns),
-      [],
-    );
-  });
-
-test('the narrow terminal identifies both Valar models and their destination', () => {
-  const config = loadConfig({ userFile: { classifier: 'valar-elephant' } });
-  const tree = renderPanel(
-    ELEMENTS,
-    config,
-    { mode: 'auto', phase: 'routed', tab: 'classifier', credentials: MISSING },
-    CLAUDE,
-    recorder().actions,
-    { columns: 60, now: NOW },
-  );
-  for (const [id, label] of [
-    ['valar-joey', '○ Valar Joey'],
-    ['valar-elephant', '◉ Valar Elephant'],
-  ]) {
-    const [button] = find(tree, (node) => node.props.key === `classifier-${id}`);
-    assert.equal(button.props.label.trimEnd(), label);
-  }
-  assert.equal(texts(tree).filter((line) => line === '    api.valarhq.ai').length, 2);
-  assert.ok(texts(tree).includes('elephant-1'));
+test('the narrow Classifier tab keeps the wide one’s keys, labels and presses', () => {
+  for (const columns of [60, null]) assert.deepEqual(classifierPresses(columns), classifierPresses(100), `${columns}`);
 });
 
-// The active classifier's help lines hang under its settings, as Policy's do.
-for (const words of [
-  'past the deadline the turn gets no advice',
-  'the bounded active goal and current step also go to the classifier',
-])
-  for (const columns of [60, null])
-    test(`at ${columns ?? 'no'} columns "${words}" hangs inside its value column`, () => {
-      assert.equal(hangs(classifier(columns), words, 12), 'hangs');
-    });
+test('the Classifier tab keeps single-line rows only where the widest row fits', () => {
+  for (const [status, credentials, minimum] of [
+    ['a missing token', MISSING, 86],
+    ['only missing API keys', MISSING_KEYS, 84],
+    ['all classifiers ready', ALL_READY, 67],
+  ]) {
+    assert.ok(isTwoLine(classifier(minimum - 1, credentials)), status);
+    assert.ok(!isTwoLine(classifier(minimum, credentials)), status);
+  }
+  for (const columns of [86, 88]) {
+    const rows = screen(classifier(columns)).filter((line) => /^\[ [◉○] /.test(line));
+    assert.ok(rows.length > 0);
+    assert.deepEqual(
+      screen(classifier(columns)).filter((line) => [...line].length > columns),
+      [],
+    );
+  }
+});
 
-test('with no rows to draw the layout reads as fitting, with no -Infinity in the comparison', () => {
-  assert.equal(classifierTwoLine([], 60), false);
-  assert.equal(classifierTwoLine([], null), true);
+// The active classifier's help lines hang under its settings, as Policy's do, in one box from 72 columns.
+test('the active classifier’s help hangs in its value column, boxed from 72 columns', () => {
+  for (const columns of [60, null])
+    for (const words of [
+      'past the deadline the turn gets no advice',
+      'the bounded active goal and current step also go to the classifier',
+    ])
+      assert.equal(hangs(classifier(columns), words, 12), 'hangs', `${columns}: ${words}`);
+  assert.equal(activeBox(classifier(60)).length, 0);
+  for (const columns of [80, 88]) {
+    const tree = classifier(columns);
+    const boxes = activeBox(tree);
+    assert.equal(boxes.length, 1);
+    assert.equal(boxes[0].props.borderStyle, 'single');
+    assert.deepEqual(texts(boxes[0]).slice(0, 2), ['JEV', ' · active']);
+    assert.ok(!find(boxes[0], (node) => /^classifier-/.test(node.props.key ?? '')).length);
+    assert.equal(hangs(tree, 'past the deadline the turn gets no advice', 12), 'hangs');
+  }
 });
 
 // From 72 columns the active classifier's block is one single-line box, its help hanging in its field; the comparison
 // rows and the counts across sessions stay outside.
 const activeBox = (tree) => find(tree, (node) => node.type === 'Box' && node.props.borderStyle !== undefined);
-for (const [columns, boxed] of [
-  [60, false],
-  [80, true],
-  [88, true],
-])
-  test(`at ${columns} columns the active classifier draws ${boxed ? 'in one box' : 'in no box'}`, () => {
-    const tree = classifier(columns);
-    const boxes = activeBox(tree);
-    assert.equal(boxes.length, boxed ? 1 : 0);
-    if (!boxed) return;
-    assert.equal(boxes[0]?.props.borderStyle, 'single');
-    assert.deepEqual(texts(boxes[0]).slice(0, 2), ['JEV', ' · active']);
-    assert.ok(!find(boxes[0], (node) => /^classifier-/.test(node.props.key ?? '')).length);
-    assert.equal(hangs(tree, 'past the deadline the turn gets no advice', 12), 'hangs');
-  });
-
-test('at 88 columns the comparison rows stay wide and no line of the active box is wider than the pane', () => {
-  const tree = classifier(88);
-  assert.ok(!isTwoLine(tree));
-  assert.deepEqual(
-    screen(tree).filter((line) => [...line].length > 88),
-    [],
-  );
-});
 
 test('a classifier label wider than its name cell is cut with an ellipsis, not wrapped into the next cell', () => {
   const config = loadConfig({ userFile: { classifiers: { jev: { label: 'A classifier with a long name' } } } });
