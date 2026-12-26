@@ -77,7 +77,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `cache` | 5 keys | `explicit` mode | [Cache behavior](#cache-behavior) |
 | `classifier` | An id in `classifiers` | `jev` | [Classifiers](#classifiers) |
 | `classifiers` | One entry per id | 8 entries | [Classifiers](#classifiers) |
-| `context` | 3 keys | See section | [Classifiers](#classifiers) |
+| `context` | 4 keys | See section | [Classifiers](#classifiers) |
 | `subagentRouting` | `on`, `off` | `on` | [Subagent routing](#subagent-routing) |
 | `subagents` | 5 keys | See section | [Subagent routing](#subagent-routing) |
 | `fallbacks` | One list per alias | `{}` | [Accounts and fallback chains](#accounts-and-fallback-chains) |
@@ -506,6 +506,7 @@ The classifier reads the prompt and rates the work. `classifier` selects one ent
 | `recentTurns` | 6 | Earlier user and assistant messages sent with the prompt |
 | `maxTextChars` | 1200 | Characters kept per text. The middle of a longer text is cut |
 | `redactSecrets` | `true` | Masks secrets before sending ([below](#classifier-secret-redaction)) |
+| `sendNamedFile` | `false` | Sends the start of a file your prompt names ([below](#send-a-named-file-to-the-classifier)) |
 
 [Request flow](architecture.md#request-flow) shows when Router sends it. [Choose the classifier](user-guide.md#choose-the-classifier) has the pane steps.
 
@@ -554,7 +555,9 @@ Router replaces text that looks like a secret with `[redacted]` before it sends 
 | Private keys | `-----BEGIN … PRIVATE KEY-----` blocks |
 | Authorization headers | Everything after `Authorization:` on the line |
 | Bearer tokens | `Bearer` and 16 or more characters |
-| Assignments at the start of a line | Names that end in `token`, `secret`, `password`, `passwd` or `credentials`, and key names: `API_KEY=`, `my_key=`, `apiKey:`, and lowercase names that end in `apikey`, `secretkey`, `privatekey` or `accesskey` |
+| Assignments at the start of a line, also after `export`, `set` or `$env:` | Names that end in `token`, `secret`, `password`, `passwd`, `passphrase` or `credentials`, and key names: `API_KEY=`, `my_key=`, `apiKey:`, `api_keys=`, `SECRET_KEY_BASE=`, and lowercase names that end in `apikey`, `secretkey`, `privatekey` or `accesskey` |
+| Short password names | `DB_PASS`, `db_pwd`, `dbPass`, `NPM_AUTH`, `_auth`, and a `pass` or `pwd` with a one-word value |
+| Other places for a password | `.npmrc` `:_authToken=`, a JSON `"password": "…"` member, a kubeconfig's `client-key-data:` or `client-certificate-data:`, `;Password=` or `;AccountKey=` in a connection string, a netrc `machine` entry, `curl -u user:password`, `--password=`, `--token=`, `<password>…</password>` |
 | Anthropic and OpenAI keys | `sk-ant-`, `sk-proj-`, `sk-svcacct-`, `sk-` |
 | GitHub, GitLab and Slack tokens | `ghp_`, `gho_`, `ghr_`, `ghs_`, `ghu_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-` |
 | AWS and Google keys | `AKIA`, `ASIA`, `AIza` |
@@ -569,6 +572,59 @@ To turn it off, set this in your profile. Project settings cannot change it:
 ```json
 { "context": { "redactSecrets": false } }
 ```
+
+### Send a named file to the classifier
+
+A prompt such as `read docs/plan.md and do it` says little about the task. With this setting on, the classifier also reads the start of that file.
+
+```json
+{ "context": { "sendNamedFile": true } }
+```
+
+It is off by default. Set it in your profile `router.json`, then run `/reload-plugins`. Project settings cannot turn it on: a local project file that names it is ignored with a warning. To turn it off, remove the line or set it to `false`.
+
+| | |
+| --- | --- |
+| What is sent | The first 4,000 characters of one file, marked as file content, beside the prompt. Not the file's path, unless your prompt has it |
+| To whom | The classifier you selected ([hosts](#classifiers)), and no one else |
+| When | A prompt you type in the composer names a file. Not for slash commands, subagents, hooks, notifications or other sessions. A review during that turn sends the same excerpt again |
+
+**What names a file.** A word that ends in a common text, code or configuration extension, such as `.md`, `.txt`, `.json` or `.py`, or starts with `.env`. Put a path with a space in quotes or backticks. A mention such as `@docs/plan.md#L5-10` or `docs/plan.md:10-20` names the file. Router reads names from the whole prompt, before it clips the text. It takes the first of up to four names that exists, relative to the directory where you started Claude Code, and goes on to the next name only when a file is missing.
+
+**What is refused.** Then nothing from any file is sent and the turn is classified as before:
+
+| Reason in `/router decisions` | Meaning |
+| --- | --- |
+| `path` | Outside the project directory, or a [credential name](#credential-names) such as `.env`, `prod.env`, `*.pem`, `api_keys.txt` or `secrets.yaml` |
+| `link` | A symlink, or reached through one |
+| `content` | A binary file, or text that looks like a [secret](#classifier-secret-redaction) anywhere in the file |
+| `too-large` | Over 128 KiB |
+| `not-found`, `not-file`, `empty`, `changed`, `unreadable` | No regular, readable text file that stayed the same while Router read it |
+| `timeout` | The read took over 500 ms, or half the classifier's deadline. The read counts against that deadline |
+| `no-project` | You started Claude Code in your home or profile directory |
+| `not-asked` | The classifier was busy or paused, or the network policy blocked the request |
+
+**An unusual secret can get through.** Both checks match known patterns in names and text. A secret in another format, in a file with an ordinary name, is sent. Do not turn this on where your documents hold secrets.
+
+With the excerpt, Router also asks Jev, Clef, Valar and OpenAI whether the given context is enough to judge the task. The answer is recorded and never changes the route. Ollama is not asked.
+
+The decision record keeps, for a turn's first choice, whether an excerpt was sent, its length, a refusal reason and that answer. It never keeps the file's text or path. A review's answer to the question is not recorded.
+
+#### Credential names
+
+Neither the excerpt nor the consultant reads a file with one of these names, in any letter case:
+
+| Kind | Names |
+| --- | --- |
+| Environment files | `.env*`, `*.env`, `*.env.*`, `env.local`, `env.prod`, `env.production`, `env.staging`, `env.development` |
+| Directories | `.git`, `.ssh`, `.aws`, `.gnupg`, `.kube` |
+| Tool settings | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `htpasswd`, `.boto`, `.s3cfg`, `.my.cnf`, `.terraformrc`, `.docker/config.json`, `auth.json`, `service-account*.json`, any name that contains `kubeconfig` |
+| Keys and state | `*.pem`, `*.key`, `*.pfx`, `*.p12`, `*.p8`, `*.ppk`, `*.ovpn`, `*.jks`, `*.keystore`, `*.kdbx`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `*.tfstate*`, `*.tfvars*` |
+| Words in a name | `credential`, `secret`, `password`, `token`, `private key`, `api key` and `access key`, also in the plural, set off by `.`, `_` or `-` |
+
+In a `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` or `.org` document, a word refuses the file only when the name ends with it: `api-keys.md` is refused, `password-reset-flow.md` is read and its content checked.
+
+With the setting on or off, [an unread document is not `micro`](routing.md#modes). That includes a document named by a slash command, whose file is never sent.
 
 ### OpenAI
 

@@ -101,6 +101,7 @@ import {
 } from '../lib/decisions.mjs';
 import {
   activityDetailLines,
+  classifierSent,
   classifierStatus,
   classifierTimed,
   GATEWAY_CLEANUP,
@@ -160,6 +161,7 @@ import {
   readHold,
   releaseHold,
 } from '../lib/failover.mjs';
+import { classifierReading, EXCERPT_CHARS, NAMED_FILE_MAX_BYTES, namedFiles, unreadDocument } from '../lib/handoff.mjs';
 import { heldCause, heldRows, holdsText, holdText, releaseRow } from '../lib/holds.mjs';
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
@@ -316,6 +318,14 @@ const isSet = (value) => /^(1|true|yes|on)$/i.test(String(value ?? '').trim());
 // Claude Code runs one plugin's $.store calls one at a time, each reading the whole store file. A bulk read goes
 // STORE_SLICE keys at a time, so a press or a turn's store call waits for one slice, not for the whole read.
 const STORE_SLICE = 20;
+// A named file's read gives up after this, or half the classifier's deadline when that is less.
+const BRIEF_READ_MS = 500;
+const NAMED_FILES_TRIED = 4;
+// A person's own typed prompt. Only its named document counts as a brief the classifier may have missed.
+const TYPED_ORIGINS = ['composer', 'bridge'];
+// A slash command's own text, or the echo Claude Code makes of it: its file is never sent, though a document it names
+// still counts as unread.
+const COMMAND_PROMPT = /^\s*(?:<command-|\/[\w:-]+(?:\s|$))/;
 
 /** The values of `keys`, in order, read STORE_SLICE at a time. */
 async function getMany($, keys) {
@@ -379,6 +389,9 @@ function createRouter(options) {
     // clients of their own (reviewClientOf, spawnClientOf).
     clients: new Map(),
     prompts: new Map(),
+    // The files each turn's prompt names, read from its full text, and the excerpt sent of one (namedBrief), with its
+    // path in the project. In memory only.
+    turnFiles: new Map(),
     decisions: new Map(),
     // Where each turn's prompt came from (originKind), matched at turn.start: the submission running its prompt.submit
     // (`submitting`), else the oldest queued one with the turn's text (`origins`, queueOrigin).
@@ -2718,7 +2731,7 @@ function prepareActivity($, router, wire, start, decision) {
       mode: routingMode.mode,
       modeSource: routingMode.source,
       origin,
-      classified: advice?.choice ?? null,
+      classified: classifierReading(advice)?.choice ?? null,
       ...(episodePolicy(cfg)
         ? { episode: decision.auto?.targetReason === 'episode', discovery: decision.auto?.targetReason === 'session' }
         : {}),
@@ -2807,10 +2820,21 @@ async function decideTurn($, router, e, signal, step) {
       ? early.result
       : explicit
         ? { advice: null, error: null }
-        : await askTurnClassifier($, router, cfg, credentials, asked, controller.signal, {
-            activeGoal: router.turnGoals.get(e.turnId)?.goal,
-            currentStep: router.progressNotes.get(e.turnId) ?? promptFacts.prompt,
-          });
+        : await askTurnClassifier(
+            $,
+            router,
+            cfg,
+            credentials,
+            asked,
+            controller.signal,
+            {
+              activeGoal: router.turnGoals.get(e.turnId)?.goal,
+              currentStep: router.progressNotes.get(e.turnId) ?? promptFacts.prompt,
+            },
+            origin,
+            router.turnFiles.get(e.turnId)?.names,
+          );
+    keepBrief(router, e.turnId, result);
     // The wait for advice alone, comparable with the activity probe's p95; the routing after it is not the classifier's.
     const adviceMs = reuse
       ? early.adviceMs
@@ -2883,6 +2907,8 @@ async function decideTurn($, router, e, signal, step) {
       mode: pin ? null : routingMode.mode,
       advice: result.advice,
       error: result.error,
+      brief: result.brief,
+      enough: result.enough,
       decision: selected.decision,
       facts,
       sameTask: sameTaskOf(cfg, result.advice, facts),
@@ -2935,8 +2961,8 @@ async function decideTurn($, router, e, signal, step) {
             error: result.error,
             health: healthOf(clientOf(router, cfg.classifier), cfg.classifier),
             adviceMs,
-            adviceChoice: result.advice?.choice ?? null,
-            probabilities: result.advice?.probabilities ?? null,
+            adviceChoice: classifierReading(result.advice)?.choice ?? null,
+            probabilities: classifierReading(result.advice)?.probabilities ?? null,
             estimate: selected.decision.estimate ?? null,
             activityChoice: activity.predicted,
             activityProbabilities: result.advice?.activity?.probabilities ?? null,
@@ -3145,8 +3171,8 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
     if (cfg.classifier === router.config.classifier)
       await choiceView($, router, assessment.wire, {
         comparison: selected.decision.comparison,
-        adviceChoice: advice.choice ?? null,
-        probabilities: advice.probabilities ?? null,
+        adviceChoice: classifierReading(advice).choice ?? null,
+        probabilities: classifierReading(advice).probabilities ?? null,
         estimate: selected.decision.estimate ?? null,
         activityChoice: advice.activity?.choice ?? null,
         activityProbabilities: advice.activity?.probabilities ?? null,
@@ -3187,6 +3213,12 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
         turns: facts.turns,
         activeGoal: router.turnGoals.get(e.turnId)?.goal,
         currentStep: currentStepText(messages, facts.prompt, cfg.context.maxTextChars),
+        fileExcerpt: router.turnFiles.get(e.turnId)?.brief?.text,
+        unreadBrief: unreadBriefOf(
+          router.turnOrigins.get(e.turnId),
+          router.turnFiles.get(e.turnId)?.names ?? [],
+          router.turnFiles.get(e.turnId)?.brief,
+        ),
         signal: job.controller.signal,
       })
       .then((answer) => {
@@ -3543,6 +3575,8 @@ async function startTurn($, router, e) {
   const sessionId = await $.session.id();
   // A turn started meanwhile owns the goal; this turn still asks the classifier about its own prompt.
   router.prompts.set(e.turnId, text);
+  // Before the prompt is clipped: a cut path can name another file.
+  router.turnFiles.set(e.turnId, { names: namedFiles(stripReminders(e.text)) });
   if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, e.text);
   if (router.goalEpoch !== epoch || router.goalTurnId !== e.turnId) return;
   const previous = router.goal?.sessionId === sessionId ? router.goal.text : null;
@@ -3631,17 +3665,35 @@ function clearGoal(router) {
   router.progressNotes.clear();
 }
 
-function askTurnClassifier($, router, cfg, credentials, asked, signal, goal) {
-  return clientOf(router, cfg.classifier).ask({
+async function askTurnClassifier($, router, cfg, credentials, asked, signal, goal, origin, names = []) {
+  const started = Date.now();
+  const brief = credentials.missing ? null : await namedBrief($, cfg, router, asked.prompt, origin, names);
+  // The file read spends the classifier's own deadline, so the turn waits no longer for it.
+  const entry = activeClassifier(cfg);
+  const timeoutMs = brief ? Math.max(1, entry.timeoutMs - (Date.now() - started)) : entry.timeoutMs;
+  const result = await clientOf(router, cfg.classifier).ask({
     request: (url, init) => $.http.fetch(url, init),
     sleep: (ms, args) => $.clock.sleep(ms, args),
-    config: cfg,
+    config: { ...cfg, classifiers: { ...cfg.classifiers, [cfg.classifier]: { ...entry, timeoutMs } } },
     apiKey: credentials.apiKey,
     endpoint: credentials.endpoint,
     ...asked,
     ...goal,
+    fileExcerpt: brief?.text,
+    unreadBrief: unreadBriefOf(origin, names, brief),
     signal,
   });
+  if (!brief) return result;
+  // A refused or blocked request sent nothing.
+  return { ...result, brief: classifierSent(result.error) ? brief : { reason: 'not-asked' } };
+}
+
+const unreadBriefOf = (origin, names, brief) => TYPED_ORIGINS.includes(origin) && unreadDocument(names, brief?.path);
+
+// A review of the turn reads the same excerpt, so it judges with no less than the choice did.
+function keepBrief(router, turnId, result) {
+  const files = router.turnFiles.get(turnId);
+  if (files && result.brief?.text) files.brief = result.brief;
 }
 
 function currentConsultRoute(cfg, loop, e) {
@@ -3998,6 +4050,8 @@ async function earlyConsult($, router, e, next, kind) {
       activeGoal: goalRecord?.text ?? null,
       currentStep: facts.prompt,
     },
+    kind,
+    namedFiles(stripReminders(e.text)),
   );
   if (!live()) return null;
   const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
@@ -4074,14 +4128,80 @@ function projectConsultPath(root, path) {
   return consultFilePath(relative) ? relative : null;
 }
 
+// A name's path within `root` that the consultant's path rules allow, else null. A name under the session's own
+// spelling of the root counts too.
+async function projectPathsOf($, root) {
+  const rawRoot = await $.session.root().catch(() => null);
+  const alias =
+    rawRoot && rawRoot !== root && (await canonicalDirectory($, rawRoot).catch(() => null)) === root ? rawRoot : null;
+  return (name) => projectConsultPath(root, name) ?? (alias && projectConsultPath(alias, name));
+}
+
+// The text of a regular file of `root`, at most `limit` bytes and reached through no link, or why not.
+async function readProjectText($, root, path, limit) {
+  const absolute = projectPath(root, root.startsWith('/') ? path : path.replaceAll('/', '\\'));
+  const before = await $.fs.stat(absolute, { resolve: true });
+  if (before.isLink || before.realPath !== absolute) return { reason: 'link' };
+  if (before.kind !== 'file' || !Number.isFinite(before.size)) return { reason: 'not-file' };
+  if (before.size > limit) return { reason: 'too-large' };
+  const text = await $.fs.read(absolute, { length: before.size });
+  const after = await $.fs.stat(absolute, { resolve: true });
+  if (after.isLink || after.realPath !== absolute || after.size !== before.size || after.mtimeMs !== before.mtimeMs)
+    return { reason: 'changed' };
+  return { text };
+}
+
+// Whether no file is there. A failed look is not absence: only a listing shows that (projectEntry, which throws else).
+async function projectFileMissing($, root, path) {
+  let dir = root;
+  for (const name of path.split('/')) {
+    if (!(await projectEntry($, dir, name))) return true;
+    dir = projectPath(dir, name);
+  }
+  return false;
+}
+
+// The first named file that exists, checked as the consultant checks its files. A refused one is not passed over for
+// the next: then no excerpt goes out.
+async function readNamedFile($, router, names) {
+  const root = router.project?.scope?.root;
+  if (!root) return { reason: 'no-project' };
+  const pathOf = await projectPathsOf($, root);
+  for (const name of names) {
+    const path = pathOf(name);
+    if (!path) return { reason: 'path' };
+    if (await projectFileMissing($, root, path)) continue;
+    const file = await readProjectText($, root, path, NAMED_FILE_MAX_BYTES);
+    if (file.text === undefined) return file;
+    if (!file.text) return { reason: 'empty' };
+    if (!consultFileText(file.text)) return { reason: 'content' };
+    return { text: file.text.slice(0, EXCERPT_CHARS), path };
+  }
+  return { reason: 'not-found' };
+}
+
+// What the classifier gets of the file a composer prompt names: `{ text, path }`, `{ reason }` why nothing, or null when the
+// setting is off, the prompt is a command or from elsewhere, or it names no file. The read never outlives its budget.
+async function namedBrief($, cfg, router, prompt, origin, named) {
+  if (!cfg.context.sendNamedFile || origin !== 'composer' || COMMAND_PROMPT.test(prompt)) return null;
+  const names = named.slice(0, NAMED_FILES_TRIED);
+  if (!names.length) return null;
+  const timer = new AbortController();
+  const budget = Math.min(BRIEF_READ_MS, activeClassifier(cfg).timeoutMs / 2);
+  try {
+    return await Promise.race([
+      readNamedFile($, router, names).catch(() => ({ reason: 'unreadable' })),
+      $.clock.sleep(budget, { signal: timer.signal }).then(() => ({ reason: 'timeout' })),
+    ]);
+  } finally {
+    timer.abort();
+  }
+}
+
 async function consultPacketOf($, router, cfg, plan, room) {
   const { recent, paths: names } = consultHistory(plan.messages, cfg.context);
   const root = router.project?.scope?.root;
-  const rawRoot = root && names.length ? await $.session.root().catch(() => null) : null;
-  const alias =
-    rawRoot && rawRoot !== root && (await canonicalDirectory($, rawRoot).catch(() => null)) === root ? rawRoot : null;
-  const pathOf = (name) =>
-    root ? (projectConsultPath(root, name) ?? (alias && projectConsultPath(alias, name))) : null;
+  const pathOf = root && names.length ? await projectPathsOf($, root) : () => null;
   const paths = [...new Set(names.map(pathOf).filter(Boolean))];
   const failure = plan.failure && {
     command: plan.failure.command,
@@ -4102,22 +4222,9 @@ async function consultPacketOf($, router, cfg, plan, room) {
   if (!root) return packet.finish();
   for (const path of paths) {
     if (!plan.live() || plan.spentBudget() || packet.remaining <= 0) break;
-    const absolute = projectPath(root, root.startsWith('/') ? path : path.replaceAll('/', '\\'));
     try {
-      const before = await $.fs.stat(absolute, { resolve: true });
-      if (
-        before.isLink ||
-        before.realPath !== absolute ||
-        before.kind !== 'file' ||
-        !Number.isFinite(before.size) ||
-        before.size > packet.remaining
-      )
-        continue;
-      const text = await $.fs.read(absolute, { length: before.size });
-      const after = await $.fs.stat(absolute, { resolve: true });
-      if (after.isLink || after.realPath !== absolute || after.size !== before.size || after.mtimeMs !== before.mtimeMs)
-        continue;
-      packet.addFile(path, text);
+      const { text } = await readProjectText($, root, path, packet.remaining);
+      if (text !== undefined) packet.addFile(path, text);
     } catch {}
   }
   return packet.finish();
@@ -5794,6 +5901,7 @@ async function endSession($, router) {
   router.decisions.clear();
   clearGoal(router);
   router.prompts.clear();
+  router.turnFiles.clear();
   router.turnOrigins.clear();
   router.progressNotes.clear();
   router.turnDecisions.clear();
@@ -7430,6 +7538,7 @@ async function completeTurn($, router, e) {
         await updateView($, router, { phase: mode === 'manual' ? 'manual' : 'ready', reason: 'interrupted' });
     }
     router.prompts.delete(e.turnId);
+    router.turnFiles.delete(e.turnId);
     for (const key of router.decisions.keys()) if (key.includes(`:${e.turnId}:`)) router.decisions.delete(key);
     router.turnActivities.delete(e.turnId);
     await settleConsults($, router, e).catch(() => {});
