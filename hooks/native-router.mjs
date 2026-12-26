@@ -403,6 +403,9 @@ function createRouter(options) {
     lastRoute: null,
     // The model of the last main request sent: the one an API error that ends the turn failed on (holdFailedModel).
     lastRequested: /** @type {string | null} */ (null),
+    // The model hold that a turn's failed retry renewed, until a model answers (undoRenewedHold).
+    renewedHold:
+      /** @type {{turnId:string, key:string, was:import('../lib/failover.mjs').Hold, since:number} | null} */ (null),
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
     firstEffort:
@@ -6018,8 +6021,9 @@ async function standInStep($, router, e, { cfg, loop, failed, probation, nativeM
 // The model holds a failed try renewed, written before the stand-in is sent: an aborted stand-in writes no reply, and
 // the next turn would try the failed model at once. Returns the loop and the version its reply is written at, or null
 // when the write did not succeed: the loop the stand-in was chosen from may be stale, and the stand-in held by now.
-async function keepRenewedHold($, router, loop, held, loopVersion) {
+async function keepRenewedHold($, router, loop, held, loopVersion, turnId, { key, hold }) {
   const renewed = { ...loop, held };
+  router.renewedHold = { turnId, key, was: hold, since: held[key].since };
   const written = await $.state.set({ ...LOOP, id: 'main' }, renewed, { ifVersion: loopVersion }).catch(() => null);
   if (!written?.isSet) return null;
   const shown = /** @type {import('../lib/holds.mjs').HoldSet | null | undefined} */ (router.view?.holds);
@@ -6353,7 +6357,7 @@ async function* sendRouted($, router, e, next, step) {
     const retry = { cfg, loop, failed, probation, nativeModel, context, availableModels };
     let moved = await standInStep($, router, e, retry);
     if (moved && probation.ended) {
-      const kept = await keepRenewedHold($, router, loop, moved.held, loopVersion);
+      const kept = await keepRenewedHold($, router, loop, moved.held, loopVersion, e.turnId, probation.ended);
       if (kept) ({ loop, loopVersion } = kept);
       else moved = null;
     }
@@ -7120,6 +7124,7 @@ async function holdFailedModel($, router, e, failedRequest) {
           );
     if (held) await updateView($, router, { holds: await holdsAfter($, router, held.models) });
     if (agent || turnId === null) return;
+    if (local) await undoRenewedHold($, router, turnId);
     if (held?.hold || local === 'interrupted') {
       const cause = held?.hold ? holdCause(held.hold) : 'connection interrupted';
       const failed = { turnId, model, cause, interrupted: local === 'interrupted', reruns: router.reruns };
@@ -7146,6 +7151,18 @@ async function holdFailedModel($, router, e, failedRequest) {
     if (!router.turnConfigs.has(turnId) && !router.completing.has(turnId))
       await flushDecisions($, router, turnId, null);
   } catch {}
+}
+
+// A step cannot see why its retry of a model failed, so it renews the model's hold (keepRenewedHold). Once the turn's
+// failure proves to be this machine's or its network's, the hold goes back to what it was, unless another replaced it.
+async function undoRenewedHold($, router, turnId) {
+  const renewed = router.renewedHold;
+  if (renewed?.turnId !== turnId) return;
+  router.renewedHold = null;
+  const { value: loop } = await $.state.get({ ...LOOP, id: 'main' });
+  if (loop?.held?.[renewed.key]?.since !== renewed.since) return;
+  const written = await writeHold($, 'model', renewed.key, renewed.was);
+  await updateView($, router, { holds: await holdsAfter($, router, written?.models) });
 }
 
 // The account holds of `cfg`'s accounts in $.store, account name to hold, for routing to skip the models they cover. A
@@ -7200,6 +7217,8 @@ async function showAccountHold($, router, account, hold) {
 // requested model, and any other reply names the model, and so the account, that answered. The store is read before the
 // delete, as another session may have held the account again since; only a reply that ends a hold pays that.
 async function endAnsweredHold($, router, cfg, model, usage, sent) {
+  // The network carried an answer, so a retry that failed before it was the model's failure.
+  router.renewedHold = null;
   try {
     if (!usage.model) return;
     const account = accountOfModel(cfg, isSameModel(model, usage.model) ? model : usage.model);

@@ -1023,6 +1023,28 @@ test('a step retries once: a stand-in that gets no reply either is the model a f
   assert.equal(h.loop().held[OPUS].streak, 2);
 });
 
+for (const [name, standIn, streak, next] of [
+  ['when the stand-in gets no reply either', NO_REPLY, 1, OPUS],
+  ['but not when the stand-in answered first', {}, 2, GLM_ID],
+])
+  test(`a network failure undoes the hold that a retry of the model renewed, ${name}`, async (t) => {
+    const h = await started(t, CHAINED);
+    await failedTurn(h, 't1', { error: 'overloaded' });
+    t.mock.timers.tick(5 * MINUTE);
+    await h.event('turn.start', { turnId: 't2', text: 'One edit.' });
+    await drain(h.step({ ...step, turnId: 't2', model: OPUS }, (r) => (r.model === OPUS ? NO_REPLY : standIn)));
+    if (standIn !== NO_REPLY) await drain(h.step({ ...step, turnId: 't2', index: 1, model: OPUS }, NO_REPLY));
+    await h.event('classic.StopFailure', {
+      hook_event_name: 'StopFailure',
+      error: 'server_error',
+      last_assistant_message: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+    });
+    assert.equal(h.loop().held[OPUS].streak, streak);
+    assert.equal(h.view().holds.models[OPUS].streak, streak);
+    await h.event('turn.complete', { turnId: 't2', isAborted: false, reason: 'error' });
+    assert.equal(await sentTurn(h, 't3'), next);
+  });
+
 test('a model with no failure history is not sent again', async (t) => {
   const h = await started(t, CHAINED);
   await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
