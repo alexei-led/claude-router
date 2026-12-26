@@ -1,6 +1,6 @@
 ---
-worth: soon
-where: hooks/native-router.mjs:5195
+worth: yes
+where: lib/wire-effort.mjs:27
 added: 2026-12-16
 ---
 # The effort hold assumes `index > 0` means a step with no user input

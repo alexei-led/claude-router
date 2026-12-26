@@ -1,6 +1,6 @@
 ---
 worth: later
-where: lib/auto-engine.mjs:744
+where: lib/auto-engine.mjs:867
 added: 2026-12-26
 ---
 # Auto in quality mode rarely lowers effort

@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: lib/cost.mjs:176
+where: lib/cost.mjs:189
 added: 2026-12-16
 ---
 # the return rule is untested on real traces and uses fixed return odds

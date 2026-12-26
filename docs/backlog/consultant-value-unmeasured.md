@@ -14,4 +14,7 @@ added: 2026-12-21
 What would settle it:
 
 1. One matched pair after a plan reset: fork one long session at a hard, hidden-graded step into the consultant and a normal switch, grade the step, then run one identical short follow-up for the return leg. Record cache reads and writes, list cost and elapsed time. Repeat across independent prefixes only if the first pair is promising. Run each fork in the base session's directory and restore the tree between forks: a fork from another path would see the base's absolute paths in its history.
-2. Real opt-in use. After about 30 calls in at least five sessions: keep it if at least 80% of started calls end `held`, the mean wait is at most 45 s and adviser cost per held turn is at most $0.30 (failed calls included). Consider a default for a workload only with matched grades and lower total cost in repeated pairs. Remove it if fewer than half hold and the pairs show no benefit.
+2. A second multi-turn workload with graded steps, with advice only before hard turns at a large context. On Stage 4
+   ([report](../reports/consultant-stage4.md)) advice passed one step more than Sonnet only, and the rule fixed before
+   the test asked for two.
+3. Real opt-in use. After about 30 calls in at least five sessions: keep it if at least 80% of started calls end `held`, the mean wait is at most 45 s and adviser cost per held turn is at most $0.30 (failed calls included). Consider a default for a workload only with matched grades and lower total cost in repeated pairs. Remove it if fewer than half hold and the pairs show no benefit.

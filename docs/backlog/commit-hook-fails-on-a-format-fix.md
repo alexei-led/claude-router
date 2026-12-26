@@ -1,13 +1,13 @@
 ---
 worth: yes
-where: scripts/git-hooks/pre-commit:37
+where: scripts/git-hooks/pre-commit:34
 added: 2026-12-15
 ---
 # the commit hook rejects a hook-file change that only needs formatting
 
 `biome check --write` on an unformatted `hooks/native-router.mjs` fixes the format, then reports `suppressions/unused`
-at `hooks/native-router.mjs:5190`, so `--error-on-warnings` fails the commit. It happened 5 times out of 5. The same
-check without `--write`, or a second run on the fixed file, is clean: the warning is false.
+on `biome-ignore` comments it did not change (lines 4782 and 7900 at 2.2.2), so `--error-on-warnings` fails the commit. It happened 5 times out of 5. The same
+check without `--write`, or a second run on the fixed file, is clean: the warnings are false.
 
 The fixed file is left unstaged, so the next commit needs `git add` first. Running `biome check --write` without
 `--error-on-warnings` and then a plain `biome check --error-on-warnings` would avoid both.

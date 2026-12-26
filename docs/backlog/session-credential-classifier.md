@@ -1,6 +1,6 @@
 ---
 worth: later
-where: lib/classifier-apis.mjs:273
+where: lib/classifier-apis.mjs:283
 added: 2026-12-13
 ---
 # classify with the session credentials, without a separate key

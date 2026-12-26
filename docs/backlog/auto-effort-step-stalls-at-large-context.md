@@ -13,7 +13,8 @@ current answer contributes probability to the move check.
 
 Deterministic hook reproduction on v2.0.1 and with the Auto effort-hold changes:
 
-1. Use `autoPolicy: "episode"` in Balanced with only Sonnet 5.5 and Opus 5.5 available.
+1. Use `autoPolicy: "episode"` in Balanced with only Sonnet and Opus available
+   (seen with 5.5; the defaults are now 5.6 at the same prices).
    Supply Sonnet ratings `low: 1, high: 2, xhigh: 2.5` and Opus `xhigh: 3`.
 2. Give the hook a measured 350,000-token context and a `low` answer (probability 1)
    for the first coding prompt. Then give it a `high` answer (0.99 `high`, 0.01

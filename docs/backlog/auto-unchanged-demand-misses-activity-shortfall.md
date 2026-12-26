@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: lib/auto-engine.mjs:757
+where: lib/auto-engine.mjs:885
 added: 2026-12-20
 ---
 # Auto can keep a route rated too low after the kind of work changes
