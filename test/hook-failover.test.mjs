@@ -138,6 +138,29 @@ test('a stand-in taken between two steps shows its over-cap write and can read t
     },
   ));
 
+// The running model reads images and stays free, but the conversation outgrows its window: the tier it fits is held.
+test('a turn that outgrows its window lands on a stand-in that can read its images', async (t) => {
+  const h = await started(t, {
+    models: { haiku: { contextWindow: 200_000 }, glm: { ...GLM, imageInput: false } },
+    fallbacks: { opus: ['glm@max', 'sonnet@high'] },
+  });
+  const sized = (tokens) =>
+    h.usage({ startedAt: 0, context: { tokens, breakdown: { totalTokens: tokens } }, rateLimits: [] });
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } };
+  h.messages(async () => [{ role: 'user', content: [image] }, user('One edit.')]);
+  h.model(HAIKU);
+  answering(h, LOW);
+  sized(8_000);
+  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+  await drain(h.step({ ...step, turnId: 't1', model: HAIKU }));
+  assert.equal(h.requests.at(-1).model, HAIKU);
+  await drain(h.step({ ...step, turnId: 'a1-t', agentId: 'a1', model: OPUS }, NO_REPLY));
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+  sized(170_000);
+  await drain(h.step({ ...step, turnId: 't1', index: 1, model: HAIKU }));
+  assert.equal(h.requests.at(-1).model, 'claude-sonnet-5-6');
+});
+
 // The error a failed turn reports is its last request's.
 test('a quota error of a subagent’s fallback model holds that model’s account, not the first model’s', async (t) => {
   const accounts = { opus: { account: 'first' }, sonnet: { account: 'second' } };

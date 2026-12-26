@@ -5984,11 +5984,8 @@ async function endSession($, router) {
   };
 }
 
-// Whether the conversation has images its next model might not read. The transcript is read only when that can
-// matter: the running model reads none, or it is `leaving` and a model that reads none could take its place.
-async function imagesOf($, config, decision, leaving = false) {
-  const textOnly = leaving ? Object.values(config.models) : [modelSpec(config, decision?.model)];
-  if (!textOnly.some((model) => model?.imageInput === false)) return false;
+async function imagesOf($, config, decision) {
+  if (modelSpec(config, decision?.model)?.imageInput !== false) return false;
   const messages = await transcript($);
   return messages === null || hasImages(messages);
 }
@@ -6740,9 +6737,13 @@ async function continueWithConsult($, router, cfg, loop, e, { context, nativeMod
   return routed;
 }
 
-// Whether the turn's running model cannot take the next step, so another one will.
-const isLeaving = (loop, held) =>
-  loop.ineligible.includes(loop.decision.model) || held.some((model) => isSameModel(model, loop.decision.model));
+// Whether the table's next route has to read images. `input.hasImages` answers for the running model only, so a move to
+// a model that reads none is checked against the transcript first.
+async function moveMeetsImages($, router, cfg, loop, input) {
+  if (cfg.routingEngine === 'auto' || loop.decision.effortOverride || input.hasImages) return input.hasImages;
+  const { model } = continueRoute(cfg, loop, { ...input, learned: router.learned }).decision;
+  return !isSameModel(model, loop.decision.model) && imagesOf($, cfg, { model });
+}
 
 // A stand-in taken between two steps adds a row only when its cache write is over the cap: the person set that limit.
 // `auto` keeps its own cap, and an effort override keeps the decision of the turn's start.
@@ -6792,14 +6793,13 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
   const effortMessages =
     cfg.routingEngine === 'shadow' && loop.decision.effortOverride ? await transcript($) : undefined;
   if (effortMessages) loop = withHistoryCursor(loop, effortMessages.length);
-  const now = Date.now();
-  const held = heldIds(cfg, loop.held, stepHolds, now);
   const images =
     (cfg.routingEngine === 'auto' && !loop.decision.effortOverride) || loop.decision.reason === 'effort-unavailable'
       ? false
       : effortMessages !== undefined && modelSpec(cfg, loop.decision.model)?.imageInput === false
         ? effortMessages === null || hasImages(effortMessages)
-        : await imagesOf($, cfg, loop.decision, isLeaving(loop, held));
+        : await imagesOf($, cfg, loop.decision);
+  const now = Date.now();
   const traceInput = {
     hasImages: images,
     planPressure: cfg.routingEngine === 'shadow' && planPressure(cfg, context, now),
@@ -6809,9 +6809,10 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
     availableModels,
     effort: e.effort,
     accountHolds: stepHolds,
-    held,
+    held: heldIds(cfg, loop.held, stepHolds, now),
     now,
   };
+  traceInput.hasImages = await moveMeetsImages($, router, cfg, loop, traceInput);
   if (loop.decision.effortOverride) {
     const facts = {
       ...(cfg.routingEngine === 'shadow'

@@ -605,6 +605,8 @@ flowchart TD
 1. The first allowed target of its fallback chain (`fallbacks` in `router.json`) that is not held, can take the turn's images and fits the context.
 2. Otherwise the nearest tier's route on another model, at the turn's activity. Of two tiers as near, the stronger.
 
+Both steps first skip a `credits` model whose first cache write is over [`cashCapUsd`](configuration.md#accounts-and-fallback-chains). If that leaves nothing, Router goes through them again without the cap, and `/router decisions` shows `over cashCapUsd` with the cost.
+
 `auto` does not use a stand-in. It leaves a held model out of its candidates; if no rated route is strong enough, it takes [the strongest model left](auto-engine.md#a-held-model). A model that requires its own history is never swapped for another. When the hold ends, the next turn returns to its route without waiting for votes. The band shows `↷ Claude plan 5h limit · back 19:00`, or `! held out`.
 
 **Re-run.** When a main turn ends on an error that the router held something for, and a free model can take it, the router submits a new prompt as a plugin message: `The last request failed on <model> (<cause>), so the router held it out of routing. Continue the task from where it stopped.` A toast says `Retrying on another model: <cause>`. At most 2 re-runs follow in a row, then `Stopped retrying after 2 re-runs in a row: <cause>`. A turn that a sleep or a lost connection cut off is also re-run, with no hold: `The last request was cut off: the computer slept or the connection dropped. Continue the task from where it stopped.` A subagent failure, a turn you interrupt and any other error that holds nothing are not re-run.
