@@ -180,7 +180,7 @@ A new alias needs every required key. For a built-in alias, write only what chan
 
 - `billing: "credits"` turns on the cold-write cap `policy.cashCapUsd`. It does not change a price. Router trusts this value and cannot check your invoice.
 - Without `strength`, Router cannot order the model against another one. A price never sets the order.
-- If you change `id`, the alias loses its inherited `strength` and `capability`. It keeps its prices and `longContext`. Set new prices, and `"longContext": null` to remove the surcharge. In a [provider preset](providers.md#built-in-defaults), an `id` from a family [without its own `max` level](routing.md#what-router-never-picks-by-itself) runs the preset's `max` routes one level lower, unless you write `max` in the route.
+- If you change `id`, the alias loses its inherited `strength` and `capability`. It keeps its prices and `longContext`. Set new prices, and `"longContext": null` to remove the surcharge.
 - `peakDays` lists UTC weekdays, 0 (Sunday) to 6. `peakHoursUtc` lists `[from, to)` hour pairs.
 
 ### Built-in prices
