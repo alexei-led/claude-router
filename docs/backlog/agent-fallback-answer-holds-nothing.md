@@ -1,6 +1,6 @@
 ---
 worth: later
-where: hooks/native-router.mjs:5309
+where: hooks/native-router.mjs:5330
 added: 2026-12-26
 ---
 # a model Claude Code's own fallback answered for stays in routing

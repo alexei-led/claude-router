@@ -1,6 +1,6 @@
 ---
 worth: later
-where: lib/auto-route.mjs
+where: lib/auto-route.mjs:345
 added: 2026-12-26
 ---
 # `no-route-native` can leave a session model that fits no better than the refused routes

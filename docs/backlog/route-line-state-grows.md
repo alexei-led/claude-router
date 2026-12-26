@@ -1,6 +1,6 @@
 ---
 worth: later
-where: hooks/native-router.mjs:2999
+where: hooks/native-router.mjs:4888
 added: 2026-12-13
 ---
 # each route line keeps a state record until the session ends

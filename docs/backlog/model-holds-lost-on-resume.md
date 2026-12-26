@@ -15,8 +15,8 @@ stored; if not, one failed request after a resume is cheaper than another store 
 
 What the code says (checked 2026-12-20 on `fix/selection-quality`):
 
-- The holds are read and written in the loop: `readHolds` (`hooks/native-router.mjs`, near line 5745) and `writeHold`,
-  where a lost loop write throws (near line 5776). Account holds are `holds/<account>` in `$.store` (near line 5669).
+- The holds are read and written in the loop: `readHolds` (`hooks/native-router.mjs`, near line 7385) and `writeHold`,
+  where a lost loop write throws (near line 7424). Account holds are `holds/<account>` in `$.store` (`accountHoldsOf`, near line 7304).
 - Expiry is not the blocker. A model failure always gets a finite `until` from `failureHold` (`lib/failover.mjs`, the
   availability branch: base times two per retry, capped at `HOLD_CAP_MS`), so a persisted model hold is bounded.
 - Scope has a candidate. A `$.store` key that includes the session id would not reach another session. A live run on
