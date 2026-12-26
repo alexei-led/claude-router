@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- A model that lists its efforts out of order, such as `["max", "xhigh"]`, no longer gets `max` for a lower effort it does not list.
+
 ## 2.2.0 (2026-12-26)
 
 ### Changes
