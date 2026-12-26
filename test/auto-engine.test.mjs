@@ -11,6 +11,7 @@ import {
 } from '../lib/auto-engine.mjs';
 import { loadConfig, TIERS } from '../lib/config.mjs';
 import * as costs from '../lib/cost.mjs';
+import { applyEvidenceOverlay } from '../lib/evidence-apply.mjs';
 import { modeRoute } from '../lib/modes.mjs';
 import { advice, T0 } from './helpers.mjs';
 
@@ -1947,4 +1948,27 @@ for (const [name, ids, incumbent, routes, expected] of [
     [cfg.models.a.id, cfg.models.b.id] = ids;
     const { target } = targetFor(cfg, 3, 'balanced', { incumbent: route(incumbent, 'high') });
     assert.equal(target.route.model, expected);
+  });
+
+// A local evidence overlay that rates what the defaults leave unrated.
+const OVERLAY = {
+  entries: {
+    'claude-sonnet-5-6': { capability: { high: 2, xhigh: 2.5, max: 3 } },
+    'claude-fable-5-2': { capability: { high: 3, xhigh: 3, max: 3 } },
+  },
+};
+for (const [demand, overlay, expected, outcome] of [
+  [3, null, route('sonnet', 'xhigh'), 'unknown-only'],
+  [3, OVERLAY, route('sonnet', 'xhigh'), 'declared-below-demand'],
+  [2, null, route('sonnet', 'high'), 'unknown-only'],
+  [1, null, route('haiku', 'high'), 'meets-demand'],
+  [0, OVERLAY, route('haiku', 'medium'), 'meets-demand'],
+])
+  test(`with Opus held, demand ${demand} ${overlay ? 'with' : 'without'} an overlay runs ${expected.model}@${expected.effort}`, () => {
+    const cfg = applyEvidenceOverlay(loadConfig({}), overlay);
+    const { target } = targetFor(cfg, demand, 'balanced', {
+      incumbent: route('opus', 'xhigh'),
+      held: ['claude-opus-5-6'],
+    });
+    assert.deepEqual([target.route, target.outcome], [expected, outcome]);
   });

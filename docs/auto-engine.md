@@ -115,7 +115,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 | `meets-demand` | Cheapest route at or above the requirement, unless [effort-first](#effort-first) selects a different pair |
 | `declared-below-demand` | Cheapest route at the highest capability available |
 | `cash-capped` | The same route as `declared-below-demand`. A sufficient route failed only `cash-cap` |
-| `unknown-only` | Cheapest unrated route, because no rated route passes. An escalation leaves out [steps down](#unrated-routes-on-an-escalation) |
+| `unknown-only` | Cheapest unrated route, because no rated route passes. An escalation leaves out [steps down](#unrated-routes-on-an-escalation). Also [a held model's stand-in](#a-held-model) |
 | `incumbent` | The current route, because nothing else passes |
 | `no-route` | None |
 
@@ -133,6 +133,10 @@ A target reason says what narrowed the choice:
 | `escalation` | Only routes stronger than the current one compete |
 | `escalation-unknown` | No stronger rated route exists, so an unrated one that is not a [step down](#unrated-routes-on-an-escalation) is tried |
 | `escalation-exhausted` | No such route is left, so the current one stays |
+
+#### A held model
+
+A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than every model of the remaining rated routes, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise the strongest rated route stands.
 
 #### Unrated routes on an escalation
 
