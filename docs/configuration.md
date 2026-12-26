@@ -548,7 +548,7 @@ Router replaces text that looks like a secret with `[redacted]` before it sends 
 | Bearer tokens | `Bearer` and 16 or more characters |
 | Assignments at the start of a line, also after `export`, `set` or `$env:` | Names that end in `token`, `secret`, `password`, `passwd`, `passphrase` or `credentials`, and key names: `API_KEY=`, `my_key=`, `apiKey:`, `api_keys=`, `SECRET_KEY_BASE=`, and lowercase names that end in `apikey`, `secretkey`, `privatekey` or `accesskey` |
 | Short password names | `DB_PASS`, `db_pwd`, `dbPass`, `NPM_AUTH`, `_auth`, and a `pass` or `pwd` with a one-word value |
-| Other places for a password | `.npmrc` `:_authToken=`, a JSON `"password": "…"` member, `;Password=` or `;AccountKey=` in a connection string, a netrc `machine` entry, `curl -u user:password`, `--password=`, `--token=`, `<password>…</password>` |
+| Other places for a password | `.npmrc` `:_authToken=`, a JSON `"password": "…"` member, a kubeconfig's `client-key-data:` or `client-certificate-data:`, `;Password=` or `;AccountKey=` in a connection string, a netrc `machine` entry, `curl -u user:password`, `--password=`, `--token=`, `<password>…</password>` |
 | Anthropic and OpenAI keys | `sk-ant-`, `sk-proj-`, `sk-svcacct-`, `sk-` |
 | GitHub, GitLab and Slack tokens | `ghp_`, `gho_`, `ghr_`, `ghs_`, `ghu_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-` |
 | AWS and Google keys | `AKIA`, `ASIA`, `AIza` |
@@ -609,7 +609,7 @@ Neither the excerpt nor the consultant reads a file with one of these names, in 
 | --- | --- |
 | Environment files | `.env*`, `*.env`, `*.env.*`, `env.local`, `env.prod`, `env.production`, `env.staging`, `env.development` |
 | Directories | `.git`, `.ssh`, `.aws`, `.gnupg`, `.kube` |
-| Tool settings | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `htpasswd`, `.boto`, `.s3cfg`, `.my.cnf`, `.terraformrc`, `.docker/config.json`, `auth.json`, `service-account*.json`, `kubeconfig*` |
+| Tool settings | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `htpasswd`, `.boto`, `.s3cfg`, `.my.cnf`, `.terraformrc`, `.docker/config.json`, `auth.json`, `service-account*.json`, any name that contains `kubeconfig` |
 | Keys and state | `*.pem`, `*.key`, `*.pfx`, `*.p12`, `*.p8`, `*.ppk`, `*.ovpn`, `*.jks`, `*.keystore`, `*.kdbx`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `*.tfstate*`, `*.tfvars*` |
 | Words in a name | `credential`, `secret`, `password`, `token`, `private key`, `api key` and `access key`, also in the plural, set off by `.`, `_` or `-` |
 
