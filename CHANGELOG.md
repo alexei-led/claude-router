@@ -4,7 +4,19 @@
 
 ### Fixes
 
-- When a model is held out after an error, the model that stands in for it now respects your credits cap (`cashCapUsd`). A large first cache write on a `credits` model could go through above the cap. If the cap leaves no stand-in, your request goes out on Claude Code's own model, and `/router decisions` says `cash-gate`.
+- When a model is held out after an error, a stand-in whose first cache write is over your credits cap (`cashCapUsd`) no longer runs while another stand-in is under it. If every stand-in is over the cap, Router still uses one instead of failing your turn, and `/router decisions` shows the cost.
+
+## 2.2.1 (2026-12-26)
+
+### Changes
+
+- The Router pane shows the version this session runs, next to `ROUTER`. **?** also shows links to the GitHub repository, its releases and issues.
+- When a newer Router was installed while a session is open, the pane says so. Run `/reload-plugins` to load it: a restart is not needed.
+
+### Fixes
+
+- When a subagent's model failed and Claude Code's own fallback model failed too, Router held the fallback out and kept the failed model in routing, so every next subagent failed on it. Router now holds the model that failed first.
+- A model that lists its efforts out of order, such as `["max", "xhigh"]`, no longer gets `max` for a lower effort it does not list.
 
 ## 2.2.0 (2026-12-26)
 

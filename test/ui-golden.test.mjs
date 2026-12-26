@@ -265,7 +265,8 @@ const EXTRAS = {
     canClearProject: true,
     confirmProjectClear: true,
   },
-  'now-help': { tab: 'now', help: true },
+  'now-help': { tab: 'now', help: true, pluginVersion: '2.2.0' },
+  'now-newer-installed': { tab: 'now', pluginVersion: '2.2.0', newerVersion: '2.3.0' },
   'now-pending-pin': { tab: 'now', pendingPin: 'low', reason: 'pin' },
   'now-activity-override': {
     tab: 'now',

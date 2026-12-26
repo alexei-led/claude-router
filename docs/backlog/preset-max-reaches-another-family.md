@@ -18,3 +18,18 @@ gap exists too: a `max` the person writes on a replaced model, equal to the pres
 A fix belongs on the fully resolved (model, effort) pair and must know which layer supplied the effort. Do not rewrite
 the merged base route: partial routes and stored patches inherit from it, and an inherited `xhigh` that the model does
 not list made 2.1.1 patches and profiles invalid.
+
+A first fix kept a list of the cells whose `max` nobody wrote (`presetMax`) on the config and lowered them in
+`resolveRoute`. Routes of profiles without such a cell did not change, but a review found these faults, so it did not
+ship. A second attempt must cover them:
+
+- In the pane, pick another family's model for a built-in `max` route, then pick `max`. The effort equals the draft's
+  base, so Save stores only the model and `xhigh` runs.
+- **Restore default** on a cell with an effort of its own wrote the built-in `max` onto the other family's model.
+- A model picked in a **use tier model** cell copied the tier's `max` as the cell's own effort.
+- Writing the lowered effort into the draft made a partial cell stop following its tier, so the pane showed a route
+  that does not run.
+- A lowered built-in cell differs from the raw one, so `auto` took it for a route the person wrote, and then picked
+  Fable by itself.
+
+The draft needs to know, per field, whether the person wrote it. Comparing values with a base cannot tell.

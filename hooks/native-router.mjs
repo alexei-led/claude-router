@@ -176,6 +176,7 @@ import {
 import { addTurn, checkDue, checkedHeld, heldRecord, historyKeys, LEDGER_KINDS, LEDGERS } from '../lib/ledgers.mjs';
 import { applyMode, modeLabel, readProjectMode, resolveRoutingMode } from '../lib/modes.mjs';
 import { renderPanel } from '../lib/panel.mjs';
+import { installRecord, newerInstalled } from '../lib/plugin-version.mjs';
 import { adviceOutage, CLASSIFIER_OUTAGE, cashGate, sameTaskOf } from '../lib/policy.mjs';
 import {
   applyRoutingEdits,
@@ -515,7 +516,7 @@ function createRouter(options) {
     // each parent loop last finished an agent of a type, for respawns.
     agents: new Map(),
     finished: new Map(),
-    // The model each agent's last request ran, for holding after a StopFailure, which names no model.
+    // The request of each agent that a StopFailure, which names no model, is about (stepAgent).
     agentRequests: new Map(),
     // Main steps in flight, and the agent's hold clears they must merge into their own loop write (clearAgentHeld).
     mainInFlight: 0,
@@ -1689,6 +1690,7 @@ async function refreshAfterStart($, router) {
   // The session this start is for: a /clear or a resume during the reads makes another one current, whose own start
   // reads and folds for it.
   const sessionId = await $.session.id();
+  await showVersions($, router).catch(() => {});
   // The holds first: the sums go to the view as soon as they are read, so no turn's newer sums are written over.
   const holds = await readHolds($, router);
   const { patch, read } = await readLedgers($, router);
@@ -1735,8 +1737,27 @@ function refreshPane($, router) {
 }
 
 async function refreshPaneNow($, router) {
+  await showVersions($, router).catch(() => {});
   await loadDecisionRecord($, router).catch(() => {});
   await updateView($, router, { holds: await readHolds($, router), ...(await storeView($, router)) });
+}
+
+// Shows the version this session runs, from the plugin's own folder, which an update leaves as it is, and a newer
+// installed one. On its own and first: the reads after it take a store read per record, and a pane open over a
+// `/reload-plugins` would go on asking for it. A file that cannot be read leaves its part null.
+async function showVersions($, router) {
+  const readJson = async (path) => JSON.parse(await $.fs.read(path));
+  const root = $.plugin.root;
+  const own = await readJson(`${root}/.claude-plugin/plugin.json`).catch(() => null);
+  const version = own?.version ?? null;
+  const record = installRecord(root);
+  const installed = record && (await readJson(record.list).catch(() => null));
+  await updateView($, router, {
+    pluginVersion: version,
+    newerVersion: record
+      ? newerInstalled(installed, { id: record.id, version, project: await $.session.root().catch(() => '') })
+      : null,
+  });
 }
 
 async function changeMode($, router, mode) {
@@ -5307,14 +5328,25 @@ async function subagentTtlOf($) {
 // A subagent's step runs exactly as Claude Code sent it: a model switch between its steps would rewrite its context
 // cold. Its reply is added to its spawn record; the record never breaks the step.
 async function* stepAgent($, router, e, next) {
-  // The model this agent's request ran, for a failure's hold: StopFailure names no model and `lastRequested` is the
-  // main conversation's request.
-  if (typeof e.model === 'string') router.agentRequests.set(e.agentId, e.model);
+  // What to hold if this agent's turn fails: StopFailure names no model and `lastRequested` is the main conversation's
+  // request. After a request with no reply, Claude Code can send it again on a fallback model of its own: `model` stays
+  // the first one to fail until a reply, and `last` is the one the reported error is about.
+  const known = router.agentRequests.get(e.agentId);
+  const request =
+    known?.turnId === e.turnId && !known.answered ? known : { turnId: e.turnId, model: e.model, answered: false };
+  request.last = e.model;
+  if (typeof request.model === 'string') router.agentRequests.set(e.agentId, request);
   const sentAt = Date.now();
   const sentHolds = router.accountHolds?.value;
   const response = reportedResponse(router.config, yield* next(e));
-  if (response?.usage)
+  // A reply can carry no usage; only a request that got none has no stop reason either.
+  if (response?.usage || response?.stopReason) {
+    request.answered = true;
+    request.model = e.model;
+  }
+  if (response?.usage) {
     await endAnsweredHold($, router, router.config, e.model, response.usage, { at: sentAt, holds: sentHolds });
+  }
   if (router.agents.has(e.agentId) && response?.usage) {
     try {
       const ttl = await subagentTtlOf($);
@@ -5935,6 +5967,8 @@ async function endSession($, router) {
     nativeEffort: router.view?.nativeEffort ?? null,
     mode: 'auto',
     credentials: router.view?.credentials ?? null,
+    pluginVersion: router.view?.pluginVersion ?? null,
+    newerVersion: router.view?.newerVersion ?? null,
     // Counts kept across sessions: the next session starts from them.
     activityStore: router.view?.activityStore ?? null,
     activityMetrics: router.view?.activityMetrics ?? null,
@@ -7131,8 +7165,8 @@ async function modelCommand($, router, e, next) {
 // have started. Null for an agent whose request is unknown.
 function failedRequestOf(router, e) {
   if (e.agent_id === undefined) return { agent: false, turnId: router.mainTurnId, model: router.lastRequested };
-  const model = router.agentRequests.get(e.agent_id);
-  return model === undefined ? null : { agent: true, turnId: null, model };
+  const request = router.agentRequests.get(e.agent_id);
+  return request ? { agent: true, turnId: null, model: request.model, last: request.last } : null;
 }
 
 async function settleFailedConsult($, router, failed) {
@@ -7162,7 +7196,10 @@ async function holdFailedModel($, router, e, failedRequest) {
     const usage = await $.session.usage().catch(() => null);
     const limits = planLimits(usage);
     const now = Date.now();
-    const account = accountOfModel(config, model);
+    // A used-up quota is the account's of the request that reported it. Claude Code's own fallback can be a model the
+    // router does not know: after a model on the Claude plan it is on the plan too.
+    const first = accountOfModel(config, model);
+    const account = accountOfModel(config, failedRequest.last ?? model) ?? (first === PLAN_ACCOUNT ? first : null);
     // Some failures, a spend cap among them, carry no error_details: only the synthetic message names the cause.
     const details = [e.error_details, e.last_assistant_message].find((text) => typeof text === 'string' && text !== '');
     const local = localFailure(e.error, [e.error_details, e.last_assistant_message]);

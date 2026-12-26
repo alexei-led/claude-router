@@ -166,7 +166,7 @@ for (const [name, input, sent, brief] of [
     'gives up on a slow read',
     {
       setup: (h) => {
-        h.$.fs.read = (path) => (path === CONFIG ? Promise.resolve(h.files.get(path)) : new Promise(() => {}));
+        h.$.fs.read = async (path) => (path.endsWith('brief.md') ? new Promise(() => {}) : h.files.get(path));
         h.$.clock.sleep = (ms) => (ms === 500 ? Promise.resolve() : new Promise(() => {}));
       },
     },

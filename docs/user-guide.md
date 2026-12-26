@@ -154,8 +154,10 @@ Run `/router` or select **Router** on the band. Without a UI, as in `claude -p`,
 
 Every tab shares the same frame:
 
-- A header: `Router`, the classifier status, the engine control (**table** or **auto**, plus **shadow** while diagnostics are active) and **On** and **Off**.
+- A header: `Router` with the version this session runs, the classifier status, the engine control (**table** or **auto**, plus **shadow** while diagnostics are active) and **On** and **Off**.
 - A warnings line under the tabs: an ignored project config, a native fallback, missing classifier credentials, or [routes Auto cannot rank](evidence.md#unrated-routes).
+- A line `Router 2.3.0 is installed. Run /reload-plugins to load it.` when a newer version was installed after the session loaded the plugin. The pane looks each time it opens.
+- **?** next to the tabs: the version, links to the GitHub repository, its releases and issues, and what the numbers in the pane mean.
 - A save bar at the bottom of **Routes** and **Policy**.
 
 When routing is unavailable, the header reads `ROUTER  unavailable  Claude’s model is kept`, with the reason under it and no on and off.
@@ -590,6 +592,7 @@ flowchart TD
 | `billing_error`, or a balance or credit text | The account | Until released | `/router release`, or an answer |
 | `authentication_failed`, `invalid_request`, a cut-off answer, an unknown error | Nothing | None | Not applicable |
 
+- A subagent's failure holds the model whose request failed first in its turn, not a fallback model Claude Code then tried. A used-up quota holds the account of the model that reported it; for a model that is not in `models`, only the Claude plan can be held. When that fallback answers, no failure is reported and nothing is held.
 - A text that names a plan window (`session limit`, `5-hour limit`, `weekly limit`) is never a spend cap or a balance. A window needs one plan account. With plan models in two or more accounts, `rate_limit` holds the model only.
 - An account hold stops every model on that account. Claude plan models share the account `plan`. Other models are their own account unless `models.<alias>.account` groups them. See [Accounts and fallback chains](configuration.md#accounts-and-fallback-chains).
 - Account holds are kept in the plugin store, so other sessions and restarts see them. Model holds stay in the session.
@@ -612,7 +615,7 @@ In the terminal, the first usage or spend limit opens Claude Code's own menu. Wh
 
 ## Update or stop
 
-To update a marketplace install, run `claude plugin marketplace update alexei-led-claude-router`, then `claude plugin update router@alexei-led-claude-router`, and restart. Claude Code does this at startup when auto-update is on. For a checkout, update the files and restart with the same `--plugin-dir`.
+To update a marketplace install, run `claude plugin marketplace update alexei-led-claude-router`, then `claude plugin update router@alexei-led-claude-router`, then `/reload-plugins` in each open session. Claude Code updates at startup when auto-update is on. For a checkout, update the files and restart with the same `--plugin-dir`.
 
 To stop routing in a session, run `/router off`. To keep tier routing and stop the activity overrides, run `/router activities off`. To stop loading the Mod, run `claude plugin disable router@alexei-led-claude-router`, or restart without `--plugin-dir`. The Mod starts no process and keeps no session ledger.
 

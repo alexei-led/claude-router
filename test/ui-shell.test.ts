@@ -78,6 +78,11 @@ test('desktop shell: tabs without digits, the same warnings under the tabs on ev
   const terminal = await mountOf($, 'terminal');
   expect(await terminal.find({ type: 'Button', text: '1 Now' })).toBeDefined();
   expect(await terminal.find({ type: 'Text', text: /Ignored: router\.json: unknown model/ })).toBeDefined();
+  // The engine of the oldest supported build must take the links, or it refuses the whole pane.
+  await terminal.press({ key: 'help' });
+  await terminal.redraw();
+  expect(await terminal.find({ type: 'Text', text: 'ABOUT ROUTER' })).toBeDefined();
+  expect(await terminal.find({ type: 'Link' })).toBeDefined();
   await terminal.unmount();
 });
 

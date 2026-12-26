@@ -196,6 +196,7 @@ test('effort clamping keeps supported levels and bounds unsupported levels', () 
     ['xhigh', ['low', 'medium', 'high', 'max'], 'high'],
     ['max', ['low', 'medium', 'high', 'max'], 'max'],
     ['low', ['medium'], 'medium'],
+    ['medium', ['max', 'xhigh'], 'xhigh'],
     [undefined, ['low'], null],
     ['high', [], null],
   ])
