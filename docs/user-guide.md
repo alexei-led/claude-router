@@ -469,7 +469,7 @@ For prompts such as `read docs/plan.md and do it`, add `{ "context": { "sendName
 
 When a prompt you type names a file in the project, the start of that file (up to 4,000 characters) goes to the classifier you selected. Router sends nothing for credential names, files outside the project, symlinks, binary files or text that looks like a secret. These checks match patterns, so an unusual secret can get through. `/router decisions` shows `file sent …` or why not. To turn it off, set it to `false`. See [every check](configuration.md#send-a-named-file-to-the-classifier).
 
-With the setting on or off, a `micro` answer counts as `low` when a prompt you type names a document, such as `.md` or `.txt`, that the classifier did not read.
+With the setting on or off, [an unread document is not `micro`](routing.md#modes).
 
 ### When the classifier gives no advice
 

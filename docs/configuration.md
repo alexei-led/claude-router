@@ -546,7 +546,9 @@ Router replaces text that looks like a secret with `[redacted]` before it sends 
 | Private keys | `-----BEGIN … PRIVATE KEY-----` blocks |
 | Authorization headers | Everything after `Authorization:` on the line |
 | Bearer tokens | `Bearer` and 16 or more characters |
-| Assignments at the start of a line | Names that end in `token`, `secret`, `password`, `passwd` or `credentials`, and key names: `API_KEY=`, `my_key=`, `apiKey:`, and lowercase names that end in `apikey`, `secretkey`, `privatekey` or `accesskey` |
+| Assignments at the start of a line, also after `export`, `set` or `$env:` | Names that end in `token`, `secret`, `password`, `passwd`, `passphrase` or `credentials`, and key names: `API_KEY=`, `my_key=`, `apiKey:`, `api_keys=`, `SECRET_KEY_BASE=`, and lowercase names that end in `apikey`, `secretkey`, `privatekey` or `accesskey` |
+| Short password names | `DB_PASS`, `db_pwd`, `dbPass`, `NPM_AUTH`, `_auth`, and a `pass` or `pwd` with a one-word value |
+| Other places for a password | `.npmrc` `:_authToken=`, a JSON `"password": "…"` member, `;Password=` or `;AccountKey=` in a connection string, a netrc `machine` entry, `curl -u user:password`, `--password=`, `--token=`, `<password>…</password>` |
 | Anthropic and OpenAI keys | `sk-ant-`, `sk-proj-`, `sk-svcacct-`, `sk-` |
 | GitHub, GitLab and Slack tokens | `ghp_`, `gho_`, `ghr_`, `ghs_`, `ghu_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-` |
 | AWS and Google keys | `AKIA`, `ASIA`, `AIza` |
@@ -578,28 +580,42 @@ It is off by default. Set it in your profile `router.json`, then run `/reload-pl
 | To whom | The classifier you selected ([hosts](#classifiers)), and no one else |
 | When | A prompt you type in the composer names a file. Not for slash commands, subagents, hooks, notifications or other sessions. A review during that turn sends the same excerpt again |
 
-**What names a file.** A word that ends in a common text, code or configuration extension, such as `.md`, `.txt`, `.json` or `.py`, or starts with `.env`. A name with a space in it is not seen. Router takes the first of up to four names that exists, relative to the directory where you started Claude Code.
+**What names a file.** A word that ends in a common text, code or configuration extension, such as `.md`, `.txt`, `.json` or `.py`, or starts with `.env`. Put a path with a space in quotes or backticks. A mention such as `@docs/plan.md#L5-10` or `docs/plan.md:10-20` names the file. Router reads names from the whole prompt, before it clips the text. It takes the first of up to four names that exists, relative to the directory where you started Claude Code, and goes on to the next name only when a file is missing.
 
 **What is refused.** Then nothing from any file is sent and the turn is classified as before:
 
 | Reason in `/router decisions` | Meaning |
 | --- | --- |
-| `path` | Outside the project directory, or a credential name such as `.env`, `*.pem`, `id_rsa` or `secrets.yaml` |
+| `path` | Outside the project directory, or a [credential name](#credential-names) such as `.env`, `prod.env`, `*.pem`, `api_keys.txt` or `secrets.yaml` |
 | `link` | A symlink, or reached through one |
 | `content` | A binary file, or text that looks like a [secret](#classifier-secret-redaction) anywhere in the file |
 | `too-large` | Over 128 KiB |
 | `not-found`, `not-file`, `empty`, `changed`, `unreadable` | No regular, readable text file that stayed the same while Router read it |
 | `timeout` | The read took over 500 ms, or half the classifier's deadline. The read counts against that deadline |
 | `no-project` | You started Claude Code in your home or profile directory |
-| `not-asked` | The classifier was busy, paused or cancelled, so no request went out |
+| `not-asked` | The classifier was busy or paused, or the network policy blocked the request |
 
 **An unusual secret can get through.** Both checks match known patterns in names and text. A secret in another format, in a file with an ordinary name, is sent. Do not turn this on where your documents hold secrets.
 
 With the excerpt, Router also asks Jev, Clef, Valar and OpenAI whether the given context is enough to judge the task. The answer is recorded and never changes the route. Ollama is not asked.
 
-The decision record keeps whether an excerpt was sent, its length, a refusal reason and that answer. It never keeps the file's text or path.
+The decision record keeps, for a turn's first choice, whether an excerpt was sent, its length, a refusal reason and that answer. It never keeps the file's text or path. A review's answer to the question is not recorded.
 
-**An unread document is not `micro`.** With the setting on or off: when a prompt you type, also through Remote Control, names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.org`) that the classifier did not read, a `micro` answer counts as `low`. Named code and configuration files do not count, and neither do subagent spawns.
+#### Credential names
+
+Neither the excerpt nor the consultant reads a file with one of these names, in any letter case:
+
+| Kind | Names |
+| --- | --- |
+| Environment files | `.env*`, `*.env`, `*.env.*`, `env.local`, `env.prod`, `env.production`, `env.staging`, `env.development` |
+| Directories | `.git`, `.ssh`, `.aws`, `.gnupg`, `.kube` |
+| Tool settings | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `htpasswd`, `.boto`, `.s3cfg`, `.my.cnf`, `.terraformrc`, `.docker/config.json`, `auth.json`, `service-account*.json`, `kubeconfig*` |
+| Keys and state | `*.pem`, `*.key`, `*.pfx`, `*.p12`, `*.p8`, `*.ppk`, `*.ovpn`, `*.jks`, `*.keystore`, `*.kdbx`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `*.tfstate*`, `*.tfvars*` |
+| Words in a name | `credential`, `secret`, `password`, `token`, `private key`, `api key` and `access key`, also in the plural, set off by `.`, `_` or `-` |
+
+In a `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` or `.org` document, a word refuses the file only when the name ends with it: `api-keys.md` is refused, `password-reset-flow.md` is read and its content checked.
+
+With the setting on or off, [an unread document is not `micro`](routing.md#modes). That includes a document named by a slash command, whose file is never sent.
 
 ### OpenAI
 

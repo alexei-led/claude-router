@@ -82,6 +82,7 @@ The default is `balanced`. In Auto, the mode changes [capability requirements an
 | `quality` | One effort level higher on the same model. Else the route of the tier above. |
 
 - `micro` turns keep their route in every mode. Only the classifier makes a turn `micro`.
+- A `micro` answer counts as `low` when a prompt you typed, at the keyboard or through Remote Control, names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.org`) that the classifier did not read. It usually did not: only [`context.sendNamedFile`](configuration.md#send-a-named-file-to-the-classifier) lets it. Named code and configuration files do not count, and neither do subagent spawns. The decision record keeps the classifier's own answer.
 - An effort moves only to a level the model lists in `models.<alias>.efforts`. A route with a `null` effort has no effort step.
 - At `low`, `cost` uses the `low` base route without its activity override.
 - Haiku 5.5 prefers `high` in `quality`. The one exception is medium `ops`, which can use `xhigh`. Explicit higher efforts stay.

@@ -5,6 +5,7 @@
 ### Changes
 
 - New, off by default: set `context.sendNamedFile` to `true` in your profile, and when a prompt you type names a file in the project (`read docs/plan.md and do it`), the classifier also reads its first 4,000 characters. Those go to the classifier you selected. Credential files, files outside the project, symlinks, binary files and text that looks like a secret are refused, but an unusual secret can get through. A project cannot turn it on.
+- The consultant and the file excerpt refuse more credential names, such as `prod.env`, `api_keys.txt` and `*.tfvars`, and more password forms, such as `DB_PASS=`. Router also masks those forms in the text it sends to a classifier.
 - When you type a prompt that names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc` or `.org`) the classifier did not read, Router no longer treats it as the smallest kind of task (`micro`): it counts as `low`, with the setting on or off.
 
 ### Fixes
