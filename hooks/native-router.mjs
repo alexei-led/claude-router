@@ -176,7 +176,7 @@ import {
 import { addTurn, checkDue, checkedHeld, heldRecord, historyKeys, LEDGER_KINDS, LEDGERS } from '../lib/ledgers.mjs';
 import { applyMode, modeLabel, readProjectMode, resolveRoutingMode } from '../lib/modes.mjs';
 import { renderPanel } from '../lib/panel.mjs';
-import { newerInstalled } from '../lib/plugin-version.mjs';
+import { installRecord, newerInstalled } from '../lib/plugin-version.mjs';
 import { adviceOutage, CLASSIFIER_OUTAGE, cashGate, sameTaskOf } from '../lib/policy.mjs';
 import {
   applyRoutingEdits,
@@ -1690,11 +1690,11 @@ async function refreshAfterStart($, router) {
   // The session this start is for: a /clear or a resume during the reads makes another one current, whose own start
   // reads and folds for it.
   const sessionId = await $.session.id();
+  await showVersions($, router).catch(() => {});
   // The holds first: the sums go to the view as soon as they are read, so no turn's newer sums are written over.
   const holds = await readHolds($, router);
-  const versions = await pluginVersions($);
   const { patch, read } = await readLedgers($, router);
-  await updateView($, router, { ...patch, holds, ...versions }).catch(() => {});
+  await updateView($, router, { ...patch, holds }).catch(() => {});
   await loadDecisionRecord($, router).catch(() => {});
   await settleConsultRows($, router, sessionId).catch(() => {});
   await loadLearned($, router).catch(() => {});
@@ -1737,23 +1737,27 @@ function refreshPane($, router) {
 }
 
 async function refreshPaneNow($, router) {
+  await showVersions($, router).catch(() => {});
   await loadDecisionRecord($, router).catch(() => {});
-  const versions = await pluginVersions($);
-  await updateView($, router, { holds: await readHolds($, router), ...versions, ...(await storeView($, router)) });
+  await updateView($, router, { holds: await readHolds($, router), ...(await storeView($, router)) });
 }
 
-// The version this session runs, from the plugin's own folder, which an update leaves as it is, and a newer installed
-// one. A file that cannot be read leaves its part null.
-async function pluginVersions($) {
+// Shows the version this session runs, from the plugin's own folder, which an update leaves as it is, and a newer
+// installed one. On its own and first: the reads after it take a store read per record, and a pane open over a
+// `/reload-plugins` would go on asking for it. A file that cannot be read leaves its part null.
+async function showVersions($, router) {
   const readJson = async (path) => JSON.parse(await $.fs.read(path));
   const root = $.plugin.root;
   const own = await readJson(`${root}/.claude-plugin/plugin.json`).catch(() => null);
-  const installed = await readJson(`${await profileDir($)}/plugins/installed_plugins.json`).catch(() => null);
   const version = own?.version ?? null;
-  return {
+  const record = installRecord(root);
+  const installed = record && (await readJson(record.list).catch(() => null));
+  await updateView($, router, {
     pluginVersion: version,
-    newerVersion: newerInstalled(installed, { root, version, cwd: await $.session.cwd() }),
-  };
+    newerVersion: record
+      ? newerInstalled(installed, { id: record.id, version, project: await $.session.root().catch(() => '') })
+      : null,
+  });
 }
 
 async function changeMode($, router, mode) {
@@ -5952,6 +5956,8 @@ async function endSession($, router) {
     nativeEffort: router.view?.nativeEffort ?? null,
     mode: 'auto',
     credentials: router.view?.credentials ?? null,
+    pluginVersion: router.view?.pluginVersion ?? null,
+    newerVersion: router.view?.newerVersion ?? null,
     // Counts kept across sessions: the next session starts from them.
     activityStore: router.view?.activityStore ?? null,
     activityMetrics: router.view?.activityMetrics ?? null,

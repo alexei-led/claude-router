@@ -43,7 +43,8 @@ test('a saved route edit writes a project override and routes the next turn', as
 
 test('the pane shows the version this session runs and a newer one installed since', async () => {
   const h = harness();
-  const root = '/fixture/team/plugins/cache/market/router/2.1.1';
+  // CLAUDE_CODE_PLUGIN_CACHE_DIR can keep the plugins outside the profile: the running copy's own folder says where.
+  const root = '/opt/shared/cache/market/router/2.1.1';
   h.$.plugin = { name: 'router', root };
   h.files.set(`${root}/.claude-plugin/plugin.json`, JSON.stringify({ version: '2.1.1' }));
   await start(h);
@@ -54,8 +55,12 @@ test('the pane shows the version this session runs and a newer one installed sin
   const said = (lines) => lines.filter((line) => /2\.1\.1|installed/.test(line));
   assert.deepEqual(said(await open()), [' 2.1.1']);
   const installed = { plugins: { 'router@market': [{ scope: 'user', version: '2.2.0' }] } };
-  h.files.set('/fixture/team/plugins/installed_plugins.json', JSON.stringify(installed));
-  assert.deepEqual(said(await open()), [' 2.1.1', '  Router 2.2.0 is installed. Run /reload-plugins to load it.']);
+  h.files.set('/opt/shared/installed_plugins.json', JSON.stringify(installed));
+  const both = [' 2.1.1', '  Router 2.2.0 is installed. Run /reload-plugins to load it.'];
+  assert.deepEqual(said(await open()), both);
+  await h.event('session.end', { reason: 'clear' });
+  h.clear();
+  assert.deepEqual(said(texts(await h.render())), both, 'the pane stays open over /clear');
 });
 
 test('session effort on a tier sends the effort Claude Code asked for', async () => {
