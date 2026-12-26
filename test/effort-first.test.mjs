@@ -136,6 +136,12 @@ for (const [name, update, accepted] of [
   ['is accepted when no lower effort is rated', ({ config }) => delete config.models.opus.capability.medium, 2],
   ['is accepted when the lower effort is too weak', ({ config }) => (config.models.opus.capability.medium = 1), 2],
   ['is accepted in classic Auto', ({ config }) => (config.autoPolicy = 'classic'), 2],
+  ['waits no higher than the running route is rated', ({ config }) => (config.models.opus.capability.xhigh = 2.5), 2.5],
+  [
+    'is accepted when nobody voted for it',
+    (input) => Object.assign(input, { state: initialAutoState({ demand: 2, routedDemand: 3 }), advice: null }),
+    2,
+  ],
 ])
   test(`a lower demand at a held effort ${name}`, () => {
     const input = { ...downgrade(), wireHold: { model: 'claude-opus-5-5', effort: 'xhigh' } };
@@ -247,6 +253,16 @@ for (const [name, update, move, accepted] of [
       input.advice = null;
     },
     'same-route',
+    2.5,
+  ],
+  [
+    'on a gate, with a route rated below it',
+    (input) => {
+      input.config.models.opus.capability.xhigh = 2.5;
+      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['xhigh'], capability: { xhigh: 2 } };
+      input.facts.dwellAllowed = false;
+    },
+    'dwell-held',
     2.5,
   ],
   [

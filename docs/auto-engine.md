@@ -164,7 +164,7 @@ Without usable advice, keep an adequate current pair. If it falls short, use the
 
 A held tool step can hide the target of an explicit mode or catalog change. That choice stays pending until Router can compare the alternatives without the hold.
 
-It can also hide a lower effort. If demand fell and a rated lower effort of the current model would meet it, the step keeps the request but does not accept the new demand. The drop stays pending, so a later turn can send the lower effort after the usual move rules.
+It can also hide a lower effort. If Auto voted for a lower demand and a rated lower effort of the current model would meet it, the step keeps the request but does not accept the new demand. The drop stays pending, so a later turn can send the lower effort after the usual move rules.
 
 A voted drop in demand that waits for a move gate is settled only by evidence. A missing or uncertain answer, or an escalation hold that takes no vote, keeps the drop pending on the same route. So does a reentry after a fallback that does not lower the effort. The demand that stays accepted is never above the current route's rating. Without a voted drop, such as after a failed first answer, Auto accepts the current demand.
 
@@ -250,7 +250,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 - In `effort-first`, `goal-first`, `session` and `episode`, step 9 adds up answers that stay below the bar. Each answer in a row that gives at least `upgradeBase` to the levels above the routed demand multiplies the remaining doubt: two answers at 84% count as 97%. The bar and the hard constraints do not change, so one answer alone still has to pass it. A tool step does not count the same answer again. A failed or uncertain answer neither adds nor clears. A usable answer below `upgradeBase`, or a move, clears the count. A pinned or keyword turn freezes the count, as it freezes the votes. `classic` uses only the current answer.
 - Step 8 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
-- Step 13 moves only in `effort-first`, `goal-first`, `session` and `episode`, and only when the kind of work changed: the current route was rated high enough for the last known activity and is rated below the same demand for the new one. It needs `upgradeVotes` answers in a row at that demand or above. Only the start of a turn counts, and an answer without an activity changes nothing.
+- Step 13 moves only in `effort-first`, `goal-first`, `session` and `episode`, and only when the kind of work changed: the running route met the requirement for the last activity an answer named, and falls short of the same demand for the new one. It needs `upgradeVotes` answers in a row at that demand or above. Only the start of a turn counts, not a tool step or a review, and an answer that names no activity changes nothing.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
 - `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
 - `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.

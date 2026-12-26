@@ -1053,42 +1053,66 @@ test('same-route accepts zero, rising and falling effective demand without chang
 });
 
 test('new work that the running route is rated too low for moves up on the votes of an ordinary upgrade', async () => {
-  const cfg = config({
-    a: model(3, 1, { capability: { default: { code: 3, docs: 2, default: 3 } } }),
-    b: model(3, 2, { contextWindow: 1_000_000 }),
+  const by = (code, docs) => ({ capability: { default: { code, docs } } });
+  const cfg = config(
+    { a: model(null, 1, by(3, 2)), b: model(3, 2, { contextWindow: 1_000_000 }), c: model(null, 1, by(1, 3)) },
+    { routingEngine: 'auto', activityRouting: 'on' },
+  );
+  const answer = (activity, { level = 'high', p = 0.99, ...extra } = {}) => ({
+    activity,
+    advice: {
+      ...advice(level, { medium: 1 - p, [level]: p }),
+      ...(activity ? { activity: { choice: activity, probabilities: { [activity]: 1 } } } : {}),
+    },
+    ...extra,
   });
-  const hard = (extra) => ({ activity: 'docs', advice: advice('high', { high: 0.99 }), ...extra });
+  const docs = answer('docs');
+  // The activity stays `docs` from a tool, but the answer names none.
+  const kept = { ...answer(null), activity: 'docs' };
   await eachRow(
     [
-      { name: 'two hard answers', turns: [hard(), hard()], moved: 1 },
-      { name: 'one hard answer', turns: [hard(), hard({ advice: null })], moved: -1 },
-      { name: 'an easier answer', turns: [hard(), hard({ advice: advice('medium', { medium: 0.99 }) })], moved: -1 },
-      { name: 'the same work', turns: [hard({ activity: 'code' }), hard({ activity: 'code' })], moved: -1 },
-      { name: 'an unknown kind of work', turns: [hard({ activity: null }), hard({ activity: null })], moved: -1 },
-      { name: 'tool steps', turns: [hard({ continuation: true }), hard({ continuation: true })], moved: -1 },
+      { name: 'two hard answers', turns: [docs, docs], moved: 1 },
+      { name: 'one hard answer', turns: [docs, { activity: 'docs', advice: null }], moved: -1 },
+      { name: 'an easier answer', turns: [docs, answer('docs', { level: 'medium' })], moved: -1 },
+      { name: 'the same work', turns: [answer('code'), answer('code')], moved: -1 },
+      { name: 'an activity that no answer named', turns: [kept, kept], moved: -1 },
+      { name: 'tool steps', turns: [docs, docs].map((t) => ({ ...t, continuation: true })), moved: -1 },
+      { name: 'reviews in a turn', turns: [docs, docs].map((t) => ({ ...t, facts: { midTurn: true } })), moved: -1 },
+      { name: 'an expensive switch', turns: [0.85, 0.85].map((p) => answer('docs', { p })), price: 400, moved: -1 },
+      { name: 'the route the first turn moved to', from: 'c', turns: [docs, docs], moved: 1 },
       {
-        name: 'a switch that costs more than the answers carry',
-        turns: [
-          hard({ advice: advice('high', { high: 0.85, medium: 0.15 }) }),
-          hard({ advice: advice('high', { high: 0.85, medium: 0.15 }) }),
-        ],
-        price: 400,
-        moved: -1,
+        name: 'a route picked with the cost margin',
+        mode: 'cost',
+        level: 'medium',
+        ratings: by(1.5, 1),
+        turns: [answer('docs', { level: 'medium' }), answer('docs', { level: 'medium' })],
+        moved: 1,
       },
     ],
     ({ name }) => name,
-    ({ turns, moved, price = 2 }) => {
-      const models = { ...cfg.models, b: { ...cfg.models.b, input: price, cacheRead: price / 10, output: price * 2 } };
+    ({ turns, moved, price = 2, from = 'a', mode = 'balanced', level = 'high', ratings = by(3, 2) }) => {
       for (const autoPolicy of ['classic', 'episode']) {
-        const base = {
-          config: { ...cfg, models, routingEngine: 'auto', autoPolicy },
-          facts: facts({ contextTokens: 80_000 }),
+        const { a, b, c } = cfg.models;
+        const models = {
+          a: { ...a, ...ratings },
+          b: { ...b, input: price, cacheRead: price / 10, output: price * 2 },
+          ...(from === 'c' ? { c } : {}),
         };
-        let { state } = run({ ...base, state: initialAutoState({ demand: 3 }), ...hard({ activity: 'code' }) });
-        state = { ...state, votes: [] };
+        const step = (turn) =>
+          run({
+            mode,
+            config: { ...cfg, models, autoPolicy },
+            ...turn,
+            facts: facts({ contextTokens: 80_000, ...turn.facts }),
+          });
+        const demand = TIERS.indexOf(level);
+        const state = initialAutoState(from === 'a' ? { demand } : { demand: 1 });
+        const first = step({ ...answer('code', { level }), state, incumbent: route(from) });
+        assert.deepEqual(first.move.route, route('a'));
+        let last = { ...first.state, votes: [] };
         const at = turns.findIndex((turn) => {
-          const result = run({ ...base, state, ...turn });
-          ({ state } = result);
+          const result = step({ ...turn, state: last });
+          last = result.state;
           return result.move.move;
         });
         assert.equal(at, autoPolicy === 'classic' ? -1 : moved, autoPolicy);
