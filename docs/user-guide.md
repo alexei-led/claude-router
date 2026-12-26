@@ -496,7 +496,7 @@ A turn gets no advice when the classifier times out, is unreachable, rejects the
 - After three such turns in a row, each further turn runs your session's model with your effort. While the classifier is paused after failures, a turn does so at once. The band shows `⚠ Jev paused after failures` and `! classifier unavailable · your model`.
 - The first answer ends the run and routing resumes.
 - A pinned turn asks nothing. It neither counts nor ends the run. A keyword still moves its turn.
-- If your session's model cannot take the turn, the turn keeps its route. The model can be held out, too small for the context, or need its own history.
+- If your session's model cannot take the turn, the turn keeps its route. The model can be held out, too small for the context, unable to read an image in the conversation, or need its own history.
 - A classifier without its key or account ID is not set up. It counts nothing. **Set up** adds the setting.
 
 ### Use Ollama
