@@ -4,7 +4,7 @@ import { buildRequest } from '../lib/classifier-apis.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
 import { namedFiles } from '../lib/handoff.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
 const ROOT = '/fixture/project';
@@ -26,6 +26,7 @@ async function turn({
   origin = 'composer',
   answer = micro(),
   stat = {},
+  broken = '',
   continuations = 0,
   setup = (_h) => {},
 }) {
@@ -44,10 +45,16 @@ async function turn({
   const reading = h.$.fs.read;
   h.$.fs.read = async (path) => {
     read.push(path);
+    if (broken && path === `${ROOT}/${broken}`) throw new Error('read failed: EACCES');
     return reading(path);
   };
   setup(h);
   const bodies = answering(h, answer);
+  if (answer === 'blocked')
+    h.http(async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      throw new Error('denied by network policy');
+    });
   await h.event('session.start', { cwd: ROOT });
   await h.submit({ text: prompt, origin: { kind: origin }, wait: false }, () =>
     h.event('turn.start', { turnId: 't1', text: prompt }),
@@ -56,8 +63,18 @@ async function turn({
   await drain(h.step(step));
   for (let index = 1; index <= continuations; index += 1) await drain(h.step({ ...step, index }));
   await h.event('turn.complete', { turnId: 't1' });
-  const [row] = h.preferences.get(`${DECISIONS_PREFIX}s1`).rows;
-  return { h, bodies, row, sent: bodies[0].state.namedFileContent?.text ?? null, read };
+  const { rows } = h.preferences.get(`${DECISIONS_PREFIX}s1`);
+  const [row] = rows;
+  return { h, bodies, row, rows, sent: bodies[0].state.namedFileContent?.text ?? null, read };
+}
+
+function changeOnSecondStat(h, name) {
+  const stat = h.$.fs.stat;
+  let seen = 0;
+  h.$.fs.stat = async (path, options) => {
+    const found = await stat(path, options);
+    return path === `${ROOT}/${name}` ? { ...found, mtimeMs: seen++ > 1 ? 1 : 0 } : found;
+  };
 }
 
 for (const [name, input, sent, brief] of [
@@ -96,6 +113,53 @@ for (const [name, input, sent, brief] of [
   ],
   ['refuses a file too large to check', { stat: { 'docs/brief.md': { size: 200_000 } } }, null, 'too-large'],
   ['says so when the file is not there', { files: {} }, null, 'not-found'],
+  ['goes on past a missing file', { prompt: 'Read docs/gone.md then docs/brief.md' }, BRIEF, 'sent'],
+  [
+    'goes no further than a file that cannot be read',
+    {
+      prompt: 'Read docs/brief.md then lib/a.mjs',
+      files: { 'docs/brief.md': BRIEF, 'lib/a.mjs': 'x' },
+      broken: 'docs/brief.md',
+    },
+    null,
+    'unreadable',
+  ],
+  [
+    'refuses a file changed while it was read',
+    { setup: (h) => changeOnSecondStat(h, 'docs/brief.md') },
+    null,
+    'changed',
+  ],
+  [
+    'takes a quoted name with a space as one file',
+    { prompt: 'Read "docs/team plan.md"', files: { 'docs/team plan.md': BRIEF, 'plan.md': 'other' } },
+    BRIEF,
+    'sent',
+  ],
+  [
+    'never reads the last part of a backticked name',
+    { prompt: 'Read `docs/team plan.md`', files: { 'plan.md': 'other' } },
+    null,
+    'not-found',
+  ],
+  [
+    'finds a name in the middle of a long prompt',
+    { prompt: `${'word '.repeat(300)}Read docs/brief.md and do it. ${'word '.repeat(300)}` },
+    BRIEF,
+    'sent',
+  ],
+  [
+    'never reads the tail of a path cut by the prompt limit',
+    {
+      prompt: 'Please read docs/plan.md',
+      profile: { context: { sendNamedFile: true, maxTextChars: 19 } },
+      files: { 'plan.md': 'other' },
+    },
+    null,
+    'not-found',
+  ],
+  ['reads a mention with a line range', { prompt: 'Do @docs/brief.md#L5-10' }, BRIEF, 'sent'],
+  ['is not recorded as sent when the network policy blocks it', { answer: 'blocked' }, BRIEF, 'not-asked'],
   ['reads nothing for a prompt no person typed', { origin: 'task-notification' }, null, undefined],
   ['reads nothing for a command', { prompt: '/review docs/brief.md' }, null, undefined],
   [
@@ -114,11 +178,17 @@ for (const [name, input, sent, brief] of [
     const result = await turn(input);
     assert.equal(result.sent, sent);
     assert.equal(result.row.brief, brief);
-    assert.equal(result.row.briefChars, sent?.length);
+    assert.equal(result.row.briefChars, brief === 'sent' ? sent.length : undefined);
     // A typed prompt's document that the classifier did not see is never `micro`.
-    assert.equal(result.row.cls, sent || input.origin ? 'micro' : 'low');
+    // The row keeps the classifier's own answer.
+    assert.equal(result.row.cls, input.answer ? null : 'micro');
+    // With nothing to record, or a refused name, the project's files are not read at all.
+    if (brief === undefined || brief === 'path')
+      assert.deepEqual(
+        result.read.filter((path) => path.startsWith(`${ROOT}/`) && !path.includes('/.claude/')),
+        [],
+      );
     if (input.local) assert.match(result.h.view().projectError, /router\.local\.json.*invalid or unsupported/);
-    if (brief !== 'sent') assert.ok(!result.read.some((path) => path.endsWith('secrets.yaml')));
     assert.doesNotMatch(JSON.stringify(result.row), /brief\.md|retry loop|xxx/);
   });
 }
@@ -127,6 +197,11 @@ for (const [name, input, tier] of [
   ['names no file', { prompt: 'Show the branch, e.g. main.' }, 'micro'],
   ['names code and configuration only', { profile: {}, prompt: 'Fix lib/a.mjs and package.json' }, 'micro'],
   ['is from Remote Control and names a document', { origin: 'bridge' }, 'low'],
+  [
+    'names the file it sent in two spellings',
+    { prompt: 'Read docs/brief.md, tick brief.md and /fixture/project/docs/brief.md' },
+    'micro',
+  ],
   [
     'sends a code file and names a document besides',
     { prompt: 'Fix lib/a.mjs as docs/brief.md says', files: { 'lib/a.mjs': 'x', 'docs/brief.md': BRIEF } },
@@ -151,6 +226,34 @@ test('a classified subagent spawn keeps `micro` for a document it names', async 
     parentModel: 'claude-opus-5-6',
   });
   assert.equal(sent.model, 'claude-haiku-5-5');
+});
+
+test('the file read spends the classifier deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const slept = [];
+  await turn({
+    setup: (h) => {
+      const read = h.$.fs.read;
+      h.$.fs.read = async (path) => {
+        if (path.endsWith('brief.md')) t.mock.timers.tick(300);
+        return read(path);
+      };
+      const sleep = h.$.clock.sleep;
+      h.$.clock.sleep = (ms, options) => {
+        slept.push(ms);
+        return sleep(ms, options);
+      };
+    },
+  });
+  const { timeoutMs } = loadConfig().classifiers.jev;
+  assert.deepEqual(slept, [500, timeoutMs - 300]);
+});
+
+test('a review counts micro as low for a document it did not read', async () => {
+  const { rows, h } = await turn({ profile: { policy: { reviewEveryRequests: 1 } }, continuations: 3 });
+  const review = rows.find((row) => row.kind === 'review');
+  assert.deepEqual([review.cls, review.reason], ['micro', 'same-tier']);
+  assert.ok(h.requests.every((request) => request.effort === 'high'));
 });
 
 test('the enough-context answer is recorded and never moves the route', async () => {
@@ -180,6 +283,14 @@ test('only the classifiers that take another question in one request are asked i
   assert.match(asked.openai, /"type":"predicate","name":"enough"/);
   assert.doesNotMatch(asked.ollama, /enough context/);
   assert.match(asked.ollama, /retry loop/);
+});
+
+test('a replay trace keeps the classifier answer beside the one that routed', async () => {
+  const { h } = await turn({ profile: { routingEngine: 'shadow' } });
+  const [{ advice }] = traceOf(h)
+    .events.flatMap((event) => event.operations ?? [])
+    .filter((operation) => operation.advice);
+  assert.deepEqual([advice.choice, advice.own.choice], ['low', 'micro']);
 });
 
 test('a file is named by its extension, without the punctuation and line number around it', () => {

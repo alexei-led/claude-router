@@ -100,6 +100,7 @@ import {
 } from '../lib/decisions.mjs';
 import {
   activityDetailLines,
+  classifierSent,
   classifierStatus,
   classifierTimed,
   GATEWAY_CLEANUP,
@@ -154,7 +155,7 @@ import {
   readHold,
   releaseHold,
 } from '../lib/failover.mjs';
-import { EXCERPT_CHARS, NAMED_FILE_MAX_BYTES, namedFiles, unreadDocument } from '../lib/handoff.mjs';
+import { classifierReading, EXCERPT_CHARS, NAMED_FILE_MAX_BYTES, namedFiles, unreadDocument } from '../lib/handoff.mjs';
 import { heldCause, heldRows, holdsText, holdText, releaseRow } from '../lib/holds.mjs';
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
@@ -316,7 +317,8 @@ const BRIEF_READ_MS = 500;
 const NAMED_FILES_TRIED = 4;
 // A person's own typed prompt. Only its named document counts as a brief the classifier may have missed.
 const TYPED_ORIGINS = ['composer', 'bridge'];
-// A slash command's own text, or the echo Claude Code makes of it: its file is the command's argument, not a brief.
+// A slash command's own text, or the echo Claude Code makes of it: its file is never sent, though a document it names
+// still counts as unread.
 const COMMAND_PROMPT = /^\s*(?:<command-|\/[\w:-]+(?:\s|$))/;
 
 /** The values of `keys`, in order, read STORE_SLICE at a time. */
@@ -381,8 +383,9 @@ function createRouter(options) {
     // clients of their own (reviewClientOf, spawnClientOf).
     clients: new Map(),
     prompts: new Map(),
-    // The excerpt of the file each turn's prompt names (namedBrief), with the name it had there, in memory only.
-    turnBriefs: new Map(),
+    // The files each turn's prompt names, read from its full text, and the excerpt sent of one (namedBrief), with its
+    // path in the project. In memory only.
+    turnFiles: new Map(),
     decisions: new Map(),
     // Where each turn's prompt came from (originKind), matched at turn.start: the submission running its prompt.submit
     // (`submitting`), else the oldest queued one with the turn's text (`origins`, queueOrigin).
@@ -2700,7 +2703,7 @@ function prepareActivity($, router, wire, start, decision) {
       mode: routingMode.mode,
       modeSource: routingMode.source,
       origin,
-      classified: advice?.choice ?? null,
+      classified: classifierReading(advice)?.choice ?? null,
       ...(episodePolicy(cfg)
         ? { episode: decision.auto?.targetReason === 'episode', discovery: decision.auto?.targetReason === 'session' }
         : {}),
@@ -2801,6 +2804,7 @@ async function decideTurn($, router, e, signal, step) {
               currentStep: router.progressNotes.get(e.turnId) ?? promptFacts.prompt,
             },
             origin,
+            router.turnFiles.get(e.turnId)?.names,
           );
     keepBrief(router, e.turnId, result);
     // The wait for advice alone, comparable with the activity probe's p95; the routing after it is not the classifier's.
@@ -2929,8 +2933,8 @@ async function decideTurn($, router, e, signal, step) {
             error: result.error,
             health: healthOf(clientOf(router, cfg.classifier), cfg.classifier),
             adviceMs,
-            adviceChoice: result.advice?.choice ?? null,
-            probabilities: result.advice?.probabilities ?? null,
+            adviceChoice: classifierReading(result.advice)?.choice ?? null,
+            probabilities: classifierReading(result.advice)?.probabilities ?? null,
             estimate: selected.decision.estimate ?? null,
             activityChoice: activity.predicted,
             activityProbabilities: result.advice?.activity?.probabilities ?? null,
@@ -3139,8 +3143,8 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
     if (cfg.classifier === router.config.classifier)
       await choiceView($, router, assessment.wire, {
         comparison: selected.decision.comparison,
-        adviceChoice: advice.choice ?? null,
-        probabilities: advice.probabilities ?? null,
+        adviceChoice: classifierReading(advice).choice ?? null,
+        probabilities: classifierReading(advice).probabilities ?? null,
         estimate: selected.decision.estimate ?? null,
         activityChoice: advice.activity?.choice ?? null,
         activityProbabilities: advice.activity?.probabilities ?? null,
@@ -3181,8 +3185,12 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
         turns: facts.turns,
         activeGoal: router.turnGoals.get(e.turnId)?.goal,
         currentStep: currentStepText(messages, facts.prompt, cfg.context.maxTextChars),
-        fileExcerpt: router.turnBriefs.get(e.turnId)?.text,
-        unreadBrief: unreadBriefOf(router.turnOrigins.get(e.turnId), facts.prompt, router.turnBriefs.get(e.turnId)),
+        fileExcerpt: router.turnFiles.get(e.turnId)?.brief?.text,
+        unreadBrief: unreadBriefOf(
+          router.turnOrigins.get(e.turnId),
+          router.turnFiles.get(e.turnId)?.names ?? [],
+          router.turnFiles.get(e.turnId)?.brief,
+        ),
         signal: job.controller.signal,
       })
       .then((answer) => {
@@ -3539,6 +3547,8 @@ async function startTurn($, router, e) {
   const sessionId = await $.session.id();
   // A turn started meanwhile owns the goal; this turn still asks the classifier about its own prompt.
   router.prompts.set(e.turnId, text);
+  // Before the prompt is clipped: a cut path can name another file.
+  router.turnFiles.set(e.turnId, { names: namedFiles(stripReminders(e.text)) });
   if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, e.text);
   if (router.goalEpoch !== epoch || router.goalTurnId !== e.turnId) return;
   const previous = router.goal?.sessionId === sessionId ? router.goal.text : null;
@@ -3627,9 +3637,9 @@ function clearGoal(router) {
   router.progressNotes.clear();
 }
 
-async function askTurnClassifier($, router, cfg, credentials, asked, signal, goal, origin) {
+async function askTurnClassifier($, router, cfg, credentials, asked, signal, goal, origin, names = []) {
   const started = Date.now();
-  const brief = credentials.missing ? null : await namedBrief($, cfg, router, asked.prompt, origin);
+  const brief = credentials.missing ? null : await namedBrief($, cfg, router, asked.prompt, origin, names);
   // The file read spends the classifier's own deadline, so the turn waits no longer for it.
   const entry = activeClassifier(cfg);
   const timeoutMs = brief ? Math.max(1, entry.timeoutMs - (Date.now() - started)) : entry.timeoutMs;
@@ -3642,19 +3652,20 @@ async function askTurnClassifier($, router, cfg, credentials, asked, signal, goa
     ...asked,
     ...goal,
     fileExcerpt: brief?.text,
-    unreadBrief: unreadBriefOf(origin, asked.prompt, brief),
+    unreadBrief: unreadBriefOf(origin, names, brief),
     signal,
   });
   if (!brief) return result;
-  // A client that refused to ask sent nothing.
-  return { ...result, brief: ['busy', 'paused', 'cancelled'].includes(result.error) ? { reason: 'not-asked' } : brief };
+  // A refused or blocked request sent nothing.
+  return { ...result, brief: classifierSent(result.error) ? brief : { reason: 'not-asked' } };
 }
 
-const unreadBriefOf = (origin, prompt, brief) => TYPED_ORIGINS.includes(origin) && unreadDocument(prompt, brief?.name);
+const unreadBriefOf = (origin, names, brief) => TYPED_ORIGINS.includes(origin) && unreadDocument(names, brief?.path);
 
 // A review of the turn reads the same excerpt, so it judges with no less than the choice did.
 function keepBrief(router, turnId, result) {
-  if (result.brief?.text) router.turnBriefs.set(turnId, result.brief);
+  const files = router.turnFiles.get(turnId);
+  if (files && result.brief?.text) files.brief = result.brief;
 }
 
 function currentConsultRoute(cfg, loop, e) {
@@ -4012,6 +4023,7 @@ async function earlyConsult($, router, e, next, kind) {
       currentStep: facts.prompt,
     },
     kind,
+    namedFiles(stripReminders(e.text)),
   );
   if (!live()) return null;
   const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
@@ -4111,6 +4123,16 @@ async function readProjectText($, root, path, limit) {
   return { text };
 }
 
+// Whether no file is there. A failed look is not absence: only a listing shows that (projectEntry, which throws else).
+async function projectFileMissing($, root, path) {
+  let dir = root;
+  for (const name of path.split('/')) {
+    if (!(await projectEntry($, dir, name))) return true;
+    dir = projectPath(dir, name);
+  }
+  return false;
+}
+
 // The first named file that exists, checked as the consultant checks its files. A refused one is not passed over for
 // the next: then no excerpt goes out.
 async function readNamedFile($, router, names) {
@@ -4120,25 +4142,21 @@ async function readNamedFile($, router, names) {
   for (const name of names) {
     const path = pathOf(name);
     if (!path) return { reason: 'path' };
-    let file;
-    try {
-      file = await readProjectText($, root, path, NAMED_FILE_MAX_BYTES);
-    } catch {
-      continue;
-    }
+    if (await projectFileMissing($, root, path)) continue;
+    const file = await readProjectText($, root, path, NAMED_FILE_MAX_BYTES);
     if (file.text === undefined) return file;
     if (!file.text) return { reason: 'empty' };
     if (!consultFileText(file.text)) return { reason: 'content' };
-    return { text: file.text.slice(0, EXCERPT_CHARS), name };
+    return { text: file.text.slice(0, EXCERPT_CHARS), path };
   }
   return { reason: 'not-found' };
 }
 
-// What the classifier gets of the file a composer prompt names: `{ text, name }`, `{ reason }` why nothing, or null when the
+// What the classifier gets of the file a composer prompt names: `{ text, path }`, `{ reason }` why nothing, or null when the
 // setting is off, the prompt is a command or from elsewhere, or it names no file. The read never outlives its budget.
-async function namedBrief($, cfg, router, prompt, origin) {
+async function namedBrief($, cfg, router, prompt, origin, named) {
   if (!cfg.context.sendNamedFile || origin !== 'composer' || COMMAND_PROMPT.test(prompt)) return null;
-  const names = namedFiles(prompt).slice(0, NAMED_FILES_TRIED);
+  const names = named.slice(0, NAMED_FILES_TRIED);
   if (!names.length) return null;
   const timer = new AbortController();
   const budget = Math.min(BRIEF_READ_MS, activeClassifier(cfg).timeoutMs / 2);
@@ -5853,7 +5871,7 @@ async function endSession($, router) {
   router.decisions.clear();
   clearGoal(router);
   router.prompts.clear();
-  router.turnBriefs.clear();
+  router.turnFiles.clear();
   router.turnOrigins.clear();
   router.progressNotes.clear();
   router.turnDecisions.clear();
@@ -7476,7 +7494,7 @@ async function completeTurn($, router, e) {
         await updateView($, router, { phase: mode === 'manual' ? 'manual' : 'ready', reason: 'interrupted' });
     }
     router.prompts.delete(e.turnId);
-    router.turnBriefs.delete(e.turnId);
+    router.turnFiles.delete(e.turnId);
     for (const key of router.decisions.keys()) if (key.includes(`:${e.turnId}:`)) router.decisions.delete(key);
     router.turnActivities.delete(e.turnId);
     await settleConsults($, router, e).catch(() => {});
