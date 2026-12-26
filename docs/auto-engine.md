@@ -138,7 +138,7 @@ A target reason says what narrowed the choice:
 
 A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than the model of every remaining rated route, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise, and when a rated model declares no `strength`, the highest rated route stands.
 
-A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore lists the models holds took away (`displaced`, model ids). At the first turn start that can run one of them again, the classic target decides, not effort-first. If that target is one of them, the move is `reentry`, without demand votes, and its id leaves the list. A model that is still held stays listed. Later steps of a turn never make this return.
+A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore lists the models holds took away (`displaced`, model ids). At the first turn start that can run one of them again, the classic target decides, not effort-first. If that target is one of them, the move is `reentry`, without demand votes, and its id leaves the list. A model that is still held stays listed, also over a compaction, a pinned turn and an answer from a Claude Code fallback; an upgrade, a downgrade or a change of mode or engine clears the list. Later steps of a turn never make this return.
 
 The list is dropped when any other move than `forced` or this return is accepted, and on a mode change. A tier pin or a keyword lasts one turn and keeps it. A model that is running again leaves it, so a later effort change goes through the usual gates.
 
@@ -293,7 +293,7 @@ Normally, `same-route` accepts the new demand without a switch. In effort-first 
 | Event | Effect |
 | --- | --- |
 | First decision of a history | Demand starts at `baselineTier`. Routed demand starts at the current route's capability, or at the baseline if it is unrated |
-| Compaction, rewind or `/clear` | The state starts over. A compaction or rewind keeps a running pin's saved route |
+| Compaction, rewind or `/clear` | The state starts over, except the list of models that holds took away. A compaction or rewind keeps a running pin's saved route |
 | Engine change or `/router off` | The state is dropped. The cache observations stay |
 | Claude Code's fallback | Only a reply that identifies the responding model can replace the current route. An unanswered request does not replace it, even after a history reset |
 | Hot reload | Compatible state survives. A change of `autoPolicy` resets demand and votes. Physical observations stay. Startup does not run again. |
