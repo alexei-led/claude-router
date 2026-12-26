@@ -259,3 +259,21 @@ test('other built-in presets leave all capabilities unknown', () => {
     }
   }
 });
+
+// A preset's own `max` routes belong to its models: another family under the same alias does not inherit them.
+for (const [id, written, high, code] of [
+  ['deepseek-flash[1m]', {}, 'max', 'max'],
+  ['glm-5.4[1m]', {}, 'max', 'max'],
+  ['gpt-6.2-sol', {}, 'xhigh', 'xhigh'],
+  ['gpt-6.2-sol', { high: { effort: 'max' } }, 'max', 'xhigh'],
+])
+  test(`a DeepSeek preset running ${id} with ${JSON.stringify(written)} routes high at ${high}`, () => {
+    const config = loadConfig({
+      provider: 'deepseek',
+      userFile: { models: { flash: { id, efforts: ['low', 'high', 'xhigh', 'max'] } }, routes: written },
+    });
+    assert.deepEqual(
+      [resolveRoute(config, 'high').effort, resolveRoute(config, 'medium', 'code').effort],
+      [high, code],
+    );
+  });

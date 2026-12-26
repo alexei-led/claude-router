@@ -70,6 +70,11 @@ test('quality at max effort moves to the tier above, and high stays at the top',
   assert.deepEqual(modeRoute(config, 'quality', 'medium'), r('opus', 'xhigh'));
   const top = loadConfig({ userFile: { routes: { high: { model: 'opus', effort: 'max' } } } });
   assert.deepEqual(modeRoute(top, 'quality', 'high'), r('opus', 'max'));
+  // A `max` route the person wrote on the tier above is theirs to run.
+  for (const medium of [r('sonnet', null), r('opus', 'xhigh')]) {
+    const above = loadConfig({ userFile: { routes: { medium, high: r('opus', 'max') } } });
+    assert.deepEqual(modeRoute(above, 'quality', 'medium'), r('opus', 'max'), `${medium.model} ${medium.effort}`);
+  }
 });
 
 test('cost takes a cheaper model below only when it is cheaper per turn, keeps high on its model, never goes to micro', () => {
