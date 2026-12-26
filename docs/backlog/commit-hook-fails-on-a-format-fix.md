@@ -11,3 +11,6 @@ check without `--write`, or a second run on the fixed file, is clean: the warnin
 
 The fixed file is left unstaged, so the next commit needs `git add` first. Running `biome check --write` without
 `--error-on-warnings` and then a plain `biome check --error-on-warnings` would avoid both.
+
+The same happened on 2026-12-26 with `test/hook-failover.test.mjs`: the fixing run reported
+`lint/nursery/useAwaitThenable` on an untouched line, and the plain check of the formatted file was clean.
