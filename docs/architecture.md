@@ -578,7 +578,7 @@ The next advised turn starts from the session model.
 | `availability` | `model_not_found` | Model | 60 minutes |
 
 - An `availability` hold doubles with each failed retry, up to 60 minutes. A reply from the model ends the streak.
-- Other errors hold nothing, because another model does not help. So does a `server_error` whose text shows a sleep, a lost or refused connection, DNS or TLS (`localFailure` in `lib/failover.mjs`).
+- Other errors hold nothing, because another model does not help. So does a `server_error` whose text shows a sleep, a lost or refused connection, DNS or TLS (`localFailure` in `lib/failover.mjs`). It also undoes the model hold that a retry in the same turn renewed, unless the stand-in answered (`undoRenewedHold`).
 - A text that names a plan window is never read as a spend limit.
 - A model hold lives in `loop.held`. An account hold lives in `$.store`, so every session sees it from its next turn.
 - A reply from a held account ends its hold.
