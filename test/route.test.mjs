@@ -823,6 +823,66 @@ test('an escalation a hold turned away still escalates on the same failure once 
   assert.deepEqual([after.decision.tier, after.decision.model, after.decision.reason], ['medium', OPUS, 'escalation']);
 });
 
+test('a failure no stronger route can use is followed by no downgrade until a check passes', () => {
+  const failure = "Exit code 1\nnot ok 1 - login\n  error: 'unauthorized'\n";
+  const failed = [
+    user('fix the tests'),
+    assistant('running', ['Bash']),
+    toolResult(failure, { isError: true }),
+    assistant('editing', ['Edit']),
+    toolResult('ok'),
+    assistant('running again', ['Bash']),
+    toolResult(failure, { isError: true }),
+  ];
+  const check = { type: 'tool_use', id: 'check', name: 'Bash', input: { command: 'npm test' } };
+  const passed = [
+    ...failed,
+    { role: 'assistant', content: [check] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'check', content: 'ok' }] },
+  ];
+  const activityOf = (choice) => choice && { activity: { choice, probabilities: { [choice]: 0.95 } }, sameGoal: 'no' };
+  const top = { model: 'opus', effort: 'xhigh' };
+  const sonnet = { model: 'sonnet', effort: 'high' };
+  const tiers = loadConfig({ userFile: { routes: { medium: top, high: top } } });
+  const rebased = loadConfig({ userFile: { routes: { medium: sonnet, high: sonnet } } });
+  const cheap = { ...GLM, billing: 'plan', strength: 5 };
+  const stronger = loadConfig({
+    userFile: {
+      models: { cheap },
+      routes: { medium: top, high: top },
+      activities: { code: { medium: { model: 'cheap' } } },
+    },
+  });
+  for (const [name, config, choice, messages, expected, activity] of [
+    ['a tier', tiers, 'low', failed, ['medium', OPUS, 'downgrade-held']],
+    ['the tier’s own cheaper route', rebased, 'medium', failed, ['medium', OPUS, 'downgrade-held']],
+    ['a tier after a passed check', tiers, 'low', passed, ['low', 'claude-haiku-5-5', 'downgrade']],
+    ['a stronger route that costs less', stronger, 'medium', failed, ['medium', GLM.id, 'activity-up'], 'code'],
+  ]) {
+    const loop = {
+      ...emptyLoop(config, OPUS),
+      lastRoute: 'medium',
+      route: top,
+      requests: 10,
+      historyMeasured: false,
+      switchedAt: { requests: 0, messageCount: 0, historyCursor: 0, cursorDomain: 'normalized' },
+    };
+    const facts = nativeFacts(config, loop, { ...context, messages });
+    assert.ok(facts.failure, name);
+    const { decision } = chooseRoute(
+      config,
+      loop,
+      input(
+        loop,
+        { facts, advice: { ...adviceOf(choice, { [choice]: 0.97 }), ...activityOf(activity) }, nativeModel: OPUS },
+        config,
+      ),
+    );
+    assert.deepEqual([decision.tier, decision.model, decision.reason], expected, name);
+    assert.equal(decision.state.escalatedSignature, null, `${name}: the failure stays for a stronger route`);
+  }
+});
+
 // Sonnet ran medium before a mode change made the configured medium route Opus; no classifier answer moves it.
 test('a route kept apart from its tier’s configured route keeps running unless it is held', () => {
   for (const [held, expected] of [
@@ -994,6 +1054,58 @@ test('a chain skips a target that cannot run this turn, to the next one', () =>
       assert.deepEqual([decision.model, decision.fallback], ['claude-sonnet-5-6', { from: 'opus', step: 2, of: 2 }]);
     },
   ));
+
+// Between two steps of a turn with images: a held text-only model takes its chain, and a session model that reads no
+// images does not take the turn while a tier can.
+test('a move between two steps keeps the held model’s chain and the images readable', () => {
+  const blind = { ...GLM, imageInput: false };
+  const haiku = 'claude-haiku-5-5';
+  const running = (config, alias, tier, extra = {}) => ({
+    ...emptyLoop(config, OPUS),
+    decision: { tier, activity: null, model: config.models[alias].id, route: { model: alias, effort: null } },
+    ...extra,
+  });
+  const held = { [GLM.id]: { error: 'overloaded', until: now + 300_000 } };
+  const chain = chained({
+    models: { glm: blind },
+    fallbacks: { glm: ['haiku'] },
+    routes: { medium: { model: 'glm' } },
+  });
+  const small = chained({
+    models: { glm: blind, haiku: { contextWindow: 200_000 } },
+    fallbacks: { glm: ['sonnet'] },
+    routes: { low: { model: 'haiku' }, medium: { model: 'glm' }, high: { model: 'glm' } },
+  });
+  const native = chained({ models: { glm: blind } });
+  for (const [name, config, loop, change, expected] of [
+    ['a held text-only model', chain, running(chain, 'glm', 'medium', { held }), {}, [haiku, 'model-held']],
+    [
+      'a window outgrown onto a held tier',
+      small,
+      running(small, 'haiku', 'low', { held }),
+      { contextTokens: 170_000 },
+      ['claude-sonnet-5-6', 'model-held'],
+    ],
+    [
+      'a model that left availableModels',
+      native,
+      running(native, 'opus', 'high'),
+      { nativeModel: GLM.id, availableModels: [GLM.id, haiku] },
+      [haiku, 'model-unavailable'],
+    ],
+  ]) {
+    const { decision } = continueRoute(config, loop, {
+      nativeModel: OPUS,
+      contextTokens: 10_000,
+      contextKnown: true,
+      effort: 'medium',
+      hasImages: true,
+      now,
+      ...change,
+    });
+    assert.deepEqual([decision.model, decision.reason], expected, name);
+  }
+});
 
 test('a chain skips a smaller window while the context is unmeasured', () => {
   const small = chained({

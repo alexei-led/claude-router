@@ -205,6 +205,8 @@ A checkpoint is one of these:
 
 A failed check blocks every shortcut. A check piped into another command, followed by `;` or `|| true`, or sent to the background does not count. Newer edits, shell writes or delegation cancel earlier success. If the transcript cannot be read, or a compaction or rewind invalidated the cursor, the move stays held.
 
+A repeated failure that no higher tier can answer holds a `table` move down in the same way, on a new task too, until the dwell and a checkpoint. The failure stays unused, so a later activity can still escalate on it.
+
 While a move waits, the band says why: `… cheaper after a check`, or `= fits` for an activity that stays. A move up shows as `↑ code`, a move down as `↓ ops`.
 
 A pinned turn does not move. The next turn starts from the route the last turn ended on. These thresholds are not tuned on data.

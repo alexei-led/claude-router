@@ -256,7 +256,7 @@ Rules that the chart does not show:
 - **Cell and route.** A cell is a tier and an activity. The route is the tier's base route with the activity's override on top. Two cells with the same model and effort never switch.
 - **Route in use.** The loop keeps the route that the last decision ran (`loop.route`). A mode change or a route edit reaches the request only through a gate.
 - **Route order.** `compareRoutes` orders by declared `strength`, then by effort. A pair that it cannot order counts as a move up, so it needs evidence.
-- **Escalation** tries the first higher tier with a history-compatible route that is stronger than the running one or is a different request that cannot be ordered against it. It consumes the failure, clears votes and starts the hold on an escalation or at the top tier, where no higher tier exists (`escalation-exhausted`). Later stays in that hold use `hold-exhausted`. Below the top tier, a failure without a target stays unused so a later activity or compatible history can still escalate.
+- **Escalation** tries the first higher tier with a history-compatible route that is stronger than the running one or is a different request that cannot be ordered against it. It consumes the failure, clears votes and starts the hold on an escalation or at the top tier, where no higher tier exists (`escalation-exhausted`). Later stays in that hold use `hold-exhausted`. Below the top tier, a failure without a target stays unused so a later activity or compatible history can still escalate. While it is unused, a cheaper tier or route waits for `facts.downAllowed`, on a new goal too (`downgrade-held`).
 - **Cash gate.** It blocks a cold write above `cashCapUsd` to a `credits` model. A blocked upgrade or escalation goes to the strongest plan tier, if that tier is above the current one.
 - **First reply.** Before the history has a measured reply, there is no cache to protect. One vote is enough.
 - **Keyword.** The classifier still answers. The keyword then moves the tier or effort past the switching gates, but not past the fit checks. It serves one turn.
@@ -308,6 +308,8 @@ Each later step of a turn runs these in order:
 1. **Review answer.** If a background review answered, `chooseRoute` runs on it as same-task advice. An answer about a replaced history is dropped.
 2. **Observed move.** `observedMove` can take a stronger route for the observed work. Only the cash gate and the fit checks can stop it.
 3. **Fit.** `continueRoute` keeps the route unless the context, images, model list or a hold rules it out.
+
+When a tool returns an image, a running model that cannot read it moves to the strongest tier that can. A held model takes its stand-in instead, so its `fallbacks` chain and `cashCapUsd` still apply. Where the turn would go to the session's model and that model cannot read the images, a tier that can takes the turn.
 
 Pinned and keyword turns skip steps 1 and 2. An outage turn skips all three. With `auto`, `continueProposal` replaces steps 2 and 3.
 
