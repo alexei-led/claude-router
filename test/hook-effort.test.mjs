@@ -961,6 +961,10 @@ const model = 'claude-sonnet-5-6';
 async function queuePrompt(h, submitted, delivered = submitted) {
   const text = 'Also check the logs.';
   await h.submit({ text, turnId: 't1', wait: false, origin: { kind: submitted } });
+  await deliver(h, delivered, text);
+}
+
+async function deliver(h, delivered, text) {
   const content = [{ type: 'text', text: `The user sent a new message while you were working:\n${text}` }];
   const message = { type: 'attachment', name: 'queued_command', role: 'user', content };
   await h.event('session.append', { door: 'delivery', origin: { kind: delivered }, message, uuid: 'u1' });
@@ -1005,6 +1009,14 @@ test('on a 5.x Claude model a tool step keeps the effort the turn began with, an
   assert.deepEqual(replayTable(traceOf(h)).mismatches, []);
 });
 
+// The host facts of a session whose efforts are stated per message, which a trace does not hold.
+const perMessageSide = (trace) =>
+  Object.fromEntries(
+    trace.events
+      .filter((e) => e.type === 'request')
+      .map((e) => [e.seq, e.operations.map(() => ({ effortPerMessage: true, learned: { models: {} } }))]),
+  );
+
 test("a person's queued prompt takes the new effort, and the later tool steps and the replay keep it", () =>
   eachRow(
     [
@@ -1028,18 +1040,67 @@ test("a person's queued prompt takes the new effort, and the later tool steps an
       assert.deepEqual(table.mismatches, []);
       // Both replay arms start the turn at medium and rank xhigh from the third step on.
       const replayed = taken ? ['medium', 'medium', 'xhigh', 'xhigh'] : Array(4).fill('medium');
-      const side = Object.fromEntries(
-        trace.events
-          .filter((e) => e.type === 'request')
-          .map((e) => [e.seq, e.operations.map(() => ({ effortPerMessage: true, learned: { models: {} } }))]),
-      );
-      for (const rows of [replayAuto(trace, table.rows), replayEffortFirst(trace, side).rows])
+      for (const rows of [replayAuto(trace, table.rows), replayEffortFirst(trace, perMessageSide(trace)).rows])
         assert.deepEqual(
           rows.map((row) => row.pair.effort),
           replayed,
         );
     },
   ));
+
+test('one SDK prompt lifts the hold once: a later notice with its text keeps the effort', async () => {
+  const h = harness(JEV_KEY);
+  h.version(WIRE_EFFORT_FROM);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', mode: 'quality' }));
+  h.model(model);
+  answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.9, code: 0.1 }, 'execute'));
+  await start(h);
+  await drain(h.step({ ...step, model }));
+  await queuePrompt(h, 'sdk', 'unclassified');
+  await drain(h.step({ ...step, model, index: 1, messageCount: 3 }));
+  h.messages(async () => [user('Fix it.'), assistant('fixing', ['Edit']), toolResult('ok')]);
+  await deliver(h, 'unclassified', 'A teammate wrote: Also check the logs.');
+  await drain(h.step({ ...step, model, index: 2, messageCount: 5 }));
+  const efforts = h.requests.map((r) => r.effort);
+  assert.equal(efforts[2], efforts[1]);
+  assert.equal(h.loop().decision.effort, efforts[1]);
+});
+
+test('morethink moves the effort once, also when a queued prompt ends the hold in the middle of the turn', async () => {
+  const opus = { capability: { low: 2, medium: 2, high: 2, xhigh: 3 } };
+  const run = async (engine) => {
+    const h = harness(JEV_KEY);
+    h.version(WIRE_EFFORT_FROM);
+    h.files.set(CONFIG, JSON.stringify({ ...engine, models: { opus } }));
+    h.model('claude-opus-5-6');
+    answering(h, jevResponse('medium', { medium: 1 }, 1, { code: 1 }, 'produce'));
+    await h.event('session.start', { cwd: '/fixture' });
+    await h.event('turn.start', { turnId: 't1', text: 'morethink solve the task' });
+    for (const index of [0, 1, 2, 3]) {
+      if (index === 2) await queuePrompt(h, 'composer');
+      await drain(h.step({ ...step, model: 'claude-opus-5-6', index, messageCount: 1 + 2 * index }));
+    }
+    await h.event('turn.complete', { turnId: 't1' });
+    return h;
+  };
+  const once = (efforts, name) => assert.deepEqual(efforts, Array(4).fill('high'), name);
+  for (const autoPolicy of ['effort-first', 'classic']) {
+    const h = await run({ routingEngine: 'auto', autoPolicy });
+    once(
+      h.requests.map((r) => r.effort),
+      autoPolicy,
+    );
+  }
+  const trace = traceOf(await run({ routingEngine: 'shadow' }));
+  once(
+    replayAuto(trace, replayTable(trace).rows).map((row) => row.pair.effort),
+    'replay of classic',
+  );
+  once(
+    replayEffortFirst(trace, perMessageSide(trace)).rows.map((row) => row.pair.effort),
+    'replay of effort-first',
+  );
+});
 
 test('an observed move that only strengthens the effort is not announced when the wire keeps the old one', async () => {
   const h = harness(JEV_KEY);

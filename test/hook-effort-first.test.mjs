@@ -733,6 +733,21 @@ test('a turn known only as handed back to Claude Code stays native on an index-z
   assert.deepEqual([suspended, model, effort], [true, undefined, undefined]);
 });
 
+test('a queued prompt on a turn handed back to Claude Code updates the effort its tool steps keep', async () => {
+  const h = fixture();
+  await start(h);
+  await drain(h.step(step, { stopReason: null, usage: null }));
+  assert.equal(h.loop().suspended, true);
+  const before = h.state.get('loops:first').value;
+  const content = [{ type: 'text', text: 'The user sent a new message while you were working:\nAlso the logs.' }];
+  const message = { type: 'attachment', name: 'queued_command', role: 'user', content };
+  await h.event('session.append', { door: 'delivery', origin: { kind: 'composer' }, message, uuid: 'u1' });
+  const queued = { ...tool, effort: 'low' };
+  await drain(h.step(queued));
+  assert.deepEqual(h.requests.at(-1), queued);
+  assert.deepEqual(h.state.get('loops:first').value, { ...before, model: queued.model, effort: 'low' });
+});
+
 test('a first turn left to Claude Code does not use up the startup route', async () => {
   const h = fixture({ mode: 'quality' });
   await start(h);

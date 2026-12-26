@@ -276,7 +276,7 @@ for (const [name, update, move, accepted] of [
 
 // Whole turns, because a rule that is right for one decision can leave a state that blocks the next one.
 const on = (activity, level, p = 0.99, extra = {}) => {
-  const other = level === 'high' ? 'medium' : 'high';
+  const other = { high: 'medium', medium: 'low', low: 'micro' }[level];
   const signal = advice(level, { [level]: p, [other]: 1 - p }, { continuation: 1 });
   return {
     activity,
@@ -332,6 +332,41 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
       on('docs', 'medium'),
       on('docs', 'medium'),
     ],
+  },
+  {
+    name: 'hard new work adds up below the bar at a large context',
+    models: { sonnet: { medium: by(3, 2) }, opus: { xhigh: 3 } },
+    contextTokens: 600_000,
+    from: { model: 'sonnet', effort: 'medium' },
+    to: high,
+    turns: [on('code', 'high'), on('docs', 'high', 0.84), on('docs', 'high', 0.84)],
+  },
+  {
+    name: 'new work that needs a stronger route is no downgrade, although its demand is lower',
+    models: { sonnet: { xhigh: by(3, 1) }, opus: { medium: 2, xhigh: 3 } },
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: low,
+    turns: [on('code', 'high'), ...Array(3).fill(on('docs', 'medium', 0.99, { facts: { downAllowed: false } }))],
+  },
+  {
+    name: 'a drop outlives an easy answer on the return from a fallback',
+    models: { sonnet: { low: 1, medium: 2, xhigh: 3 } },
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: { model: 'sonnet', effort: 'low' },
+    turns: [
+      on('code', 'low', 0.99, closed),
+      on('code', 'low', 0.99, { incumbentOrigin: 'external-fallback' }),
+      on('code', 'low'),
+    ],
+  },
+  {
+    name: 'an answer counted for one demand does not count for a higher one',
+    models: { sonnet: { low: by(1, 2) }, opus: { xhigh: 3 } },
+    contextTokens: 600_000,
+    state: initialAutoState({ demand: 1 }),
+    from: { model: 'sonnet', effort: 'low' },
+    to: { model: 'sonnet', effort: 'low' },
+    turns: [on('code', 'medium', 0.84), on('docs', 'medium', 0.84, { continuation: true }), on('docs', 'high', 0.84)],
   },
   {
     name: 'hard answers add up across a review on a held tool step',

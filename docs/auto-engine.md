@@ -238,19 +238,19 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
 | 7 | A [hold ended](#a-held-model), and the target is a model a hold took away | `reentry` | `upgrade-pending` |
 | 8 | First routed decision of the history | `startup` | `upgrade-pending` |
-| 9 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
+| 9 | Demand is above the routed demand, or the [current route falls short](#move-reasons) | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
 | 10 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
 | 11 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
 | 12 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
-| 13 | The target is stronger at the same demand | `upgrade`, when the current route falls short | `upgrade-pending`, `no-evidence` |
+| 13 | The target is stronger at the same demand | | `no-evidence` |
 | 14 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
 | 15 | Anything else | | `no-evidence` |
 
-- Steps 7, 8, 9, 11 and 13, and the two capability preferences in step 12, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 8, 11 and 12 use probability 1.
-- In `effort-first`, `goal-first`, `session` and `episode`, step 9 adds up answers that stay below the bar. Each answer in a row that gives at least `upgradeBase` to the levels above the routed demand multiplies the remaining doubt: two answers at 84% count as 97%. The bar and the hard constraints do not change, so one answer alone still has to pass it. A tool step does not count the same answer again. A failed or uncertain answer neither adds nor clears. A usable answer below `upgradeBase`, or a move, clears the count. A pinned or keyword turn freezes the count, as it freezes the votes. `classic` uses only the current answer.
+- Steps 7, 8, 9 and 11, and the two capability preferences in step 12, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 8, 11 and 12 use probability 1.
+- In `effort-first`, `goal-first`, `session` and `episode`, step 9 adds up answers that stay below the bar. Each answer in a row that gives at least `upgradeBase` to the levels above the routed demand, or above the rating of a route that falls short, multiplies the remaining doubt: two answers at 84% count as 97%. The bar and the hard constraints do not change, so one answer alone still has to pass it. A tool step does not count the same answer again. A failed or uncertain answer neither adds nor clears. A usable answer below `upgradeBase`, a move, or a new accepted demand clears the count. A pinned or keyword turn freezes the count, as it freezes the votes. `classic` uses only the current answer.
 - Step 8 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
-- Step 13 moves only in `effort-first`, `goal-first`, `session` and `episode`, and only when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. A tool step does not repeat its turn's answer.
+- Step 9 also takes a stronger target at the same or a lower demand, in `effort-first`, `goal-first`, `session` and `episode`, when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. In `classic` the route stays, with `no-evidence`.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
 - `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
 - `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.

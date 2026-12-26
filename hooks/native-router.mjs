@@ -2448,15 +2448,14 @@ const FIRST = { ...LOOP, id: 'first' };
 async function rememberFirstEffort($, router, request, send) {
   if (!send.current() || send.wire?.live() === false) return;
   router.lastServedEffort = null;
-  if (send.preserveFirst) return;
   // A later step with queued input replaces the pair this turn's tool steps keep; one never recorded stays unknown.
   const kept = router.firstEffort;
   const queued = carriesInput(router, request) && kept?.sessionId === send.sessionId && kept.turnId === request.turnId;
-  if (request.index !== 0 && !queued) return;
+  if (!queued && (send.preserveFirst || request.index !== 0)) return;
   const first = {
+    ...(queued ? kept : { attempt: send.firstAttempt }),
     sessionId: send.sessionId,
-    attempt: queued ? kept.attempt : send.firstAttempt,
-    startupSpent: Boolean(send.wire?.authorized || send.startupSpent),
+    startupSpent: Boolean((queued && kept.startupSpent) || send.wire?.authorized || send.startupSpent),
     turnId: request.turnId,
     model: request.model,
     effort: request.effort ?? null,
@@ -3182,8 +3181,15 @@ function noteDelivery(router, e) {
   if (e.agentId || e.message.name !== 'queued_command') return;
   const kind = originKind(e.origin);
   const carries = (text) => e.message.content.some((block) => block.text?.includes(text));
-  if (kind === 'composer' || kind === 'bridge' || (kind === 'unclassified' && router.queued.sdk.some(carries)))
+  if (kind === 'composer' || kind === 'bridge' || (kind === 'unclassified' && takeQueuedText(router, carries)))
     router.queued.delivered = true;
+}
+
+// Takes the first text an SDK host queued that matches. Each one is delivered once, so a later row cannot match it.
+function takeQueuedText(router, matches) {
+  const at = router.queued.sdk.findIndex(matches);
+  if (at >= 0) router.queued.sdk.splice(at, 1);
+  return at >= 0;
 }
 
 // A tool continuation whose turn shows stronger work than its route was chosen for moves up once (observedMove). Only
@@ -4924,7 +4930,7 @@ async function submitPrompt($, router, e, next) {
     router.consultSerial++;
     const waiting = router.consultRunning;
     if (waiting) skipConsult(router, waiting.display.id);
-    if (kind === 'sdk' && e.turnId) router.queued.sdk.push(e.text.trim());
+    if (kind === 'sdk' && e.turnId && e.text.trim()) router.queued.sdk.push(e.text.trim());
   }
   const early = await earlyConsult($, router, e, next, kind).catch(() => null);
   const ready = early?.live() ? early : null;
@@ -4938,6 +4944,7 @@ async function submitPrompt($, router, e, next) {
   try {
     const result = await next(advice ? { ...e, context: [...(e.context ?? []), advice] } : e);
     accepted = Boolean(advice && result?.context?.includes(advice) && !result.drop);
+    if (result?.drop) takeQueuedText(router, (text) => text === e.text.trim());
     // biome-ignore lint/suspicious/noUnnecessaryConditions: turn.start sets started via router.submitting during next(e).
     if (!entry.started && typeof result?.text === 'string' && !result.drop)
       router.origins = queueOrigin(router.origins, {
