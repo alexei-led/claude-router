@@ -435,7 +435,6 @@ function createRouter(options) {
     renewedHold:
       /** @type {{turnId:string, key:string, was:import('../lib/failover.mjs').Hold, since:number} | null} */ (null),
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
-    // The first request of the turn: what it sent, and to which model (holdWireEffort).
     // A person's prompt queued over a running turn (noteDelivery). Claude Code sends a new effort on the step that
     // carries it, so that step has no wire hold. `sdk` keeps the texts an SDK host queued: their rows name no origin.
     queued: {
@@ -443,6 +442,7 @@ function createRouter(options) {
       delivered: false,
       step: /** @type {{turnId:string, index:number} | null} */ (null),
     },
+    // The turn's last request with user input: what it sent, and to which model (holdWireEffort).
     firstEffort:
       /** @type {{sessionId:string, turnId:string, model:string, effort:string | number | null, attempt?:number, startupSpent?:boolean, suspended?:boolean} | null} */ (
         null
