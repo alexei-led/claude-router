@@ -840,14 +840,24 @@ test('a failure no stronger route can use is followed by no downgrade until a ch
     { role: 'assistant', content: [check] },
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'check', content: 'ok' }] },
   ];
+  const activityOf = (choice) => choice && { activity: { choice, probabilities: { [choice]: 0.95 } }, sameGoal: 'no' };
   const top = { model: 'opus', effort: 'xhigh' };
   const sonnet = { model: 'sonnet', effort: 'high' };
   const tiers = loadConfig({ userFile: { routes: { medium: top, high: top } } });
   const rebased = loadConfig({ userFile: { routes: { medium: sonnet, high: sonnet } } });
-  for (const [name, config, choice, messages, expected] of [
+  const cheap = { ...GLM, billing: 'plan', strength: 5 };
+  const stronger = loadConfig({
+    userFile: {
+      models: { cheap },
+      routes: { medium: top, high: top },
+      activities: { code: { medium: { model: 'cheap' } } },
+    },
+  });
+  for (const [name, config, choice, messages, expected, activity] of [
     ['a tier', tiers, 'low', failed, ['medium', OPUS, 'downgrade-held']],
     ['the tier’s own cheaper route', rebased, 'medium', failed, ['medium', OPUS, 'downgrade-held']],
     ['a tier after a passed check', tiers, 'low', passed, ['low', 'claude-haiku-5-5', 'downgrade']],
+    ['a stronger route that costs less', stronger, 'medium', failed, ['medium', GLM.id, 'activity-up'], 'code'],
   ]) {
     const loop = {
       ...emptyLoop(config, OPUS),
@@ -862,7 +872,11 @@ test('a failure no stronger route can use is followed by no downgrade until a ch
     const { decision } = chooseRoute(
       config,
       loop,
-      input(loop, { facts, advice: adviceOf(choice, { [choice]: 0.97 }), nativeModel: OPUS }, config),
+      input(
+        loop,
+        { facts, advice: { ...adviceOf(choice, { [choice]: 0.97 }), ...activityOf(activity) }, nativeModel: OPUS },
+        config,
+      ),
     );
     assert.deepEqual([decision.tier, decision.model, decision.reason], expected, name);
     assert.equal(decision.state.escalatedSignature, null, `${name}: the failure stays for a stronger route`);
