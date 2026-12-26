@@ -6086,6 +6086,7 @@ async function standInStep($, router, e, { cfg, loop, failed, probation, nativeM
       // An unreadable transcript cannot establish that a stand-in without image input is safe.
       hasImages: messages === null || hasImages(messages),
       accountHolds,
+      learned: router.learned,
       now,
     };
     const renewed = { ...loop, held };
@@ -6125,6 +6126,7 @@ function announceStandIn($, router, e, { cfg, decision, failed, probation, conte
       scope: probe ? 'account' : 'model',
       held: probe ? probe.account : ended.key,
       route: `${model}@${effort ?? 'session'}`,
+      overCapUsd: decision.overCapUsd,
     }),
   );
   $.ui.toast(`${modelName(failed)} still limited → ${modelName(model)}`);
@@ -6729,10 +6731,37 @@ async function continueWithConsult($, router, cfg, loop, e, { context, nativeMod
       ? consultationCandidates(cfg, loop, kept, input, loop.auto?.incumbent ?? kept.decision.route, input.held)
       : null;
   if (!canRetainConsult(cfg, loop, pair, kept.decision.effort, input, candidates)) return null;
-  const routed = continueRoute(cfg, kept, input);
+  const routed = continueRoute(cfg, kept, { ...input, learned: router.learned });
   if (wire) wire.reassess = undefined;
   await choiceView($, router, wire, { phase: 'routed', ...continuationView(cfg, routed.decision, context) });
   return routed;
+}
+
+// Whether the table's next route has to read images. `input.hasImages` answers for the running model only, so a move to
+// a model that reads none is checked against the transcript first.
+async function moveMeetsImages($, router, cfg, loop, input) {
+  if (cfg.routingEngine === 'auto' || loop.decision.effortOverride || input.hasImages) return input.hasImages;
+  const { model } = continueRoute(cfg, loop, { ...input, learned: router.learned }).decision;
+  return !isSameModel(model, loop.decision.model) && imagesOf($, cfg, { model });
+}
+
+// A stand-in taken between two steps adds a row only when its cache write is over the cap: the person set that limit.
+// `auto` keeps its own cap, and an effort override keeps the decision of the turn's start.
+function noteOverCap(router, cfg, turnId, decision, context) {
+  if (cfg.routingEngine === 'auto' || decision.effortOverride || decision.overCapUsd === undefined) return;
+  addDecision(
+    router,
+    turnId,
+    decisionRow({
+      at: Date.now(),
+      kind: 'observed',
+      engine: cfg.routingEngine,
+      origin: router.turnOrigins.get(turnId) ?? 'unknown',
+      mode: cfg.routingMode?.mode ?? null,
+      decision,
+      facts: { contextTokens: context.tokens },
+    }),
+  );
 }
 
 async function continueMain($, router, cfg, prior, e, context, nativeModel, availableModels, wire) {
@@ -6780,9 +6809,10 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
     availableModels,
     effort: e.effort,
     accountHolds: stepHolds,
+    held: heldIds(cfg, loop.held, stepHolds, now),
     now,
   };
-  traceInput.held = heldIds(cfg, loop.held, stepHolds, traceInput.now);
+  traceInput.hasImages = await moveMeetsImages($, router, cfg, loop, traceInput);
   if (loop.decision.effortOverride) {
     const facts = {
       ...(cfg.routingEngine === 'shadow'
@@ -6817,8 +6847,9 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
               assessment.evidence = value;
             },
           })
-        : continueRoute(cfg, loop, traceInput),
+        : continueRoute(cfg, loop, { ...traceInput, learned: router.learned }),
     );
+  noteOverCap(router, cfg, e.turnId, loop.decision, context);
   await traceContinuation($, router, cfg, loop, e, traceInput, effortMessages);
   await choiceView($, router, wire, {
     phase: 'routed',

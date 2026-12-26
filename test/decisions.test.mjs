@@ -189,6 +189,17 @@ test('shadow proposals roundtrip only numeric facts and bounded identifiers, in 
   }
 });
 
+test('a stand-in over the credits cap survives storage and is listed with its cost', () => {
+  const over = { ...decision, reason: 'model-held', overCapUsd: 2.4001 };
+  for (const row of [
+    decisionRow({ at: T, kind: 'start', decision: over }),
+    failureRow({ at: T, failure: 'availability', route: 'claude-sonnet-5-6@high', overCapUsd: over.overCapUsd }),
+  ]) {
+    const [stored] = readDecisions({ version: 1, since: T, rows: [row] }).rows;
+    assert.match(decisionLines([stored])[0] ?? '', / {2}over cashCapUsd ≈\$2\.40$/);
+  }
+});
+
 test('a cash-capped outcome survives storage and is listed for shadow and auto rows', () => {
   const proposal = { demand: 3, outcome: 'cash-capped', route: 'sonnet@max', capability: 2 };
   for (const row of [
@@ -408,6 +419,8 @@ test('a review that changes nothing joins the one before it: its count, its last
   assert.deepEqual([rows[1].at, rows[1].last, rows[1].n, rows[1].mass], [T + 1000, T + 3000, 3, 0.75]);
   assert.deepEqual(readDecisions({ version: 1, since: T, rows }).rows[1], rows[1]);
   assert.match(decisionLines(rows)[1], /3 checks until \d\d:\d\d:\d\d/);
+  rows = addTurnRow(addTurnRow([], review(T, {}, { overCapUsd: 2.4 })), review(T + 1000));
+  assert.equal(rows.length, 2, 'a write over the cap keeps its own row');
 });
 
 test('a long turn drops the rows that changed nothing before the ones that moved the route', () => {

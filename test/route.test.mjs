@@ -1020,6 +1020,94 @@ test('with no chain, or every target skipped, a held model falls to the nearest 
   }
 });
 
+test('a stand-in under the cold-write cap goes first, and one over it runs when no other can', () => {
+  const sonnet = 'claude-sonnet-5-6';
+  const haiku = 'claude-haiku-5-5';
+  const credits = { billing: 'credits' };
+  // 600,000 tokens write cold for about $2.40 on Sonnet, over the default $2 cap, and for less on Haiku.
+  const dear = (userFile) => loadConfig({ userFile: { models: { sonnet: credits }, ...userFile } });
+  const none = (fallbacks) =>
+    loadConfig({ userFile: { models: { sonnet: credits, haiku: credits }, policy: { cashCapUsd: 0 }, fallbacks } });
+  const big = { ...context, contextTokens: 600_000 };
+  const warm = { prefixTokens: 600_000, lastAt: now - 1000, ttl: '1h', requests: 0 };
+  return eachRow(
+    [
+      ['the next chain entry', dear({ fallbacks: { opus: ['sonnet', 'haiku'] } }), {}, [haiku, 2, null]],
+      ['the nearest tier', dear({ fallbacks: { opus: ['sonnet'] } }), {}, [haiku, undefined, null]],
+      ['the first chain entry when all are over', none({ opus: ['sonnet', 'haiku'] }), {}, [sonnet, 1, 2.4]],
+      ['the nearest tier when all are over and there is no chain', none({}), {}, [haiku, undefined, 0.6]],
+      ['a warm cache', dear({ fallbacks: { opus: ['sonnet'] } }), { [sonnet]: warm }, [sonnet, 1, null]],
+    ],
+    ([name]) => name,
+    ([, config, models, expected]) => {
+      const loop = { ...heldOpus(), models };
+      const start = standInDecision(config, loop, { facts: nativeFacts(config, loop, big) });
+      const read = ({ model, reason, fallback, overCapUsd = null }) => {
+        assert.equal(reason, 'model-held');
+        return [model, fallback?.step, overCapUsd && Math.round(overCapUsd * 100) / 100];
+      };
+      assert.deepEqual(read(start.decision), expected, 'at the start');
+      const running = {
+        ...loop,
+        decision: { tier: 'medium', activity: null, route: { model: 'opus', effort: 'medium' }, model: OPUS },
+      };
+      const { decision } = continueRoute(config, running, {
+        nativeModel: OPUS,
+        contextTokens: 600_000,
+        contextKnown: true,
+        effort: 'medium',
+        now,
+      });
+      assert.deepEqual(read(decision), expected, 'mid-turn');
+    },
+  );
+});
+
+test('an over-cap write is told once: a later step or an observed move does not repeat it', () => {
+  const credits = { billing: 'credits' };
+  const config = loadConfig({
+    userFile: {
+      activityRouting: 'on',
+      models: { sonnet: credits, haiku: credits },
+      activities: { code: { medium: { model: 'sonnet', effort: 'high' } } },
+      fallbacks: { opus: ['sonnet@low'] },
+      policy: { cashCapUsd: 0.5 },
+    },
+  });
+  const facts = nativeFacts(config, heldOpus(), { ...context, contextTokens: 600_000 });
+  const started = standInDecision(config, heldOpus(), { facts });
+  assert.equal(Math.round(started.decision.overCapUsd * 100) / 100, 2.4);
+  const warm = { prefixTokens: 600_000, lastAt: now - 1000, ttl: '1h', requests: 0 };
+  const loop = { ...started, historyMeasured: true, models: { 'claude-sonnet-5-6': warm } };
+  const step = { nativeModel: OPUS, contextTokens: 600_000, contextKnown: true, effort: 'medium', now };
+  const next = continueRoute(config, loop, step).decision;
+  assert.deepEqual([next.model, next.overCapUsd], [started.decision.model, undefined]);
+  const observing = { observed: 'code', facts: { ...facts, models: loop.models }, contextKnown: true, now };
+  const moved = observedMove(config, loop, observing).decision;
+  assert.deepEqual([moved.reason, moved.effort, moved.overCapUsd], ['activity-up', 'high', undefined]);
+});
+
+test('the cap reads the cache of the effort a keyword sends, not the one the chain names', () => {
+  const config = {
+    ...loadConfig({
+      userFile: { models: { sonnet: { billing: 'credits' } }, fallbacks: { opus: ['sonnet@medium', 'haiku'] } },
+    }),
+    effortSplitsCache: true,
+  };
+  const warm = { prefixTokens: 600_000, lastAt: now - 1000, ttl: '1h', requests: 0 };
+  const loop = { ...heldOpus(), models: { 'claude-sonnet-5-6@medium': warm } };
+  const facts = nativeFacts(config, loop, { ...context, contextTokens: 600_000 });
+  const modelOf = (keyword) => standInDecision(config, loop, { facts, keyword }).decision.model;
+  assert.deepEqual([modelOf(null), modelOf('morethink')], ['claude-sonnet-5-6', 'claude-haiku-5-5']);
+  const running = (keyword) => ({
+    ...loop,
+    decision: { tier: 'medium', activity: null, route: { model: 'opus', effort: 'medium' }, model: OPUS, keyword },
+  });
+  const step = { nativeModel: OPUS, contextTokens: 600_000, contextKnown: true, effort: 'medium', now };
+  const midTurn = (keyword) => continueRoute(config, running(keyword), step).decision.model;
+  assert.deepEqual([midTurn(undefined), midTurn('morethink')], ['claude-sonnet-5-6', 'claude-haiku-5-5']);
+});
+
 test('the nearest tier never switches into a model that reads only its own history', () => {
   const config = loadConfig({
     userFile: { models: { kimi: KIMI }, routes: { low: { model: 'kimi', effort: 'high' } } },

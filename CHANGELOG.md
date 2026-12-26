@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- When a model is held out after an error, a stand-in whose first cache write is over your credits cap (`cashCapUsd`) no longer runs while another stand-in is under it. If every stand-in is over the cap, Router still uses one instead of failing your turn, and `/router decisions` shows the cost.
+- When a model was held out in the middle of a turn, the model that took over could be one that reads no images although the conversation has some, and the request failed. Router now checks this first.
+
 ## 2.2.1 (2026-12-26)
 
 ### Changes
