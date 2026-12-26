@@ -36,7 +36,6 @@ const draw = (props = {}, { surface = 'desktop', usage = CLAUDE, columns = 100 }
   // Every tree a test draws holds each key and hotkey once.
   unique(renderPanel(ELEMENTS, DEFAULTS, { ...RICH, ...props }, usage, actions, { columns, now: NOW, surface }));
 
-// A card is a round-bordered Box whose first row carries its title.
 const card = (tree, title) =>
   find(tree, (n) => n.props.borderStyle === 'round' && texts(kids(n)[0]).includes(title))[0];
 const all = (tree) => texts(tree).join('\n');
@@ -126,7 +125,6 @@ test(`${surface}: the headline is the route with the why line, and a turn withou
 
 test(`${surface}: with routing off the card names the model and offers no pins`, () => {
   const next = card(draw({ mode: 'manual', phase: 'manual' }, { surface }), 'Next turn');
-  assert.ok(next);
   assert.match(all(next), /routing off/i);
   assert.equal(byKey(next, 'pin-high'), undefined);
 });
@@ -153,8 +151,11 @@ test(`${surface}: plan bars carry their percent beside them, filled in the plan 
 test(`${surface}: the session card has its total, its bars and the strip as tier-coloured cells with counts`, () => {
   const tree = draw({}, { surface });
   const session = card(tree, 'This session');
-  assert.ok(session, 'This session card');
   assert.ok(byKey(session, 'usage-session'));
+  const figures = find(card(draw({ subagentsRunning: 2 }, { surface }), 'This session'), (n) => n.props.tabular);
+  const even = figures.map((n) => String(n.props.children)).join('|');
+  assert.match(even, /● 2 running/, 'digits of one width');
+  assert.match(even, /repl(y|ies)/, 'digits of one width');
   assert.ok(byKey(kids(session)[0], 'band-detail-toggle'), 'the band toggle is in the card header');
   const words = texts(session);
   assert.ok(words.some((t) => /^≈\$/.test(t)));
