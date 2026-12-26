@@ -246,6 +246,21 @@ for (const [name, update, move, accepted] of [
     2,
   ],
   [
+    'on the same route after a fallback',
+    (input) => Object.assign(input, { incumbentOrigin: 'external-fallback' }),
+    'same-route',
+    3,
+  ],
+  [
+    'after a fallback that ran below the accepted demand',
+    (input) => {
+      input.config.models.opus.capability.xhigh = 2.5;
+      Object.assign(input, { incumbentOrigin: 'external-fallback' });
+    },
+    'same-route',
+    2,
+  ],
+  [
     'on a reentry at the same effort',
     (input) => {
       input.config.models.haiku = { ...input.config.models.haiku, efforts: ['xhigh'], capability: { xhigh: 3 } };
@@ -360,6 +375,57 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     ],
   },
   {
+    name: 'a weak answer that carries a drop to a stronger route still moves it',
+    models: { sonnet: { xhigh: by(3, 1) }, opus: { medium: 2, xhigh: 3 } },
+    contextTokens: 100_000,
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: low,
+    turns: [on('code', 'high'), ...Array(2).fill(on('docs', 'medium', 0.62))],
+  },
+  {
+    name: 'a mode change to quality moves a route that falls short at once',
+    models: { sonnet: { medium: 2 }, opus: { medium: 2, xhigh: 3 } },
+    mode: 'quality',
+    contextTokens: 600_000,
+    state: initialAutoState({ demand: 2 }),
+    from: { model: 'sonnet', effort: 'medium' },
+    to: high,
+    turns: [on('code', 'medium', 0.55, { changeCause: 'mode' })],
+  },
+  {
+    name: 'answers for a route that falls short add up across a held tool step with other work',
+    models: { sonnet: { medium: by(2, 1), xhigh: by(3, 1) }, opus: { medium: 2 } },
+    contextTokens: 600_000,
+    state: { ...initialAutoState({ demand: 2, routedDemand: 3 }), dropWaits: true },
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: low,
+    turns: [
+      on('docs', 'medium', 0.84, closed),
+      on('code', 'medium', 0.84, { ...closed, continuation: true, wireHold: true }),
+      on('docs', 'medium', 0.84, closed),
+    ],
+  },
+  {
+    name: 'an answer counted for a route that falls short does not count for a higher demand',
+    models: { sonnet: { low: by(2, 1) }, opus: { medium: 2, xhigh: 3 } },
+    contextTokens: 600_000,
+    state: initialAutoState({ demand: 2 }),
+    from: { model: 'sonnet', effort: 'low' },
+    to: { model: 'sonnet', effort: 'low' },
+    turns: [on('docs', 'medium', 0.84), on('docs', 'high', 0.84)],
+  },
+  {
+    name: 'a drop outlives a move that a full context forces on a held tool step',
+    models: { sonnet: { medium: 2, xhigh: 3 }, opus: { medium: 2, xhigh: 3 } },
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: low,
+    turns: [
+      on('code', 'medium', 0.99, closed),
+      on('code', 'medium', 0.99, { ineligible: 'claude-sonnet-5-6', continuation: true, wireHold: true }),
+      on('code', 'medium'),
+    ],
+  },
+  {
     name: 'an answer counted for one demand does not count for a higher one',
     models: { sonnet: { low: by(1, 2) }, opus: { xhigh: 3 } },
     contextTokens: 600_000,
@@ -390,12 +456,12 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     };
     base.config.models = Object.fromEntries(Object.keys(models).map((alias) => [alias, spec(alias)]));
     let last = { state: state ?? initialAutoState({ demand: 3 }), incumbent: from };
-    const seen = turns.map(({ wireHold, facts, ...turn }) => {
+    const seen = turns.map(({ wireHold, facts, ineligible, ...turn }) => {
       const result = proposeAutoRoute({
         ...base,
         ...last,
         ...turn,
-        facts: { ...base.facts, contextTokens, ...facts },
+        facts: { ...base.facts, contextTokens, ...facts, ...(ineligible ? { ineligible: [ineligible] } : {}) },
         ...(wireHold
           ? { wireHold: { model: base.config.models[last.incumbent.model].id, effort: last.incumbent.effort } }
           : {}),
