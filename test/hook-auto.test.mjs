@@ -119,7 +119,25 @@ test('lazy initialization failure stays unavailable/native without resetting per
   await start(h);
   await drain(h.step(step));
   const previous = structuredClone(h.loop());
-  for (const file of ['{', JSON.stringify({ routingEngine: 'invalid' }), null]) {
+  // Each broken file, with what the notice says about it. None of them may quote a value back.
+  const secret = `sk-ant-${'a1B2'.repeat(10)}`;
+  const invalid = 'invalid router configuration in ~/team/router.json: ';
+  for (const [file, expected] of [
+    ['{', `${invalid}not valid JSON at line 1, column 2`],
+    ['{\n  "mode": "cost",\n}', `${invalid}not valid JSON at line 3, column 1`],
+    [`{"apiKey": ${secret}}`, `${invalid}not valid JSON`],
+    [JSON.stringify({ routingEngine: secret }), `${invalid}routingEngine must be one of table, shadow, auto`],
+    [
+      JSON.stringify({ consultnat: secret }),
+      `${invalid}consultnat is not a known key; the installed plugin may be older than the file`,
+    ],
+    [
+      JSON.stringify({ [secret]: 1 }),
+      `${invalid}[redacted] is not a known key; the installed plugin may be older than the file`,
+    ],
+    [JSON.stringify([secret]), `${invalid}the file must be an object`],
+    [null, 'selected provider router file is missing: ~/team/deepseek-router.json'],
+  ]) {
     const reloaded = harness(JEV_KEY, h.preferences, new Map(h.state));
     if (file === null) reloaded.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
     else reloaded.files.set(CONFIG, file);
@@ -127,10 +145,7 @@ test('lazy initialization failure stays unavailable/native without resetting per
     await drain(reloaded.step(native));
     assert.deepEqual(reloaded.requests[0], native);
     assert.equal(reloaded.view().phase, 'unavailable');
-    assert.equal(
-      reloaded.view().error,
-      file === null ? 'selected provider router file is missing' : 'invalid router configuration',
-    );
+    assert.equal(reloaded.view().error, expected);
     assert.deepEqual(reloaded.loop(), previous);
   }
 });

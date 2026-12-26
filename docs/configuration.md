@@ -40,7 +40,15 @@ How a file merges:
 
 To apply an edit, run `/reload-plugins` or start a new session.
 
-**If the file is invalid,** routing is unavailable and Claude Code's model runs. An unknown key or one bad value is enough. To find the bad setting in `router.json`, run this from the plugin directory or a checkout:
+**If the file is invalid,** routing is unavailable and Claude Code's model runs. An unknown key or one bad value is enough. The notice names the file and the setting, never its value:
+
+```text
+invalid router configuration in ~/.claude/router.json: autoTuning.qualityHeadrom is not a known key; the installed plugin may be older than the file
+```
+
+For an unknown key, check the spelling, then [update the plugin](user-guide.md#update-or-stop): a file written for a newer Router has keys that an older one does not know. For a file that is not JSON, the notice gives the line and column when the parser states them.
+
+To check an edit to `router.json` without a session, run this from the plugin directory or a checkout:
 
 ```sh
 node scripts/migrate-config.mjs ~/.claude/router.json

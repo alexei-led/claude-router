@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -86,6 +87,18 @@ test('file conversion backs up exact bytes and never overwrites an existing back
   });
   assert.equal(await readFile(path, 'utf8'), original);
   assert.equal(await readFile(backup, 'utf8'), original);
+});
+
+test('the command never prints the content of a file that is not JSON', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'router-migration-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const path = join(directory, 'router.json');
+  const secret = 'zzsecretzz';
+  await writeFile(path, `{"a": ${secret}}`);
+  const script = new URL('../scripts/migrate-config.mjs', import.meta.url).pathname;
+  const run = spawnSync(process.execPath, [script, path], { encoding: 'utf8', timeout: 30_000 });
+  assert.equal(run.status, 1);
+  assert.equal(run.stderr, 'the file is not valid JSON\n');
 });
 
 test('a symlinked router.json is refused and left as it is', async (t) => {

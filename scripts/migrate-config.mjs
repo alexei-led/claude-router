@@ -82,7 +82,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const backup = await migrateFile(path);
     console.log(backup ? `Migrated ${path}; backup: ${backup}` : `Already native: ${path}`);
   } catch (error) {
-    console.error(error.message);
+    // JSON.parse quotes the file, which can hold a secret.
+    console.error(error instanceof SyntaxError ? 'the file is not valid JSON' : error.message);
     process.exitCode = 1;
   }
 }
