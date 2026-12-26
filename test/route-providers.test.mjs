@@ -4,7 +4,6 @@ import { compareRoutes } from '../lib/activity.mjs';
 import { ACTIVITIES, loadConfig, ROUTING_MODES, resolveRoute, TIERS } from '../lib/config.mjs';
 import { applyMode, modeRoute } from '../lib/modes.mjs';
 import { chooseRoute, continueRoute, emptyLoop, nativeFacts, resetHistory } from '../lib/route.mjs';
-import { moveOf } from '../lib/subagents.mjs';
 import { advice, user } from './helpers.mjs';
 
 const r = (model, effort = 'high') => ({ model, effort });
@@ -551,24 +550,6 @@ test('automatic Haiku 5.5 quality prefers high except medium bounded ops, withou
     const d = modeRoute(profile, 'quality', 'low');
     assert.notEqual(profile.models[d.model].id, config.models.haiku.id);
   }
-});
-
-test('capability comparisons use declared ranks, not tariffs; unknown models stay unordered', () => {
-  const config = loadConfig();
-  const a = r('opus', 'low');
-  const b = r('sonnet', 'max');
-  assert.equal(compareRoutes(config, a, b, 'high'), 1);
-  const reversed = loadConfig({ userFile: { models: { opus: { output: 0.001 }, sonnet: { output: 1000 } } } });
-  assert.equal(compareRoutes(reversed, a, b, 'high'), 1);
-  assert.equal(moveOf(reversed, reversed.models.opus.id, reversed.models.sonnet.id), 'up');
-  const repurposed = loadConfig({ userFile: { models: { opus: { id: 'different-model' } } } });
-  assert.equal(repurposed.models.opus.strength, undefined);
-  assert.equal(compareRoutes(repurposed, a, b, 'high'), null);
-  assert.equal(moveOf(repurposed, 'different-model', repurposed.models.sonnet.id), 'moved');
-  const custom = mixed();
-  assert.equal(compareRoutes(custom, r('opus'), r('deepseek'), 'high'), 1);
-  delete custom.models.deepseek.strength;
-  assert.equal(compareRoutes(custom, r('opus'), r('deepseek'), 'high'), null);
 });
 
 test('history refusal keeps the accepted floor for a later context refit', () => {

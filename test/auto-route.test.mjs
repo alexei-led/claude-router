@@ -1,6 +1,35 @@
+// The activity column that Auto, shadow and the replay share, and the route evidence each proposal reports.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import test from 'node:test';
+import { adviceActivity, autoRoute, takeAutoAdvice } from '../lib/auto-route.mjs';
+import { loadConfig } from '../lib/config.mjs';
+import { emptyLoop } from '../lib/route.mjs';
 import { routeEvidence } from '../lib/route-evidence.mjs';
+
+const config = (activityRouting) => loadConfig({ userFile: { activityRouting } });
+const answer = (choice, mass) => ({ type: 'choice', choice, confidence: mass, probabilities: { [choice]: mass } });
+const advice = (activity, mass, phase = null) => ({
+  activity: answer(activity, mass),
+  ...(phase ? { phase: answer(phase, mass) } : {}),
+});
+
+test('the routing activity, not the accepted goal, is the column the decision uses', () => {
+  const cfg = config('on');
+  const verify = advice('code', 1, 'verify');
+  assert.equal(adviceActivity(cfg, verify), 'ops');
+  const state = {};
+  takeAutoAdvice(cfg, state, verify);
+  assert.equal(state.activity, 'ops');
+  assert.equal(adviceActivity(cfg, advice('ops', 1, 'produce')), 'code');
+});
+
+test('activity routing off leaves the default capability column', () => {
+  const cfg = config('off');
+  assert.equal(adviceActivity(cfg, advice('code', 1)), null);
+  const state = {};
+  takeAutoAdvice(cfg, state, advice('code', 1));
+  assert.equal(state.activity, undefined);
+});
 
 const candidate = (model, extra = {}) => ({
   route: { model, effort: null },
@@ -38,10 +67,7 @@ test('open checkpoint follows the actual downAllowed input', () => {
   assert.equal(result.omitted, 0);
 });
 
-test('auto reports each proposal without persisting its evidence', async () => {
-  const { autoRoute } = await import('../lib/auto-route.mjs');
-  const { loadConfig } = await import('../lib/config.mjs');
-  const { emptyLoop } = await import('../lib/route.mjs');
+test('auto reports each proposal without persisting its evidence', () => {
   const config = { ...loadConfig({}), routingEngine: 'auto' };
   const nativeModel = Object.values(config.models)[0].id;
   const seen = [];

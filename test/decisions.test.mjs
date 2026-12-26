@@ -29,6 +29,7 @@ import {
 } from '../lib/decisions.mjs';
 import { decide, initialState } from '../lib/policy.mjs';
 import { served, advice as tierAdvice } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const T = Date.parse('2026-10-27T10:00:00Z');
 const decision = {
@@ -47,7 +48,7 @@ const advice = {
   activity: { choice: 'code', probabilities: { code: 0.8 } },
 };
 
-test('originKind reads the engine stamp and names anything else unknown', () => {
+test('originKind reads the engine stamp; goal and progress origins are told apart from the rest', () => {
   for (const [origin, expected] of [
     [{ kind: 'composer' }, 'composer'],
     [{ kind: 'task-notification' }, 'task-notification'],
@@ -60,32 +61,19 @@ test('originKind reads the engine stamp and names anything else unknown', () => 
     [undefined, 'unknown'],
   ])
     assert.equal(originKind(origin), expected, JSON.stringify(origin));
+  const sorted = (kinds) => kinds.map((kind) => [kind, isGoalOrigin(kind), isProgressOrigin(kind)]);
+  for (const [kinds, goal, progress] of [
+    [['task-notification', 'observer', 'observer-activity', 'auto-continuation'], false, true],
+    [['composer', 'bridge', 'sdk', 'peer', 'peer-send-message', 'plugin', 'scheduled-trigger', 'channel'], true, false],
+    [['unclassified', 'unknown', 'a-future-kind'], false, false],
+  ])
+    assert.deepEqual(
+      sorted(kinds),
+      kinds.map((kind) => [kind, goal, progress]),
+    );
 });
 
-test('progress origins report on the running work; goal origins may start a task; the rest are neither', () => {
-  for (const kind of ['task-notification', 'observer', 'observer-activity', 'auto-continuation']) {
-    assert.ok(isProgressOrigin(kind), kind);
-    assert.ok(!isGoalOrigin(kind), kind);
-  }
-  for (const kind of [
-    'composer',
-    'bridge',
-    'sdk',
-    'peer',
-    'peer-send-message',
-    'plugin',
-    'scheduled-trigger',
-    'channel',
-  ]) {
-    assert.ok(isGoalOrigin(kind), kind);
-    assert.ok(!isProgressOrigin(kind), kind);
-  }
-  for (const kind of ['unclassified', 'unknown', 'a-future-kind']) {
-    assert.ok(!isGoalOrigin(kind) && !isProgressOrigin(kind), kind);
-  }
-});
-
-test('a queued submission names the turn that starts with its text, once, oldest first', () => {
+test('a queued submission names the turn that starts with its text once, oldest first, while fresh and within bound', () => {
   let queue = [];
   queue = queueOrigin(queue, { kind: 'task-notification', text: 'done', at: T });
   queue = queueOrigin(queue, { kind: 'composer', text: 'next', at: T + 1 });
@@ -100,10 +88,7 @@ test('a queued submission names the turn that starts with its text, once, oldest
     taken.queue.map((e) => e.kind),
     ['composer'],
   );
-});
-
-test('the queue drops expired submissions and keeps at most its bound', () => {
-  let queue = queueOrigin([], { kind: 'composer', text: 'old', at: T });
+  queue = queueOrigin([], { kind: 'composer', text: 'old', at: T });
   assert.equal(takeOrigin(queue, 'old', T + QUEUE_MS).kind, 'unknown');
   for (let i = 0; i < QUEUE_MAX + 5; i += 1) queue = queueOrigin(queue, { kind: 'composer', text: `p${i}`, at: T + i });
   assert.equal(queue.length, QUEUE_MAX);
@@ -214,34 +199,6 @@ test('a cash-capped outcome survives storage and is listed for shadow and auto r
     assert.deepEqual(stored, row);
     assert.match(decisionLines([stored])[0] ?? '', /; cash-capped/);
   }
-});
-
-test('malformed shadow fields cannot retain arbitrary text on read or write', () => {
-  const alt = {
-    demand: 4,
-    requirement: NaN,
-    reason: 'secret prompt',
-    outcome: 'secret tools',
-    route: 'secret\nprompt@high',
-    capability: -1,
-    headroom: 'yes',
-    minUsd: -1,
-    maxUsd: Infinity,
-  };
-  const row = decisionRow({ at: T, kind: 'review', decision, engine: 'shadow', alt });
-  assert.deepEqual(row.alt, {
-    demand: null,
-    reason: null,
-    headroom: false,
-    targetReason: null,
-    requirement: null,
-    outcome: null,
-    route: null,
-    capability: null,
-    minUsd: null,
-    maxUsd: null,
-  });
-  assert.deepEqual(readDecisions({ version: 1, since: T, rows: [{ ...row, alt }] }).rows[0], row);
 });
 
 test('a row of a weighed move keeps the mass compared and the bar it had to clear', () => {
@@ -453,7 +410,7 @@ test('a review that changes nothing joins the one before it: its count, its last
   assert.match(decisionLines(rows)[1], /3 checks until \d\d:\d\d:\d\d/);
 });
 
-test('a long turn drops the reviews that changed nothing before the one that moved the route', () => {
+test('a long turn drops the rows that changed nothing before the ones that moved the route', () => {
   let rows = [decisionRow({ at: T, kind: 'start', advice, decision: { ...decision, effort: 'high' } })];
   rows = addTurnRow(rows, review(T + 1, {}, { reason: 'upgrade', effort: 'xhigh' }));
   for (let i = 0; i < MAX_TURN_ROWS + 5; i += 1)
@@ -469,14 +426,11 @@ test('a long turn drops the reviews that changed nothing before the one that mov
       [T + 1, 'upgrade', 'claude-opus-5-6@xhigh'],
     ],
   );
-});
-
-test('a long turn drops unchanged observations before an observed route switch', () => {
   const start = decisionRow({ at: T, kind: 'start', advice, decision: { ...decision, effort: 'high' } });
   const observed = (at, reason) =>
     decisionRow({ at, kind: 'observed', decision: { ...decision, reason, effort: 'xhigh' } });
   const moved = observed(T + 1, 'activity-up');
-  let rows = [start, moved];
+  rows = [start, moved];
   for (let i = 0; i < MAX_TURN_ROWS - 1; i++) rows = addTurnRow(rows, observed(T + 2 + i, 'hold'));
   assert.equal(rows.length, MAX_TURN_ROWS);
   assert.deepEqual(rows.slice(0, 3), [start, moved, observed(T + 3, 'hold')]);
@@ -527,67 +481,67 @@ test('decision lines read as one routing step each, oldest first', () => {
 const BARE = { at: T, kind: 'start', tier: 'low', route: 'claude-haiku-5-5@high', reason: 'hold' };
 const lineOf = (row) => decisionLines([row])[0].replace(/^\d\d:\d\d:\d\d {2}/, '');
 
-for (const [name, row, expected] of [
-  [
-    'a row with no answer and no error',
-    BARE,
-    /^start {5}unknown {2}asked no answer {2}-> low claude-haiku-5-5@high {2}\(hold\)$/,
-  ],
-  ['a new task', { ...BARE, same: false }, / {2}new task {2}-> low /],
-  ['a pinned turn', { ...BARE, pinned: true }, /\(hold\) {2}pinned$/],
-  [
-    'a goal phase with its share',
-    { ...BARE, cls: 'low', p: 0.9, act: 'code', actP: 0.5, phase: 'produce', phaseP: 0.7 },
-    /asked low 90% goal code 50% {2}phase produce 70% /,
-  ],
-  ['a row with no tier', { ...BARE, tier: undefined, route: undefined, reason: undefined }, /-> - {2}\(\?\)$/],
-  [
-    'an automatic move with no cost bound',
-    {
-      ...BARE,
-      engine: 'auto',
-      auto: {
-        demand: 'high',
-        route: 'claude-opus-5-6@high',
-        capability: 7,
-        outcome: 'moved',
-        move: 'up',
-        minUsd: null,
-        maxUsd: null,
-      },
-    },
-    /demand high → target claude-opus-5-6@high cap 7; moved; move up; next-turn estimate unknown$/,
-  ],
-  [
-    'an automatic move with a cost range',
-    { ...BARE, engine: 'auto', auto: { demand: 'low', outcome: 'held', move: 'none', minUsd: 0.5, maxUsd: 1.25 } },
-    /demand low → target none cap unknown; held; move none; next-turn estimate \$0\.5000–\$1\.2500$/,
-  ],
-  [
-    'an end row of several requests',
-    { at: T, kind: 'end', requests: 3, priced: 2 },
-    /^end {7}tools \? {2}3 requests {2}2 priced$/,
-  ],
-  [
-    'an end row with an unpriced comparison',
-    { at: T, kind: 'end', observed: 'ops', requests: 1, priced: 1, unpriced: { comparison: 2, ttl: 1 } },
-    /unpriced ttl 1 {2}comparison unavailable 2$/,
-  ],
-])
-  test(`a decision line for ${name}`, () => {
-    assert.match(lineOf(row), expected);
-  });
-
-for (const [name, cost] of [
-  ['a negative lower bound', { minUsd: -1, maxUsd: 1.25 }],
-  ['a missing lower bound', { maxUsd: 1.25 }],
-  ['a missing upper bound', { minUsd: 0.5 }],
-])
-  test(`a stored automatic row with ${name} reads its estimate as unknown`, () => {
-    const stored = { ...BARE, engine: 'auto', auto: { demand: 'low', outcome: 'held', move: 'none', ...cost } };
-    const [row] = readDecisions({ version: 1, since: T, rows: [stored] }).rows;
-    assert.match(lineOf(row), /move none; next-turn estimate unknown$/);
-  });
+test('each kind of decision row reads as its own line', () =>
+  eachRow(
+    [
+      [
+        'a row with no answer and no error',
+        BARE,
+        /^start {5}unknown {2}asked no answer {2}-> low claude-haiku-5-5@high {2}\(hold\)$/,
+      ],
+      ['a new task', { ...BARE, same: false }, / {2}new task {2}-> low /],
+      ['a pinned turn', { ...BARE, pinned: true }, /\(hold\) {2}pinned$/],
+      [
+        'a goal phase with its share',
+        { ...BARE, cls: 'low', p: 0.9, act: 'code', actP: 0.5, phase: 'produce', phaseP: 0.7 },
+        /asked low 90% goal code 50% {2}phase produce 70% /,
+      ],
+      ['a row with no tier', { ...BARE, tier: undefined, route: undefined, reason: undefined }, /-> - {2}\(\?\)$/],
+      [
+        'an automatic move with no cost bound',
+        {
+          ...BARE,
+          engine: 'auto',
+          auto: {
+            demand: 'high',
+            route: 'claude-opus-5-6@high',
+            capability: 7,
+            outcome: 'moved',
+            move: 'up',
+            minUsd: null,
+            maxUsd: null,
+          },
+        },
+        /demand high → target claude-opus-5-6@high cap 7; moved; move up; next-turn estimate unknown$/,
+      ],
+      [
+        'an automatic move with a cost range',
+        { ...BARE, engine: 'auto', auto: { demand: 'low', outcome: 'held', move: 'none', minUsd: 0.5, maxUsd: 1.25 } },
+        /demand low → target none cap unknown; held; move none; next-turn estimate \$0\.5000–\$1\.2500$/,
+      ],
+      [
+        'an end row of several requests',
+        { at: T, kind: 'end', requests: 3, priced: 2 },
+        /^end {7}tools \? {2}3 requests {2}2 priced$/,
+      ],
+      [
+        'an end row with an unpriced comparison',
+        { at: T, kind: 'end', observed: 'ops', requests: 1, priced: 1, unpriced: { comparison: 2, ttl: 1 } },
+        /unpriced ttl 1 {2}comparison unavailable 2$/,
+      ],
+      ...[{ minUsd: -1, maxUsd: 1.25 }, { maxUsd: 1.25 }, { minUsd: 0.5 }].map((cost) => [
+        `a stored automatic row with the cost ${JSON.stringify(cost)}`,
+        readDecisions({
+          version: 1,
+          since: T,
+          rows: [{ ...BARE, engine: 'auto', auto: { demand: 'low', outcome: 'held', move: 'none', ...cost } }],
+        }).rows[0],
+        /move none; next-turn estimate unknown$/,
+      ]),
+    ],
+    ([name]) => name,
+    ([, row, expected]) => assert.match(lineOf(row), expected),
+  ));
 
 test('a failure row keeps the error, 300 characters of its text, the readings and what was held', () => {
   const row = failureRow({
@@ -604,7 +558,7 @@ test('a failure row keeps the error, 300 characters of its text, the readings an
   assert.deepEqual(readDecisions({ version: 1, since: T, rows: [row] }).rows, [row]);
 });
 
-test('a failure row with nothing given holds nulls and no readings', () => {
+test('a failure row with nothing given holds nulls, and a stored one loses a field that is not sound', () => {
   assert.deepEqual(failureRow({ at: T, error: 'unknown' }), {
     at: T,
     kind: 'failure',
@@ -629,20 +583,19 @@ test('a stored failure row with text over 300 characters or a reading that is no
   assert.equal(row?.err, 'rate_limit');
 });
 
-test('a failure row for a step sent again keeps and lists the stand-in’s route', () => {
-  const row = failureRow({
+test('a failure row is listed with what it held, where it was sent again, and never its text', () => {
+  const resent = failureRow({
     at: T,
     failure: 'calendar',
     scope: 'account',
     held: 'plan',
     route: 'glm-5.4[1m]@max',
   });
-  assert.deepEqual(readDecisions({ version: 1, since: T, rows: [row] }).rows, [row]);
-  const [line] = decisionLines([row]);
-  assert.match(line ?? '', /failure +no reply {2}calendar held account plan {2}-> glm-5\.4\[1m\]@max$/);
-});
-
-test('a failure row is listed with what it held and never its text', () => {
+  assert.deepEqual(readDecisions({ version: 1, since: T, rows: [resent] }).rows, [resent]);
+  assert.match(
+    decisionLines([resent])[0] ?? '',
+    /failure +no reply {2}calendar held account plan {2}-> glm-5\.4\[1m\]@max$/,
+  );
   const [held, nothing] = decisionLines([
     failureRow({ at: T, error: 'rate_limit', details: 'secret', failure: 'window', scope: 'account', held: 'plan' }),
     failureRow({ at: T, error: 'authentication_failed', details: 'secret' }),
@@ -672,22 +625,50 @@ test('a shadow row keeps its counterfactual move, blocked candidates and profile
   assert.match(decisionLines([stored])[0], /auto would serve sonnet@high \(downgrade-pending\)/);
 });
 
-for (const [name, field, value] of [
-  ['a would-serve route without an effort', 'serve', '/private/project'],
-  ['a would-serve route over 64 alias characters', 'serve', `${'m'.repeat(65)}@high`],
-  ['an unknown move reason', 'move', 'secret prompt'],
-  ['an incumbent capability out of range', 'incumbentCap', 9],
-  ['a profile path', 'profile', '/Users/someone/router.json'],
-  ['blocked text', 'blocked', 'secret'],
-  ['a blocked route with a control character', 'blocked', [{ route: 'secret\u001b@high', reasons: ['cash-cap'] }]],
-  ['blocked unknown reasons only', 'blocked', [{ route: 'fable@max', reasons: ['secret'] }]],
-  ['an empty blocked list', 'blocked', []],
-]) {
-  test(`a shadow row drops ${name}`, () => {
-    const row = decisionRow({ at: T, kind: 'start', decision, engine: 'shadow', alt: { [field]: value } });
-    assert.equal(Object.hasOwn(row.alt, field), false);
-  });
-}
+// The fields a shadow proposal keeps when nothing in it is sound.
+const NOTHING = {
+  demand: null,
+  reason: null,
+  headroom: false,
+  targetReason: null,
+  requirement: null,
+  outcome: null,
+  route: null,
+  capability: null,
+  minUsd: null,
+  maxUsd: null,
+};
+
+test('a shadow row drops malformed fields and arbitrary text, on read and write', () => {
+  const alt = {
+    demand: 4,
+    requirement: NaN,
+    reason: 'secret prompt',
+    outcome: 'secret tools',
+    route: 'secret\nprompt@high',
+    capability: -1,
+    headroom: 'yes',
+    minUsd: -1,
+    maxUsd: Infinity,
+  };
+  const row = decisionRow({ at: T, kind: 'review', decision, engine: 'shadow', alt });
+  assert.deepEqual(row.alt, NOTHING);
+  assert.deepEqual(readDecisions({ version: 1, since: T, rows: [{ ...row, alt }] }).rows[0], row);
+  for (const [field, value] of [
+    ['serve', '/private/project'],
+    ['serve', `${'m'.repeat(65)}@high`],
+    ['move', 'secret prompt'],
+    ['incumbentCap', 9],
+    ['profile', '/Users/someone/router.json'],
+    ['blocked', 'secret'],
+    ['blocked', [{ route: 'secret\u001b@high', reasons: ['cash-cap'] }]],
+    ['blocked', [{ route: 'fable@max', reasons: ['secret'] }]],
+    ['blocked', []],
+  ]) {
+    const one = decisionRow({ at: T, kind: 'start', decision, engine: 'shadow', alt: { [field]: value } });
+    assert.deepEqual(one.alt, NOTHING, `${field} ${JSON.stringify(value)}`);
+  }
+});
 
 test('a shadow row keeps routes named by any alias the config accepts', () => {
   for (const alias of ['modèle', '模型', 'my model', 'gpt+5', 'vendor/model']) {
@@ -783,46 +764,36 @@ test('an auto row keeps why routes were refused within 800 added bytes, and a ro
   assert.ok(added <= 800, String(added));
 });
 
-test('reviews whose would-serve route changed stay separate rows', () => {
-  const review = (serve) =>
-    decisionRow({ at: T, kind: 'review', decision, engine: 'shadow', alt: { route: 'sonnet@high', serve } });
-  assert.equal(addTurnRow([review('opus@high')], review('opus@high')).length, 1);
-  assert.equal(addTurnRow([review('opus@high')], review('sonnet@high')).length, 2);
+test('reviews whose would-serve route or move reason changed stay separate rows', () => {
+  const review = (alt) =>
+    decisionRow({ at: T, kind: 'review', decision, engine: 'shadow', alt: { route: 'sonnet@high', ...alt } });
+  for (const [first, second, count] of [
+    [{ serve: 'opus@high' }, { serve: 'opus@high' }, 1],
+    [{ serve: 'opus@high' }, { serve: 'sonnet@high' }, 2],
+    [{ serve: 'opus@high', move: 'dwell-held' }, { serve: 'opus@high', move: 'dwell-held' }, 1],
+    [{ serve: 'opus@high', move: 'downgrade-pending' }, { serve: 'opus@high', move: 'dwell-held' }, 2],
+  ])
+    assert.equal(addTurnRow([review(first)], review(second)).length, count, JSON.stringify([first, second]));
 });
 
-test('reviews held for different move reasons stay separate rows', () => {
-  const review = (move) =>
-    decisionRow({
-      at: T,
-      kind: 'review',
-      decision,
-      engine: 'shadow',
-      alt: { route: 'sonnet@high', serve: 'opus@high', move },
-    });
-  assert.equal(addTurnRow([review('dwell-held')], review('dwell-held')).length, 1);
-  const rows = addTurnRow([review('downgrade-pending')], review('dwell-held'));
-  assert.deepEqual(
-    rows.map((row) => row.alt.move),
-    ['downgrade-pending', 'dwell-held'],
-  );
-});
-
-test('Auto numeric native targets roundtrip only canonical finite numbers', () => {
-  for (const effort of [0, -1, 17, 1.25, 1e21, 1e-7]) {
-    const route = `model@${effort}`;
+test('Auto targets keep only canonical finite numeric efforts within bounds, and Shadow keeps none', () => {
+  const roundtrip = (route, extra = {}) => {
+    const auto = { route, move: 'same-route', prompt: 'private prompt', ...extra };
+    const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto }, engine: 'auto' });
+    const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, auto }] }).rows[0];
+    assert.doesNotMatch(JSON.stringify([row, stored]), /private prompt/);
+    return [row, stored];
+  };
+  for (const effort of [0, -1, 17, 1.25, 1e21, 1e-7])
     for (const policy of [undefined, 'effort-first']) {
-      const auto = { route, policy, move: 'same-route' };
-      const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto }, engine: 'auto' });
-      const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, auto }] }).rows[0];
-      for (const value of [row, stored]) {
+      const route = `model@${effort}`;
+      for (const value of roundtrip(route, { policy })) {
         assert.equal(value.auto.route, route, route);
         assert.ok(decisionLines([value])[0].includes(`target ${route} `), route);
       }
     }
-  }
-});
-
-test('numeric Auto targets retain bounds and reject noncanonical or private text', () => {
+  const longest = `${'m'.repeat(64)}@17`;
+  assert.equal(roundtrip(longest)[0].auto.route, longest);
   for (const route of [
     'model@01',
     'model@-0',
@@ -836,26 +807,10 @@ test('numeric Auto targets retain bounds and reject noncanonical or private text
     'secret\ntext@17',
     `${'m'.repeat(65)}@17`,
     `${'m'.repeat(64)}@1.234567e+100`,
-  ]) {
-    const auto = { route, move: 'same-route', prompt: 'private prompt' };
-    const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto }, engine: 'auto' });
-    const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, auto }] }).rows[0];
-    assert.equal(row.auto.route, null, route);
-    assert.equal(stored.auto.route, null, route);
-    assert.doesNotMatch(JSON.stringify([row, stored]), /private prompt/);
-  }
-  const route = `${'m'.repeat(64)}@17`;
-  const row = decisionRow({ at: T, kind: 'start', decision: { ...decision, auto: { route } }, engine: 'auto' });
-  assert.equal(row.auto.route, route);
-});
-
-test('numeric Auto targets do not broaden Shadow proposals', () => {
+  ])
+    for (const value of roundtrip(route)) assert.equal(value.auto.route, null, route);
   const alt = { route: 'model@17', serve: 'model@17', blocked: [{ route: 'model@17', reasons: ['cash-cap'] }] };
   const row = decisionRow({ at: T, kind: 'start', decision, engine: 'shadow', alt });
   const stored = readDecisions({ version: 1, since: T, rows: [{ ...row, alt }] }).rows[0];
-  for (const value of [row, stored]) {
-    assert.equal(value.alt.route, null);
-    assert.equal(Object.hasOwn(value.alt, 'serve'), false);
-    assert.equal(Object.hasOwn(value.alt, 'blocked'), false);
-  }
+  for (const value of [row, stored]) assert.deepEqual(value.alt, NOTHING);
 });
