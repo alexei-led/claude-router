@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Opus, or any model from another family, no longer runs at `max` because you put it into a DeepSeek, z.ai, Kimi or MiniMax profile without an `effort`. It runs at the highest level it has below `max`, and the Routes tab shows that level. A `max` you write or pick yourself still runs. If you picked `max` for such a route in the pane before this version, pick it again: the pane had saved only the model.
+
 ## 2.2.2 (2026-12-26)
 
 ### Fixes

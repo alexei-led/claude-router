@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../../../lib/config.mjs';
+import { loadConfig, resolveRoute } from '../../../lib/config.mjs';
 import { canonicalModel } from '../../../lib/providers.mjs';
 import { jevResponse } from '../../../test/helpers.mjs';
 import { rehearse } from '../../adaptive/route-rehearsal.mjs';
@@ -235,8 +235,8 @@ async function runSession(
 async function runCase(root, url, { provider, profile, expectedHigh }) {
   const preset = loadConfig({ provider });
   // With no routed effort the engine may retain the CLI's low; the router does not claim to control it.
-  const highEffort = preset.routes.high.effort ?? 'low';
-  const microEffort = preset.routes.micro.effort ?? 'low';
+  const highEffort = resolveRoute(preset, 'high').effort ?? 'low';
+  const microEffort = resolveRoute(preset, 'micro').effort ?? 'low';
   const dir = join(root, provider + (profile ? '-configured' : '-missing'));
   const config = join(dir, 'home', '.claude');
   await mkdir(config, { recursive: true });

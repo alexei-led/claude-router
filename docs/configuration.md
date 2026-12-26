@@ -136,7 +136,7 @@ A **route** is a model alias and an effort. Each tier has one:
 | `routes.<tier>.model` | An alias in `models` |
 | `routes.<tier>.effort` | `low`, `medium`, `high`, `xhigh`, `max`, or `null` for the session's effort |
 
-If you leave out `effort`, the tier's default effort stays. An effort the model does not support moves down to the nearest one it does, else to its lowest. In a non-Anthropic profile, an unsupported effort makes the file invalid.
+If you leave out `effort`, the tier's default effort stays, except that a built-in `max` [does not move to another family's model](routing.md#what-router-never-picks-by-itself). An effort the model does not support moves down to the nearest one it does, else to its lowest. In a non-Anthropic profile, an unsupported effort makes the file invalid.
 
 This runs `low` on Sonnet at the session's effort:
 

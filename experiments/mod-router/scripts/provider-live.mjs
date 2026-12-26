@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../../../lib/config.mjs';
+import { loadConfig, resolveRoute } from '../../../lib/config.mjs';
 import { canonicalModel } from '../../../lib/providers.mjs';
 import { usageUsd } from '../../../scripts/probe-provider-routes.mjs';
 
@@ -220,7 +220,8 @@ try {
     report.turns.every((t) => !t.error) &&
     [report.turns[1], report.turns[3]].every((t) => t?.text?.trim() === 'NATIVE_PROVIDER_TOOL_OK' && t.reads > 0) &&
     report.requests.every((r) => {
-      const route = r.turn === 1 ? config.routes.high : r.turn === 3 ? config.routes.micro : null;
+      const tier = { 1: 'high', 3: 'micro' }[r.turn];
+      const route = tier ? resolveRoute(config, tier) : null;
       return (
         route &&
         r.status === 200 &&

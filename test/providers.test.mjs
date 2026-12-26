@@ -3,14 +3,18 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { compareRoutes } from '../lib/activity.mjs';
 import { readMetrics } from '../lib/activity-stats.mjs';
-import { loadConfig, resolveRoute } from '../lib/config.mjs';
+import { defaultsFor, loadConfig, resolveRoute } from '../lib/config.mjs';
 import { cacheState, coldWriteUsd, inputBounds } from '../lib/cost.mjs';
 import { unpricedLine } from '../lib/display.mjs';
+import { applyMode } from '../lib/modes.mjs';
+import { applyRoutingPatch } from '../lib/project-routing.mjs';
 import { profileLabel } from '../lib/providers.mjs';
+import { traceConfig } from '../lib/replay-trace.mjs';
 import { isSameModel } from '../lib/route.mjs';
 import { compareReply } from '../lib/savings.mjs';
 import { passReason, typeRoute } from '../lib/subagents.mjs';
-import { drain, harness, press, projectPatch, start, step, texts } from './harness.mjs';
+import { controls, drain, harness, press, projectPatch, start, step, texts } from './harness.mjs';
+import { eachRow } from './table.mjs';
 
 test('a profile label names the config folder unless it is ~/.claude, then the provider unless it is Anthropic', () => {
   assert.equal(profileLabel('/home/a/.claude', '/home/a', 'anthropic'), null);
@@ -258,4 +262,164 @@ test('other built-in presets leave all capabilities unknown', () => {
       assert.deepEqual(model.capability, {}, `${provider}: ${model.id}`);
     }
   }
+});
+
+// Opus in a DeepSeek profile: in place of the preset's own model, or under another alias that a route or cell names.
+const OPUS = { id: 'claude-opus-5-6', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+const swapped = (efforts = OPUS.efforts) => ({ models: { flash: { ...OPUS, efforts } } });
+const withOther = (file = {}, efforts = OPUS.efforts) => ({
+  models: { other: { ...loadConfig({ provider: 'deepseek' }).models.flash, ...OPUS, efforts } },
+  ...file,
+});
+const partial = { routes: { high: { model: 'other' } } };
+
+test("a preset's top effort follows the model that runs it, and a written max stays", async () => {
+  const written = { routes: { high: { effort: 'max' } } };
+  const docs = { activities: { docs: { high: { model: 'other' } } } };
+  const code = { activities: { code: { medium: { model: 'other' } } } };
+  const down = { mode: 'quality', tier: 'medium' };
+  await eachRow(
+    [
+      { name: "the preset's own model", file: {}, expected: 'max' },
+      { name: 'replaced id', file: swapped(), expected: 'xhigh' },
+      { name: 'replaced id, built-in cell', file: swapped(), activity: 'code', tier: 'medium', expected: 'xhigh' },
+      { name: 'no xhigh listed', file: swapped(['low', 'medium', 'high', 'max']), expected: 'high' },
+      { name: 'only max listed', file: withOther(partial, ['max']), expected: 'max' },
+      { name: 'no efforts listed', file: withOther(partial, []), expected: null },
+      { name: 'partial route', file: withOther(partial), expected: 'xhigh' },
+      { name: 'cell that inherits its tier', file: withOther(docs), activity: 'docs', expected: 'xhigh' },
+      { name: 'local file cell', file: withOther(), patch: code, activity: 'code', tier: 'medium', expected: 'xhigh' },
+      { name: 'stored route', file: withOther(), patch: partial, stored: true, expected: 'xhigh' },
+      { name: 'quality takes the tier above', file: swapped(), ...down, expected: 'xhigh' },
+      { name: 'written in the profile', file: { ...swapped(), ...written }, expected: 'max' },
+      {
+        name: 'written, quality takes the tier above',
+        file: { ...swapped(['low', 'high', 'max']), ...written },
+        ...down,
+        expected: 'max',
+      },
+      { name: 'written in a stored patch', file: swapped(), patch: written, stored: true, expected: 'max' },
+    ],
+    (row) => row.name,
+    ({ file, patch, stored = false, mode, activity = null, tier = 'high', expected }) => {
+      let config = loadConfig({ provider: 'deepseek', userFile: file });
+      if (patch) config = applyRoutingPatch(config, patch, stored);
+      if (mode) config = applyMode(config, { mode, source: 'session' });
+      assert.equal(resolveRoute(config, tier, activity).effort, expected);
+      assert.equal(resolveRoute(traceConfig(config), tier, activity).effort, expected, 'replay');
+    },
+  );
+});
+
+test("a preset's top effort is stored by the pane and refused in a file a person writes", () => {
+  const { effort } = defaultsFor('deepseek').routes.high;
+  const base = loadConfig({ provider: 'deepseek' });
+  for (const [at, patch] of [
+    ['routes.high', { routes: { high: { effort } } }],
+    ['activities.code.high', { activities: { code: { high: { effort } } } }],
+  ]) {
+    const refused = { message: `${at}.effort must be one of low, medium, high, xhigh, max or null` };
+    assert.throws(() => loadConfig({ provider: 'deepseek', userFile: patch }), refused);
+    assert.throws(() => applyRoutingPatch(base, patch), refused);
+    assert.equal(resolveRoute(applyRoutingPatch(base, patch, true), 'high', 'code').effort, 'max');
+  }
+});
+
+test('the Routes tab shows, saves and runs one effort on a built-in top route', async () => {
+  const own = (tier, effort = 'low') => ({ activities: { code: { [tier]: { effort } } } });
+  const docs = { activities: { docs: { high: { model: 'other' } } } };
+  const [routeModel, routeMax] = [
+    ['route-high-model', 'other'],
+    ['route-high-effort', 'max'],
+  ];
+  const [cellModel, cellMax] = [
+    ['activity-code-medium-model', 'other'],
+    ['activity-code-medium-effort', 'max'],
+  ];
+  await eachRow(
+    [
+      { name: 'untouched', file: swapped(), shown: 'xhigh', saves: false },
+      {
+        name: 'the level it runs',
+        file: swapped(),
+        picks: [['route-high-effort', 'xhigh']],
+        shown: 'xhigh',
+        bar: 'xhigh (default)',
+      },
+      { name: "max on the preset's own model", file: {}, picks: [routeMax], shown: 'max', bar: 'max (default)' },
+      { name: 'max', file: swapped(), picks: [routeMax], shown: 'max' },
+      { name: 'model', file: withOther(), picks: [routeModel], shown: 'xhigh' },
+      { name: 'model, then max', file: withOther(), picks: [routeModel, routeMax], shown: 'max' },
+      { name: 'max, then model', file: withOther(), picks: [routeMax, routeModel], shown: 'max' },
+      { name: 'model in a cell', file: withOther(), at: 'code-medium', picks: [cellModel], shown: 'xhigh' },
+      { name: 'model, max in a cell', file: withOther(), at: 'code-medium', picks: [cellModel, cellMax], shown: 'max' },
+      { name: 'max, model in a cell', file: withOther(), at: 'code-medium', picks: [cellMax, cellModel], shown: 'max' },
+      {
+        name: 'Restore default',
+        file: { ...swapped(), ...own('medium') },
+        at: 'code-medium',
+        picks: [['activity-default-code-medium']],
+        shown: 'xhigh',
+      },
+      {
+        name: 'Restore default over a saved max',
+        file: withOther(own('medium', 'max')),
+        at: 'code-medium',
+        picks: [['activity-default-code-medium']],
+        shown: 'max',
+        bar: 'max (default)',
+      },
+      {
+        name: 'Restore default over a saved max, then model',
+        file: withOther(own('medium', 'max')),
+        at: 'code-medium',
+        picks: [['activity-default-code-medium'], cellModel],
+        shown: 'xhigh',
+      },
+      {
+        name: 'model in a cell that uses its tier',
+        file: withOther(own('high')),
+        at: 'code-high',
+        picks: [['activity-tier-code-high'], ['activity-code-high-model', 'other']],
+        shown: 'xhigh',
+      },
+      {
+        name: 'a partial cell follows its tier',
+        file: withOther(docs),
+        picks: [['route-high-effort', 'low'], ['cell-docs-high']],
+        at: 'docs-high',
+        shown: 'low',
+      },
+    ],
+    (row) => row.name,
+    async ({ file, at = 'tier-high', picks = [], shown, bar, saves = true }) => {
+      const h = harness();
+      h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
+      h.model('deepseek-flash[1m]');
+      h.files.set('/fixture/team/deepseek-router.json', JSON.stringify(file));
+      await start(h);
+      const [row, tier] = at.split('-');
+      const onTier = row === 'tier';
+      const find = async (key) => controls(await h.render()).find((control) => control.key === key);
+      const value = async () => (await find(onTier ? `route-${tier}-effort` : `activity-${at}-effort`)).value;
+      await press(h, 'tab-routes');
+      await press(h, picks[0]?.[0].startsWith('route-high') ? 'cell-tier-high' : `cell-${at}`);
+      for (const pick of picks) await press(h, ...pick);
+      assert.equal(await value(), shown, 'shown');
+      assert.equal(Boolean(await find('save-routing')), saves, 'offers Save');
+      if (!saves) return;
+      if (bar)
+        assert.ok(
+          texts(await h.render()).some((text) => text.includes(bar)),
+          'names the default',
+        );
+      await press(h, 'save-routing');
+      const saved = loadConfig({ provider: 'deepseek', userFile: file });
+      const route = resolveRoute(applyRoutingPatch(saved, projectPatch(h), true), tier, onTier ? null : row);
+      assert.equal(route.effort, shown, 'runs');
+      await press(h, 'tab-routes');
+      await press(h, `cell-${at}`);
+      assert.equal(await value(), shown, 'shown after Save');
+    },
+  );
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadConfig } from '../lib/config.mjs';
+import { loadConfig, resolveRoute } from '../lib/config.mjs';
 import { cacheState, downgradeTaxUsd, inputBounds, switchingTaxUsd } from '../lib/cost.mjs';
 import { hasImages } from '../lib/facts.mjs';
 import { continueRoute, emptyLoop, isModelAllowed, isSameModel } from '../lib/route.mjs';
@@ -13,7 +13,7 @@ test('provider presets are not mutable state shared by sessions', () => {
   a.activities.ops.high.effort = 'low';
   const b = loadConfig({ provider: 'zai' });
   assert.equal(b.models.glm.output, 4.4);
-  assert.equal(b.activities.ops.high.effort, 'max');
+  assert.equal(resolveRoute(b, 'high', 'ops').effort, 'max');
 });
 
 test('provider identities reject paths, prototype keys and ambiguous names', () => {
@@ -126,8 +126,9 @@ test('effort-only automatic routing keeps cache uncertainty without an impossibl
     models: { 'deepseek-flash@max': { prefixTokens: 900, lastAt: 1000 } },
     contextTokens: 1000,
   };
-  assert.ok(switchingTaxUsd(config, config.routes.micro, config.routes.high, facts, 1000) > 0);
-  assert.equal(downgradeTaxUsd(config, config.routes.micro, config.routes.high, facts, 1000, 5), 0);
+  const [micro, high] = ['micro', 'high'].map((tier) => resolveRoute(config, tier));
+  assert.ok(switchingTaxUsd(config, micro, high, facts, 1000) > 0);
+  assert.equal(downgradeTaxUsd(config, micro, high, facts, 1000, 5), 0);
 });
 
 test('provider efforts reject aliases with different server mappings and preserve missing usage as unknown', () => {
