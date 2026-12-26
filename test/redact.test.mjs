@@ -74,6 +74,8 @@ test('a secret value is redacted and its name kept', async () =>
       ['dbaccesskey: abc', 'dbaccesskey: [redacted]'],
       ['appsecretkey=abc', 'appsecretkey=[redacted]'],
       ['sshprivatekey=abc', 'sshprivatekey=[redacted]'],
+      ['SSHKEY=abc', 'SSHKEY=[redacted]'],
+      ['accountKey=abc', 'accountKey=[redacted]'],
       ['export EXAMPLE_KEY="not a real key"', 'export EXAMPLE_KEY=[redacted]'],
       ['  example_Token: nope', '  example_Token: [redacted]'],
       ['EXAMPLE_SECRET=nope', 'EXAMPLE_SECRET=[redacted]'],
