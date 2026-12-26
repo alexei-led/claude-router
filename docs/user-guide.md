@@ -574,7 +574,8 @@ flowchart TD
 | Error | What is held | How long | What ends it |
 | --- | --- | --- | --- |
 | `overloaded`, or `rate_limit` with no quota sign | The model | 5 minutes, doubled per failed retry, up to 60 | The time, or an answer |
-| `server_error` | The model | 2 minutes, doubled the same way | The time, or an answer |
+| `server_error` from the provider | The model | 2 minutes, doubled the same way | The time, or an answer |
+| A sleep, a lost or refused connection, DNS or a certificate error | Nothing | None | Not applicable |
 | `model_not_found` | The model | 1 hour | The time |
 | `rate_limit` while a plan window is at 100% | The account (the Claude plan) | Until the latest reset plus 1 minute, at most 7 days | The reset |
 | Spend cap in the error text | The account | To the monthly reset set in `accounts`, or 24 hours | The time, or an answer |
@@ -595,7 +596,7 @@ flowchart TD
 
 `auto` does not use a stand-in. It leaves a held model out of its candidates. A model that requires its own history is never swapped for another. When the hold ends, the next turn returns to its route without waiting for votes. The band shows `↷ Claude plan 5h limit · back 19:00`, or `! held out`.
 
-**Re-run.** When a main turn ends on an error that the router held something for, and a free model can take it, the router submits a new prompt as a plugin message: `The last request failed on <model> (<cause>), so the router held it out of routing. Continue the task from where it stopped.` A toast says `Retrying on another model: <cause>`. At most 2 re-runs follow in a row, then `Stopped retrying after 2 re-runs in a row: <cause>`. A subagent failure, an interrupted turn and an error that holds nothing are not re-run.
+**Re-run.** When a main turn ends on an error that the router held something for, and a free model can take it, the router submits a new prompt as a plugin message: `The last request failed on <model> (<cause>), so the router held it out of routing. Continue the task from where it stopped.` A toast says `Retrying on another model: <cause>`. At most 2 re-runs follow in a row, then `Stopped retrying after 2 re-runs in a row: <cause>`. A turn that a sleep or a lost connection cut off is also re-run, with no hold: `The last request was cut off: the computer slept or the connection dropped. Continue the task from where it stopped.` A subagent failure, a turn you interrupt and any other error that holds nothing are not re-run.
 
 In the terminal, the first usage or spend limit opens Claude Code's own menu. Whichever you pick, it drops the router's prompt. The account stays held, so your next prompt runs on another model.
 

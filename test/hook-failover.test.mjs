@@ -1023,6 +1023,28 @@ test('a step retries once: a stand-in that gets no reply either is the model a f
   assert.equal(h.loop().held[OPUS].streak, 2);
 });
 
+for (const [name, standIn, streak, next] of [
+  ['when the stand-in gets no reply either', NO_REPLY, 1, OPUS],
+  ['but not when the stand-in answered first', {}, 2, GLM_ID],
+])
+  test(`a network failure undoes the hold that a retry of the model renewed, ${name}`, async (t) => {
+    const h = await started(t, CHAINED);
+    await failedTurn(h, 't1', { error: 'overloaded' });
+    t.mock.timers.tick(5 * MINUTE);
+    await h.event('turn.start', { turnId: 't2', text: 'One edit.' });
+    await drain(h.step({ ...step, turnId: 't2', model: OPUS }, (r) => (r.model === OPUS ? NO_REPLY : standIn)));
+    if (standIn !== NO_REPLY) await drain(h.step({ ...step, turnId: 't2', index: 1, model: OPUS }, NO_REPLY));
+    await h.event('classic.StopFailure', {
+      hook_event_name: 'StopFailure',
+      error: 'server_error',
+      last_assistant_message: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+    });
+    assert.equal(h.loop().held[OPUS].streak, streak);
+    assert.equal(h.view().holds.models[OPUS].streak, streak);
+    await h.event('turn.complete', { turnId: 't2', isAborted: false, reason: 'error' });
+    assert.equal(await sentTurn(h, 't3'), next);
+  });
+
 test('a model with no failure history is not sent again', async (t) => {
   const h = await started(t, CHAINED);
   await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
@@ -1569,4 +1591,53 @@ test('Undo of a release keeps a hold set since under another spelling of the mod
   loop.value.held = { [`${OPUS}[1m]`]: newer };
   await press(h, 'undo');
   assert.deepEqual(Object.keys(h.loop().held), [`${OPUS}[1m]`]);
+});
+
+// Claude Code reports a sleep, a refused connection and a TLS error as `server_error` too. The model is not at fault.
+const SLEPT = 'API Error: Your computer went to sleep mid-response. The response above may be incomplete.';
+const INTERRUPTED_RERUN =
+  'The last request was cut off: the computer slept or the connection dropped. Continue the task from where it stopped.';
+
+for (const [name, message, submitted] of [
+  ['a sleeping computer', SLEPT, [INTERRUPTED_RERUN]],
+  [
+    'a connection lost mid-response',
+    'API Error: Connection lost mid-response. The response above may be incomplete.',
+    [INTERRUPTED_RERUN],
+  ],
+  ['an unresolved host', "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", []],
+  ['a refused connection', 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', []],
+  [
+    'an untrusted certificate',
+    'API Error: Unable to connect to API: Self-signed certificate detected (SELF_SIGNED_CERT_IN_CHAIN).',
+    [],
+  ],
+])
+  test(`${name} holds no model out${submitted.length ? ', and the turn is run again' : ''}`, async (t) => {
+    const h = await started(t);
+    await erroredTurn(h, 't1', { error: 'server_error', error_details: 'socket', last_assistant_message: message });
+    assert.equal(h.loop().held, undefined);
+    assert.deepEqual(h.submitted, submitted);
+    assert.equal(
+      h.toasts.some((toast) => toast.includes('held out')),
+      false,
+    );
+    assert.equal((await turn(h, 't2')).model, OPUS);
+  });
+
+test('a server error that names an HTTP status still holds the model', async (t) => {
+  const h = await started(t);
+  await erroredTurn(h, 't1', {
+    error: 'server_error',
+    last_assistant_message: 'API Error: 502 status code (no body). Connection refused by upstream.',
+  });
+  assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
+});
+
+test('a turn cut off again and again stops after the re-run limit', async (t) => {
+  const h = await started(t);
+  for (const turnId of ['t1', 't2', 't3'])
+    await erroredTurn(h, turnId, { error: 'server_error', last_assistant_message: SLEPT });
+  assert.equal(h.submitted.length, 2);
+  assert.match(h.toasts.at(-1), /^Stopped retrying after 2 re-runs in a row/);
 });

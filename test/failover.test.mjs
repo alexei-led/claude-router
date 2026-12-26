@@ -16,6 +16,7 @@ import {
   holdCause,
   holdModel,
   holdMs,
+  localFailure,
   nextReset,
   probeFailed,
   readHold,
@@ -676,3 +677,17 @@ test('a failure under another spelling of a held model’s id doubles that hold 
   assert.deepEqual(Object.keys(again), ['glm-5.4']);
   assert.equal(again['glm-5.4'].streak, 2);
 });
+
+for (const [error, texts, expected] of [
+  ['server_error', ['API Error: Your computer went to sleep mid-response.'], 'interrupted'],
+  ['server_error', ['API Error: Connection lost while your computer was asleep.'], 'interrupted'],
+  ['server_error', [undefined, 'API Error: No internet route to the API'], 'unreachable'],
+  ['server_error', ['raw socket text', 'API Error: Can\u2019t reach the API server'], 'unreachable'],
+  ['server_error', ['API Error: The response stopped arriving. The response above may be incomplete.'], null],
+  ['server_error', ['API Error: 502 bad gateway: Connection refused by upstream'], null],
+  ['server_error', [undefined, undefined], null],
+  ['overloaded', ['API Error: Connection refused'], null],
+])
+  test(`${error} with ${JSON.stringify(texts)} is ${expected ?? 'not local'}`, () => {
+    assert.equal(localFailure(error, texts), expected);
+  });
