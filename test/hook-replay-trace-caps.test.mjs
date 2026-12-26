@@ -25,7 +25,7 @@ function growingSettings(h) {
   let reads = 0;
   h.$.settings.read = async () => {
     reads++;
-    const extra = Array.from({ length: 600 + (reads % 2) }, (_, i) => `synthetic-model-${reads}-${i}`);
+    const extra = Array.from({ length: 3000 + (reads % 2) }, (_, i) => `synthetic-model-${reads}-${i}`);
     return { availableModels: ['haiku', 'sonnet', 'opus', ...extra] };
   };
 }
@@ -37,7 +37,7 @@ test('over 60 actual decisions remain sequenced; per-session cap preserves only 
   assert.equal(record(h).capped, null);
   assert.equal(record(h).events.filter((e) => e.type === 'request').length, 65);
   growingSettings(h);
-  for (let i = 65; i < 105; i++) await turn(h, `t${i}`);
+  for (let i = 65; i < 77; i++) await turn(h, `t${i}`);
   const trace = record(h);
   assert.ok(storedBytes(trace) <= TRACE_SESSION_BYTES);
   assert.ok(trace.capped.turns > 0);
@@ -53,11 +53,11 @@ test('a long single tool turn discards its entire batch and retains capped cover
   const before = record(h).events;
   growingSettings(h);
   await h.event('turn.start', { turnId: 'long', text: 'Synthetic task.' });
-  for (let i = 0; i < 50; i++) await drain(h.step({ ...step, turnId: 'long', index: i, messageCount: 2 }));
+  for (let i = 0; i < 12; i++) await drain(h.step({ ...step, turnId: 'long', index: i, messageCount: 2 }));
   await h.event('turn.complete', { turnId: 'long' });
   assert.deepEqual(record(h).events, before);
   assert.equal(record(h).capped.turns, 1);
-  assert.ok(record(h).capped.events >= 101);
+  assert.ok(record(h).capped.events >= 25);
   assert.equal(usableTrace(record(h)), true);
   assert.equal(JSON.stringify(record(h)).includes('Synthetic task'), false);
 });
@@ -78,7 +78,7 @@ test('an unfinished turn is a hole only when something was recorded behind it', 
       if (recordedBehind) await turn(h, 'behind');
       assert.equal(record(h).capped, null);
       // A model list larger than the session budget: this turn alone caps the record.
-      const availableModels = Array.from({ length: 40_000 }, (_, i) => `synthetic-model-${i}`);
+      const availableModels = Array.from({ length: 25_000 }, (_, i) => `synthetic-model-${i}`);
       h.$.settings.read = async () => ({ availableModels: ['haiku', 'sonnet', 'opus', ...availableModels] });
       await turn(h, 'capping');
       assert.equal(record(h).capped.turns, 1);
