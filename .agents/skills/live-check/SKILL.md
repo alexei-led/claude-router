@@ -22,7 +22,8 @@ When `start` says that a session is still open, it can belong to another checkou
 3. Read the route and its reason from the `router decision` lines of the debug log that `start` names. A toast is gone in seconds, so look for `$.ui.toast` there.
 4. Report what you saw for each item, with the line from the screen or the log. Say what you did not check.
 
-- To force a setting, write `~/.cache/router-live/project/.claude/router.local.json` before `start` and delete it after. `{"routingEngine":"shadow"}` sets the engine; `{"classifiers":{"jev":{"timeoutMs":1}}}` makes the classifier fail.
+- To force a setting, write `~/.cache/router-live/project/.claude/router.local.json` before `start` and delete it after. `{"routingEngine":"shadow"}` records what classic Auto would pick (to check Auto itself, set `"auto"`); `{"classifiers":{"jev":{"timeoutMs":1}}}` makes the classifier fail.
+- To keep Claude's model for a check, run `npm run live -- say "/router off"` after `start`. `shadow` does not do this: the table engine still routes every turn.
 - Save in the pane keeps the override in the plugin store for the live project, and later live checks from any checkout start with it. Press Save only to test saving, then remove it with **Clear overrides** and **Clear all**.
 - Do not confirm a `/model` switch: it saves the model as the person's default in `~/.claude/settings.json`. To test a switch, open `/model` and press Esc, or press `s` for this session only.
 - Press **Keep**, never **Delete**, after **Delete history**: the records are shared with other checkouts.
