@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { answering, CONFIG, controls, drain, harness, JEV_KEY, press, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const command = (h, args) => h.event('command.run', { command: 'router', args });
 const turn = (h, turnId) => h.event('turn.start', { turnId, text: 'Next' });
@@ -19,9 +20,11 @@ function fixture(previous) {
   return h;
 }
 
-for (const choice of ['pin high', 'effort up']) {
-  for (const failure of ['reject', 'throw']) {
-    test(`a view that fails to clear (${failure}) on dispatch cannot reapply ${choice} after reload`, async () => {
+test('a view that fails to clear on dispatch cannot reapply the choice after reload', () =>
+  eachRow(
+    ['pin high', 'effort up'].flatMap((choice) => ['reject', 'throw'].map((failure) => [choice, failure])),
+    ([choice, failure]) => `a view that fails to clear (${failure}) on dispatch cannot reapply ${choice} after reload`,
+    async ([choice, failure]) => {
       const h = fixture();
       await start(h);
       await drain(h.step(step));
@@ -62,9 +65,8 @@ for (const choice of ['pin high', 'effort up']) {
       assert.equal(again.loop().decision.pinned, true);
       assert.equal(again.requests.length, 1);
       assert.ok(!again.view().pendingPin && !again.view().pendingEffort);
-    });
-  }
-}
+    },
+  ));
 
 test('a newer identical pin queued while the previous one is reserved survives reload', async () => {
   const h = fixture();
@@ -91,35 +93,38 @@ test('a newer identical pin queued while the previous one is reserved survives r
   assert.equal(next.view().pendingPin, null);
 });
 
-for (const action of ['replace', 'unpin', 'cancel effort', 'off']) {
-  test(`a lost view mirror after ${action} cannot resurrect an older command on reload`, async () => {
-    const h = fixture();
-    await start(h);
-    await drain(h.step(step));
-    await h.event('turn.complete', { turnId: step.turnId });
-    await command(h, action === 'cancel effort' ? 'effort up' : 'pin high');
-    const { set } = h.$.state;
-    h.$.state.set = async (ref, value, options) =>
-      ref.key === 'view' ? { isSet: false, version: 0 } : set(ref, value, options);
-    if (action === 'unpin') await press(h, 'pin', 'none');
-    else if (action === 'off') {
-      await command(h, 'off');
-      await command(h, 'on');
-    } else {
-      const response = await command(h, action === 'replace' ? 'pin low' : 'effort cancel');
-      if (action === 'replace') assert.match(response.text, /low pinned/i);
-    }
-    assert.equal(h.view().pendingPin ?? h.view().pendingEffort?.effort, 'high');
-    const next = fixture(h);
-    await next.event('session.start', { cwd: '/fixture' });
-    if (action === 'replace') assert.equal(next.view().pendingPin, 'low');
-    else assert.ok(!next.view().pendingPin && !next.view().pendingEffort);
-    await turn(next, 'ordinary');
-    await drain(next.step({ ...step, turnId: 'ordinary' }));
-    assert.equal(next.loop().decision.pinned, action === 'replace');
-    if (action === 'replace') assert.equal(next.loop().decision.requestedPin, 'low');
-  });
-}
+test('a lost view mirror cannot resurrect an older command on reload', () =>
+  eachRow(
+    ['replace', 'unpin', 'cancel effort', 'off'],
+    (action) => `a lost view mirror after ${action} cannot resurrect an older command on reload`,
+    async (action) => {
+      const h = fixture();
+      await start(h);
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: step.turnId });
+      await command(h, action === 'cancel effort' ? 'effort up' : 'pin high');
+      const { set } = h.$.state;
+      h.$.state.set = async (ref, value, options) =>
+        ref.key === 'view' ? { isSet: false, version: 0 } : set(ref, value, options);
+      if (action === 'unpin') await press(h, 'pin', 'none');
+      else if (action === 'off') {
+        await command(h, 'off');
+        await command(h, 'on');
+      } else {
+        const response = await command(h, action === 'replace' ? 'pin low' : 'effort cancel');
+        if (action === 'replace') assert.match(response.text, /low pinned/i);
+      }
+      assert.equal(h.view().pendingPin ?? h.view().pendingEffort?.effort, 'high');
+      const next = fixture(h);
+      await next.event('session.start', { cwd: '/fixture' });
+      if (action === 'replace') assert.equal(next.view().pendingPin, 'low');
+      else assert.ok(!next.view().pendingPin && !next.view().pendingEffort);
+      await turn(next, 'ordinary');
+      await drain(next.step({ ...step, turnId: 'ordinary' }));
+      assert.equal(next.loop().decision.pinned, action === 'replace');
+      if (action === 'replace') assert.equal(next.loop().decision.requestedPin, 'low');
+    },
+  ));
 
 test('the authorized loop also retires an intent if both the receipt and the view update fail', async () => {
   const h = fixture();
@@ -140,17 +145,21 @@ test('the authorized loop also retires an intent if both the receipt and the vie
   assert.equal(next.view().pendingPin, null);
 });
 
-for (const action of ['pin high', 'effort up']) {
-  test(`an unavailable intent slot cannot acknowledge or queue ${action}`, async () => {
-    const h = fixture();
-    await start(h);
-    await drain(h.step(step));
-    const { set } = h.$.state;
-    h.$.state.set = async (ref, value, options) => (ref.id === 'intent' ? { isSet: false } : set(ref, value, options));
-    assert.match((await command(h, action)).text, /not.*queued/i);
-    assert.ok(!h.view().pendingPin && !h.view().pendingEffort);
-  });
-}
+test('an unavailable intent slot cannot acknowledge or queue a command', () =>
+  eachRow(
+    ['pin high', 'effort up'],
+    (action) => `an unavailable intent slot cannot acknowledge or queue ${action}`,
+    async (action) => {
+      const h = fixture();
+      await start(h);
+      await drain(h.step(step));
+      const { set } = h.$.state;
+      h.$.state.set = async (ref, value, options) =>
+        ref.id === 'intent' ? { isSet: false } : set(ref, value, options);
+      assert.match((await command(h, action)).text, /not.*queued/i);
+      assert.ok(!h.view().pendingPin && !h.view().pendingEffort);
+    },
+  ));
 
 test('a slower queue acknowledgement cannot replace a newer command', async () => {
   const h = fixture();
@@ -205,28 +214,31 @@ test('a failed command receipt write cannot acknowledge a replacement', async ()
   assert.match((await command(h, 'pin low')).text, /not.*queued/i);
 });
 
-for (const id of ['intent', 'main']) {
-  test(`a transient ${id} read failure does not erase a queued pin`, async () => {
-    const h = fixture();
-    await start(h);
-    await command(h, 'pin high');
-    const next = fixture(h);
-    const { get } = next.$.state;
-    let failed = false;
-    next.$.state.get = (ref) => {
-      if (!failed && ref.id === id) {
-        failed = true;
-        return Promise.reject(new Error('temporary'));
-      }
-      return get(ref);
-    };
-    await next.event('session.start', { cwd: '/fixture' });
-    assert.equal(failed, true);
-    await turn(next, 'next');
-    await drain(next.step({ ...step, turnId: 'next' }));
-    assert.equal(next.loop().decision.pinned, true);
-  });
-}
+test('a transient read failure does not erase a queued pin', () =>
+  eachRow(
+    ['intent', 'main'],
+    (id) => `a transient ${id} read failure does not erase a queued pin`,
+    async (id) => {
+      const h = fixture();
+      await start(h);
+      await command(h, 'pin high');
+      const next = fixture(h);
+      const { get } = next.$.state;
+      let failed = false;
+      next.$.state.get = (ref) => {
+        if (!failed && ref.id === id) {
+          failed = true;
+          return Promise.reject(new Error('temporary'));
+        }
+        return get(ref);
+      };
+      await next.event('session.start', { cwd: '/fixture' });
+      assert.equal(failed, true);
+      await turn(next, 'next');
+      await drain(next.step({ ...step, turnId: 'next' }));
+      assert.equal(next.loop().decision.pinned, true);
+    },
+  ));
 
 test('a synchronous receipt retirement failure does not reapply a dispatched pin', async () => {
   const h = fixture();
@@ -319,30 +331,33 @@ test('an unreadable receipt does not replay a dispatched pin after reload', asyn
   assert.equal(next.loop().decision.pinned, false);
 });
 
-for (const id of ['intent', 'main']) {
-  test(`a transient ${id} read failure preserves a queued effort change`, async () => {
-    const h = fixture();
-    await start(h);
-    await drain(h.step(step));
-    await h.event('turn.complete', { turnId: 't1' });
-    await command(h, 'effort up');
-    const next = fixture(h);
-    const { get } = next.$.state;
-    let failed = false;
-    next.$.state.get = (ref) => {
-      if (!failed && ref.id === id) {
-        failed = true;
-        return Promise.reject(new Error('temporary'));
-      }
-      return get(ref);
-    };
-    await next.event('session.start', { cwd: '/fixture' });
-    await turn(next, 'next');
-    await drain(next.step({ ...step, turnId: 'next' }));
-    assert.equal(next.loop().decision.pinned, true);
-    assert.equal(next.requests[0].effort, 'high');
-  });
-}
+test('a transient read failure preserves a queued effort change', () =>
+  eachRow(
+    ['intent', 'main'],
+    (id) => `a transient ${id} read failure preserves a queued effort change`,
+    async (id) => {
+      const h = fixture();
+      await start(h);
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: 't1' });
+      await command(h, 'effort up');
+      const next = fixture(h);
+      const { get } = next.$.state;
+      let failed = false;
+      next.$.state.get = (ref) => {
+        if (!failed && ref.id === id) {
+          failed = true;
+          return Promise.reject(new Error('temporary'));
+        }
+        return get(ref);
+      };
+      await next.event('session.start', { cwd: '/fixture' });
+      await turn(next, 'next');
+      await drain(next.step({ ...step, turnId: 'next' }));
+      assert.equal(next.loop().decision.pinned, true);
+      assert.equal(next.requests[0].effort, 'high');
+    },
+  ));
 
 test('a command whose payload write is still pending cannot be applied', async () => {
   const h = fixture();
@@ -558,22 +573,25 @@ test('the durable intent contains only the bounded command payload', async () =>
   assert.deepEqual(Object.keys(intent.pendingEffort).sort(), ['cache', 'effort', 'from', 'id', 'model']);
 });
 
-for (const payload of [
-  { pendingPin: 'secret prompt', pendingEffort: null },
-  {
-    pendingPin: null,
-    pendingEffort: { model: 'secret\ntext', id: 'id', from: 'low', effort: 'high', cache: 'shared' },
-  },
-  { pendingPin: null, pendingEffort: { model: 'model', id: 'id', from: 'low', effort: 'secret', cache: 'shared' } },
-]) {
-  test('a malformed durable command cannot be applied', async () => {
-    const h = fixture();
-    h.state.set('loops:intent', { value: payload, version: 1 });
-    await start(h);
-    await drain(h.step(step));
-    assert.equal(h.loop().decision.pinned, false);
-  });
-}
+test('a malformed durable command cannot be applied', () =>
+  eachRow(
+    [
+      { pendingPin: 'secret prompt', pendingEffort: null },
+      {
+        pendingPin: null,
+        pendingEffort: { model: 'secret\ntext', id: 'id', from: 'low', effort: 'high', cache: 'shared' },
+      },
+      { pendingPin: null, pendingEffort: { model: 'model', id: 'id', from: 'low', effort: 'secret', cache: 'shared' } },
+    ],
+    () => 'a malformed durable command cannot be applied',
+    async (payload) => {
+      const h = fixture();
+      h.state.set('loops:intent', { value: payload, version: 1 });
+      await start(h);
+      await drain(h.step(step));
+      assert.equal(h.loop().decision.pinned, false);
+    },
+  ));
 
 test('dispatch publishes its view while the provider response is still pending', async () => {
   const h = fixture();

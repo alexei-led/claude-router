@@ -4,6 +4,7 @@ import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
 import { readTrace } from '../lib/replay-trace.mjs';
 import { answering, CONFIG, controls, drain, harness, JEV_KEY, press, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 // Times in toasts print in the local zone.
 process.env.TZ = 'UTC';
@@ -14,6 +15,7 @@ const MEDIUM = jevResponse('medium', { micro: 0, low: 0, medium: 0.97, high: 0.0
 
 // `router` is the router.json the session loads, if any.
 async function started(t, router = null) {
+  t.mock.timers.reset(); // A table enables them once per row.
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const h = harness(JEV_KEY);
   if (router) h.files.set(CONFIG, JSON.stringify(router));
@@ -239,19 +241,23 @@ test('a full plan window holds the account for the auto engine, and a credits mo
   assert.ok(h.toasts.some((text) => text.includes('Claude plan held out of routing')));
 });
 
-for (const [name, failure] of [
-  ['a rejected key', { error: 'authentication_failed' }],
-  ['an invalid request', { error: 'invalid_request' }],
-  ['an unknown error', { error: 'unknown' }],
-  ['a subagent’s overloaded model', { error: 'overloaded', agent_id: 'a1' }],
-])
-  test(`${name} holds no model out`, async (t) => {
-    const h = await started(t);
-    await turn(h, 't1', failure);
-    assert.equal(h.loop().held, undefined);
-    assert.deepEqual(h.toasts, []);
-    assert.equal((await turn(h, 't2')).model, OPUS);
-  });
+test('a failure that says nothing about the model holds no model out', (t) =>
+  eachRow(
+    [
+      ['a rejected key', { error: 'authentication_failed' }],
+      ['an invalid request', { error: 'invalid_request' }],
+      ['an unknown error', { error: 'unknown' }],
+      ['a subagent’s overloaded model', { error: 'overloaded', agent_id: 'a1' }],
+    ],
+    ([name]) => `${name} holds no model out`,
+    async ([, failure]) => {
+      const h = await started(t);
+      await turn(h, 't1', failure);
+      assert.equal(h.loop().held, undefined);
+      assert.deepEqual(h.toasts, []);
+      assert.equal((await turn(h, 't2')).model, OPUS);
+    },
+  ));
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -492,16 +498,20 @@ test('a failure with no text records none, and one that holds nothing records wh
 });
 
 const SPEND_CAP_TEXT = "You've hit your individual spend limit";
-for (const [name, errorDetails, message] of [
-  ['an empty error_details leaves the last assistant message', '', SPEND_CAP_TEXT],
-  ['error_details wins over the last assistant message', SPEND_CAP_TEXT, 'Please recharge your balance'],
-])
-  test(`${name} to classify and record`, async (t) => {
-    const h = await started(t);
-    await turn(h, 't1', { error: 'rate_limit', error_details: errorDetails, last_assistant_message: message });
-    assert.equal(h.preferences.get(HOLDS_PLAN).kind, 'calendar');
-    assert.equal(failureRows(h)[0].details, SPEND_CAP_TEXT);
-  });
+test('a failed turn is classified and recorded', (t) =>
+  eachRow(
+    [
+      ['an empty error_details leaves the last assistant message', '', SPEND_CAP_TEXT],
+      ['error_details wins over the last assistant message', SPEND_CAP_TEXT, 'Please recharge your balance'],
+    ],
+    ([name]) => `${name} to classify and record`,
+    async ([, errorDetails, message]) => {
+      const h = await started(t);
+      await turn(h, 't1', { error: 'rate_limit', error_details: errorDetails, last_assistant_message: message });
+      assert.equal(h.preferences.get(HOLDS_PLAN).kind, 'calendar');
+      assert.equal(failureRows(h)[0].details, SPEND_CAP_TEXT);
+    },
+  ));
 
 test('a model hold is recorded with the model that was held', async (t) => {
   const h = await started(t);
@@ -918,24 +928,28 @@ test('an aborted probe stays due', async (t) => {
 });
 
 // The first case shows the spawn would be routed to the account's model, so the second is the hold's doing.
-for (const [name, hold, model] of [
-  ['with no hold is routed to the account’s model', null, HAIKU],
-  ['still sees a hold whose probe is due', SPEND_HOLD, undefined],
-])
-  test(`a subagent spawn ${name}`, async (t) => {
-    const h = await started(t);
-    if (hold) h.preferences.set(HOLDS_PLAN, hold);
-    answering(h, LOW);
-    t.mock.timers.tick(HOUR);
-    const { sent } = await h.spawn({
-      subagentType: 'Explore',
-      description: 'Look',
-      prompt: 'Find the file.',
-      provider: { plugin: 'engine', tier: 'core' },
-      parentModel: OPUS,
-    });
-    assert.equal(sent.model, model);
-  });
+test('a subagent spawn respects each kind of hold', (t) =>
+  eachRow(
+    [
+      ['with no hold is routed to the account’s model', null, HAIKU],
+      ['still sees a hold whose probe is due', SPEND_HOLD, undefined],
+    ],
+    ([name]) => `a subagent spawn ${name}`,
+    async ([, hold, model]) => {
+      const h = await started(t);
+      if (hold) h.preferences.set(HOLDS_PLAN, hold);
+      answering(h, LOW);
+      t.mock.timers.tick(HOUR);
+      const { sent } = await h.spawn({
+        subagentType: 'Explore',
+        description: 'Look',
+        prompt: 'Find the file.',
+        provider: { plugin: 'engine', tier: 'core' },
+        parentModel: OPUS,
+      });
+      assert.equal(sent.model, model);
+    },
+  ));
 
 test('a subagent reply from a held account’s model ends the hold', async (t) => {
   const h = await started(t);
@@ -1023,27 +1037,31 @@ test('a step retries once: a stand-in that gets no reply either is the model a f
   assert.equal(h.loop().held[OPUS].streak, 2);
 });
 
-for (const [name, standIn, streak, next] of [
-  ['when the stand-in gets no reply either', NO_REPLY, 1, OPUS],
-  ['but not when the stand-in answered first', {}, 2, GLM_ID],
-])
-  test(`a network failure undoes the hold that a retry of the model renewed, ${name}`, async (t) => {
-    const h = await started(t, CHAINED);
-    await failedTurn(h, 't1', { error: 'overloaded' });
-    t.mock.timers.tick(5 * MINUTE);
-    await h.event('turn.start', { turnId: 't2', text: 'One edit.' });
-    await drain(h.step({ ...step, turnId: 't2', model: OPUS }, (r) => (r.model === OPUS ? NO_REPLY : standIn)));
-    if (standIn !== NO_REPLY) await drain(h.step({ ...step, turnId: 't2', index: 1, model: OPUS }, NO_REPLY));
-    await h.event('classic.StopFailure', {
-      hook_event_name: 'StopFailure',
-      error: 'server_error',
-      last_assistant_message: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
-    });
-    assert.equal(h.loop().held[OPUS].streak, streak);
-    assert.equal(h.view().holds.models[OPUS].streak, streak);
-    await h.event('turn.complete', { turnId: 't2', isAborted: false, reason: 'error' });
-    assert.equal(await sentTurn(h, 't3'), next);
-  });
+test('a network failure undoes the hold that a retry of the model renewed', (t) =>
+  eachRow(
+    [
+      ['when the stand-in gets no reply either', NO_REPLY, 1, OPUS],
+      ['but not when the stand-in answered first', {}, 2, GLM_ID],
+    ],
+    ([name]) => `a network failure undoes the hold that a retry of the model renewed, ${name}`,
+    async ([, standIn, streak, next]) => {
+      const h = await started(t, CHAINED);
+      await failedTurn(h, 't1', { error: 'overloaded' });
+      t.mock.timers.tick(5 * MINUTE);
+      await h.event('turn.start', { turnId: 't2', text: 'One edit.' });
+      await drain(h.step({ ...step, turnId: 't2', model: OPUS }, (r) => (r.model === OPUS ? NO_REPLY : standIn)));
+      if (standIn !== NO_REPLY) await drain(h.step({ ...step, turnId: 't2', index: 1, model: OPUS }, NO_REPLY));
+      await h.event('classic.StopFailure', {
+        hook_event_name: 'StopFailure',
+        error: 'server_error',
+        last_assistant_message: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+      });
+      assert.equal(h.loop().held[OPUS].streak, streak);
+      assert.equal(h.view().holds.models[OPUS].streak, streak);
+      await h.event('turn.complete', { turnId: 't2', isAborted: false, reason: 'error' });
+      assert.equal(await sentTurn(h, 't3'), next);
+    },
+  ));
 
 test('a model with no failure history is not sent again', async (t) => {
   const h = await started(t, CHAINED);
@@ -1082,22 +1100,26 @@ test('an answer leaves a hold another session set after the request was sent', a
 });
 
 // What another session did to the hold while the probe was on its way: this one's failure must not overwrite it.
-for (const [name, other] of [
-  ['released is not written back', undefined],
-  ['already put off is not put off again', { ...SPEND_HOLD, streak: 2, probeAt: 1_000_000 + 3 * HOUR + 1 }],
-])
-  test(`a probe another session ${name}`, async (t) => {
-    const h = await probing(t);
-    t.mock.timers.tick(HOUR);
-    await sentTurn(h, 't1', (request) => {
-      // The stand-in answers: only the probe's own request changes the store.
-      if (request.model !== OPUS) return {};
-      if (other) h.preferences.set(HOLDS_PLAN, other);
-      else h.preferences.delete(HOLDS_PLAN);
-      return NO_REPLY;
-    });
-    assert.deepEqual(h.preferences.get(HOLDS_PLAN), other);
-  });
+test('a probe from another session is treated by its state', (t) =>
+  eachRow(
+    [
+      ['released is not written back', undefined],
+      ['already put off is not put off again', { ...SPEND_HOLD, streak: 2, probeAt: 1_000_000 + 3 * HOUR + 1 }],
+    ],
+    ([name]) => `a probe another session ${name}`,
+    async ([, other]) => {
+      const h = await probing(t);
+      t.mock.timers.tick(HOUR);
+      await sentTurn(h, 't1', (request) => {
+        // The stand-in answers: only the probe's own request changes the store.
+        if (request.model !== OPUS) return {};
+        if (other) h.preferences.set(HOLDS_PLAN, other);
+        else h.preferences.delete(HOLDS_PLAN);
+        return NO_REPLY;
+      });
+      assert.deepEqual(h.preferences.get(HOLDS_PLAN), other);
+    },
+  ));
 
 // A reply the router learns nothing from: the request ran, with no usage to count.
 const NO_USAGE = { usage: null };
@@ -1234,17 +1256,21 @@ async function streamedItems(stream) {
   return items;
 }
 
-for (const [name, router, items] of [
-  ['a probe sent again passes on only the stand-in’s answer', CHAINED, ['text']],
-  ['a probe with no stand-in passes its failure on as it came', null, ['engine']],
-])
-  test(name, async (t) => {
-    const h = await started(t, router);
-    h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-    t.mock.timers.tick(HOUR);
-    await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-    assert.deepEqual(await streamedItems(h.step({ ...step, turnId: 't1', model: OPUS }, opusFails)), items);
-  });
+test('a turn with no output is judged by its content', (t) =>
+  eachRow(
+    [
+      ['a probe sent again passes on only the stand-in’s answer', CHAINED, ['text']],
+      ['a probe with no stand-in passes its failure on as it came', null, ['engine']],
+    ],
+    ([name]) => name,
+    async ([, router, items]) => {
+      const h = await started(t, router);
+      h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
+      t.mock.timers.tick(HOUR);
+      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+      assert.deepEqual(await streamedItems(h.step({ ...step, turnId: 't1', model: OPUS }, opusFails)), items);
+    },
+  ));
 
 test('an answered probe passes the engine’s items on where they came, before the answer', async (t) => {
   const h = await probing(t);
@@ -1262,116 +1288,136 @@ test('an answered probe passes the engine’s items on where they came, before t
   assert.deepEqual(items, chunks);
 });
 
-for (const engine of ['table', 'shadow'])
-  test(`routing turned off while a ${engine} probe is on its way sends the conversation nowhere else`, async (t) => {
-    const h = await started(t, { ...CHAINED, routingEngine: engine });
-    h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-    t.mock.timers.tick(HOUR);
-    await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-    const response = () => {
-      // The transcript is read again once the probe has failed: the person turns routing off meanwhile.
-      h.messages(async () => {
-        await command(h, 'off');
-        return [user('One edit.')];
-      });
-      return NO_REPLY;
-    };
-    const items = await streamedItems(h.step({ ...step, turnId: 't1', model: OPUS }, response));
-    assert.deepEqual(items, ['engine']);
-    assert.deepEqual(sentModels(h), [OPUS]);
-    assert.deepEqual(
-      h.toasts.filter((text) => text.includes('still limited')),
-      [],
-    );
-  });
+test('routing turned off during a probe sends the conversation nowhere else', (t) =>
+  eachRow(
+    ['table', 'shadow'],
+    (engine) => `routing turned off while a ${engine} probe is on its way sends the conversation nowhere else`,
+    async (engine) => {
+      const h = await started(t, { ...CHAINED, routingEngine: engine });
+      h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
+      t.mock.timers.tick(HOUR);
+      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+      const response = () => {
+        // The transcript is read again once the probe has failed: the person turns routing off meanwhile.
+        h.messages(async () => {
+          await command(h, 'off');
+          return [user('One edit.')];
+        });
+        return NO_REPLY;
+      };
+      const items = await streamedItems(h.step({ ...step, turnId: 't1', model: OPUS }, response));
+      assert.deepEqual(items, ['engine']);
+      assert.deepEqual(sentModels(h), [OPUS]);
+      assert.deepEqual(
+        h.toasts.filter((text) => text.includes('still limited')),
+        [],
+      );
+    },
+  ));
 
 // A conversation a stand-in must be able to take: an image, or more tokens than its window holds.
-for (const [name, standIn, prepare] of [
-  [
-    'images a stand-in cannot read',
-    { imageInput: false },
-    (h) =>
-      h.messages(async () => [
-        { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } }] },
-      ]),
-  ],
-  [
-    'more context than a stand-in holds',
-    { contextWindow: 200_000 },
-    (h) => h.usage({ startedAt: 0, context: { tokens: 500_000, breakdown: { totalTokens: 500_000 } }, rateLimits: [] }),
-  ],
-])
-  test(`a failed probe with ${name} passes its failure on, not to the session model`, async (t) => {
-    const router = { models: { glm: { ...GLM, ...standIn } }, fallbacks: { opus: ['glm@max'] } };
-    const h = await started(t, router);
-    h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-    // Every plan model is held, and the session model, GLM here, cannot take the conversation.
-    h.model(GLM.id);
-    prepare(h);
-    t.mock.timers.tick(HOUR);
-    await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-    const items = await streamedItems(h.step({ ...step, turnId: 't1', model: OPUS }, opusFails));
-    assert.deepEqual(items, ['engine']);
-    assert.deepEqual(sentModels(h), [OPUS]);
-  });
+test('a failed probe passes its failure on, not to the session model', (t) =>
+  eachRow(
+    [
+      [
+        'images a stand-in cannot read',
+        { imageInput: false },
+        (h) =>
+          h.messages(async () => [
+            {
+              role: 'user',
+              content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } }],
+            },
+          ]),
+      ],
+      [
+        'more context than a stand-in holds',
+        { contextWindow: 200_000 },
+        (h) =>
+          h.usage({ startedAt: 0, context: { tokens: 500_000, breakdown: { totalTokens: 500_000 } }, rateLimits: [] }),
+      ],
+    ],
+    ([name]) => `a failed probe with ${name} passes its failure on, not to the session model`,
+    async ([, standIn, prepare]) => {
+      const router = { models: { glm: { ...GLM, ...standIn } }, fallbacks: { opus: ['glm@max'] } };
+      const h = await started(t, router);
+      h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
+      // Every plan model is held, and the session model, GLM here, cannot take the conversation.
+      h.model(GLM.id);
+      prepare(h);
+      t.mock.timers.tick(HOUR);
+      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+      const items = await streamedItems(h.step({ ...step, turnId: 't1', model: OPUS }, opusFails));
+      assert.deepEqual(items, ['engine']);
+      assert.deepEqual(sentModels(h), [OPUS]);
+    },
+  ));
 
 // Another write reaches the loop while the failed try is on its way, so the stand-in was chosen from a stale loop.
-for (const [name, interfere] of [
-  [
-    'loses to another write',
-    (h) => {
-      const stored = h.state.get('loops:main');
-      h.state.set('loops:main', { ...stored, version: stored.version + 1 });
-    },
-  ],
-  [
-    'is rejected',
-    (h) => {
-      const set = h.$.state.set;
-      h.$.state.set = async (ref, ...rest) => {
-        if (ref.key !== 'loops') return set(ref, ...rest);
-        h.$.state.set = set;
-        throw new Error('state unavailable');
+test('a step whose renewed hold changed is not sent again and passes its failure on', (t) =>
+  eachRow(
+    [
+      [
+        'loses to another write',
+        (h) => {
+          const stored = h.state.get('loops:main');
+          h.state.set('loops:main', { ...stored, version: stored.version + 1 });
+        },
+      ],
+      [
+        'is rejected',
+        (h) => {
+          const set = h.$.state.set;
+          h.$.state.set = async (ref, ...rest) => {
+            if (ref.key !== 'loops') return set(ref, ...rest);
+            h.$.state.set = set;
+            throw new Error('state unavailable');
+          };
+        },
+      ],
+    ],
+    ([name]) => `a step whose renewed model hold ${name} is not sent again and passes its failure on`,
+    async ([, interfere]) => {
+      const h = await started(t, CHAINED);
+      await failedTurn(h, 't1', { error: 'overloaded' });
+      t.mock.timers.tick(5 * MINUTE);
+      await h.event('turn.start', { turnId: 't2', text: 'One edit.' });
+      const response = () => {
+        interfere(h);
+        return NO_REPLY;
       };
+      const items = await streamedItems(h.step({ ...step, turnId: 't2', model: OPUS }, response));
+      assert.deepEqual(items, ['engine']);
+      assert.deepEqual(sentModels(h).slice(1), [OPUS]);
+      assert.deepEqual(
+        h.toasts.filter((text) => text.includes('still limited')),
+        [],
+      );
     },
-  ],
-])
-  test(`a step whose renewed model hold ${name} is not sent again and passes its failure on`, async (t) => {
-    const h = await started(t, CHAINED);
-    await failedTurn(h, 't1', { error: 'overloaded' });
-    t.mock.timers.tick(5 * MINUTE);
-    await h.event('turn.start', { turnId: 't2', text: 'One edit.' });
-    const response = () => {
-      interfere(h);
-      return NO_REPLY;
-    };
-    const items = await streamedItems(h.step({ ...step, turnId: 't2', model: OPUS }, response));
-    assert.deepEqual(items, ['engine']);
-    assert.deepEqual(sentModels(h).slice(1), [OPUS]);
-    assert.deepEqual(
-      h.toasts.filter((text) => text.includes('still limited')),
-      [],
-    );
-  });
+  ));
 
 // Too full for every route, a resumed conversation keeps the session model with no tier, on a history not yet measured.
-for (const [name, window] of [
-  ['a smaller window than the session model’s', 200_000],
-  ['the session model’s window and too little room in it', 1_000_000],
-])
-  test(`a failed probe on a native decision is not sent to a stand-in with ${name}`, async (t) => {
-    const h = await started(t, {
-      models: { glm: { ...GLM, contextWindow: window } },
-      routes: { low: { model: 'glm', effort: 'max' } },
-    });
-    h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-    h.usage({ startedAt: 0, context: { tokens: 900_000, breakdown: { totalTokens: 900_000 } }, rateLimits: [] });
-    t.mock.timers.tick(HOUR);
-    await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-    await drain(h.step({ ...step, turnId: 't1', model: OPUS, messageCount: 41 }, NO_REPLY));
-    assert.deepEqual([h.loop().decision.tier, h.loop().decision.route], [null, null]);
-    assert.deepEqual(sentModels(h), [OPUS]);
-  });
+test('a failed probe on a native decision is not sent to a forbidden stand-in', (t) =>
+  eachRow(
+    [
+      ['a smaller window than the session model’s', 200_000],
+      ['the session model’s window and too little room in it', 1_000_000],
+    ],
+    ([name]) => `a failed probe on a native decision is not sent to a stand-in with ${name}`,
+    async ([, window]) => {
+      const h = await started(t, {
+        models: { glm: { ...GLM, contextWindow: window } },
+        routes: { low: { model: 'glm', effort: 'max' } },
+      });
+      h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
+      h.usage({ startedAt: 0, context: { tokens: 900_000, breakdown: { totalTokens: 900_000 } }, rateLimits: [] });
+      t.mock.timers.tick(HOUR);
+      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+      await drain(h.step({ ...step, turnId: 't1', model: OPUS, messageCount: 41 }, NO_REPLY));
+      assert.deepEqual([h.loop().decision.tier, h.loop().decision.route], [null, null]);
+      assert.deepEqual(sentModels(h), [OPUS]);
+    },
+  ));
 
 test('a stream closed after its first item closes the request’s stream', async (t) => {
   const h = await probing(t);
@@ -1383,36 +1429,44 @@ test('a stream closed after its first item closes the request’s stream', async
   assert.deepEqual(h.abandoned, [OPUS]);
 });
 
-for (const [name, look] of [
-  ['the pane is opened', (h) => h.event('command.run', { command: 'router', args: '' })],
-  ['the holds are listed', (h) => command(h, 'holds')],
-])
-  test(`an answer ends the hold when ${name} before it arrives`, async (t) => {
-    const h = await probing(t);
-    t.mock.timers.tick(HOUR);
-    await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-    const stream = h.step({ ...step, turnId: 't1', model: OPUS });
-    await stream.next();
-    await look(h);
-    await drain(stream);
-    assert.equal(h.preferences.has(HOLDS_PLAN), false);
-    assert.deepEqual(
-      h.toasts.filter((text) => text === ANSWERED),
-      [ANSWERED],
-    );
-  });
+test('an answer ends the hold even when something interferes before it arrives', (t) =>
+  eachRow(
+    [
+      ['the pane is opened', (h) => h.event('command.run', { command: 'router', args: '' })],
+      ['the holds are listed', (h) => command(h, 'holds')],
+    ],
+    ([name]) => `an answer ends the hold when ${name} before it arrives`,
+    async ([, look]) => {
+      const h = await probing(t);
+      t.mock.timers.tick(HOUR);
+      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+      const stream = h.step({ ...step, turnId: 't1', model: OPUS });
+      await stream.next();
+      await look(h);
+      await drain(stream);
+      assert.equal(h.preferences.has(HOLDS_PLAN), false);
+      assert.deepEqual(
+        h.toasts.filter((text) => text === ANSWERED),
+        [ANSWERED],
+      );
+    },
+  ));
 
 // What a reply says served the request, and whether that ends the plan account's hold.
-for (const [name, served, ends] of [
-  ['another model of the held account', HAIKU, true],
-  ['a model of another account', GLM.id, false],
-])
-  test(`a probe answered by ${name} ${ends ? 'ends' : 'leaves'} the hold`, async (t) => {
-    const h = await probing(t);
-    t.mock.timers.tick(HOUR);
-    await sentTurn(h, 't1', { usage: { model: served, input_tokens: 1, output_tokens: 1 } });
-    assert.equal(h.preferences.has(HOLDS_PLAN), !ends);
-  });
+test('only an answer from the probed model ends the hold', (t) =>
+  eachRow(
+    [
+      ['another model of the held account', HAIKU, true],
+      ['a model of another account', GLM.id, false],
+    ],
+    ([name, , ends]) => `a probe answered by ${name} ${ends ? 'ends' : 'leaves'} the hold`,
+    async ([, served, ends]) => {
+      const h = await probing(t);
+      t.mock.timers.tick(HOUR);
+      await sentTurn(h, 't1', { usage: { model: served, input_tokens: 1, output_tokens: 1 } });
+      assert.equal(h.preferences.has(HOLDS_PLAN), !ends);
+    },
+  ));
 
 test('an answer ends the stored hold even when the pane’s state cannot be saved', async (t) => {
   const h = await probing(t);
@@ -1490,32 +1544,40 @@ async function erroredTurn(h, turnId, failure = { error: 'overloaded' }) {
   await h.event('turn.complete', { turnId, isAborted: false, reason: 'error' });
 }
 
-for (const [name, allowed, reruns] of [
-  ['no other model the session may select', ['opus'], 0],
-  ['another model the session may select', ['opus', 'haiku'], 1],
-])
-  test(`a failed turn with ${name} ${reruns ? 'is' : 'is not'} run again`, async (t) => {
-    const h = await started(t);
-    h.settings({ availableModels: allowed });
-    await erroredTurn(h, 't1');
-    assert.equal(h.submitted.length, reruns);
-  });
+test('a failed turn is run again only when its setting allows', (t) =>
+  eachRow(
+    [
+      ['no other model the session may select', ['opus'], 0],
+      ['another model the session may select', ['opus', 'haiku'], 1],
+    ],
+    ([name, , reruns]) => `a failed turn with ${name} ${reruns ? 'is' : 'is not'} run again`,
+    async ([, allowed, reruns]) => {
+      const h = await started(t);
+      h.settings({ availableModels: allowed });
+      await erroredTurn(h, 't1');
+      assert.equal(h.submitted.length, reruns);
+    },
+  ));
 
 // Fable is allowed and free, and only a route or a held route's fallback chain leads to it.
-for (const [name, router, reruns] of [
-  ['no route or chain selects', null, 0],
-  ['a tier route selects', { routes: { low: { model: 'fable' } } }, 1],
-  ['an activity route selects', { activities: { docs: { low: { model: 'fable' } } } }, 1],
-  ['the held model’s chain selects', { fallbacks: { opus: ['fable'] } }, 1],
-  ['only the chain of a model that is not held selects', { fallbacks: { sonnet: ['fable'] } }, 0],
-  ['the auto engine can select from the catalog', { routingEngine: 'auto' }, 1],
-])
-  test(`a failed turn whose only free model ${name} ${reruns ? 'is' : 'is not'} run again`, async (t) => {
-    const h = await started(t, router);
-    h.settings({ availableModels: ['opus', 'fable'] });
-    await erroredTurn(h, 't1');
-    assert.equal(h.submitted.length, reruns);
-  });
+test('a failed turn with one free model is run again only when that model fits', (t) =>
+  eachRow(
+    [
+      ['no route or chain selects', null, 0],
+      ['a tier route selects', { routes: { low: { model: 'fable' } } }, 1],
+      ['an activity route selects', { activities: { docs: { low: { model: 'fable' } } } }, 1],
+      ['the held model’s chain selects', { fallbacks: { opus: ['fable'] } }, 1],
+      ['only the chain of a model that is not held selects', { fallbacks: { sonnet: ['fable'] } }, 0],
+      ['the auto engine can select from the catalog', { routingEngine: 'auto' }, 1],
+    ],
+    ([name, , reruns]) => `a failed turn whose only free model ${name} ${reruns ? 'is' : 'is not'} run again`,
+    async ([, router, reruns]) => {
+      const h = await started(t, router);
+      h.settings({ availableModels: ['opus', 'fable'] });
+      await erroredTurn(h, 't1');
+      assert.equal(h.submitted.length, reruns);
+    },
+  ));
 
 test('a rejected re-run does not count towards the limit', async (t) => {
   const h = await started(t);
@@ -1598,32 +1660,40 @@ const SLEPT = 'API Error: Your computer went to sleep mid-response. The response
 const INTERRUPTED_RERUN =
   'The last request was cut off: the computer slept or the connection dropped. Continue the task from where it stopped.';
 
-for (const [name, message, submitted] of [
-  ['a sleeping computer', SLEPT, [INTERRUPTED_RERUN]],
-  [
-    'a connection lost mid-response',
-    'API Error: Connection lost mid-response. The response above may be incomplete.',
-    [INTERRUPTED_RERUN],
-  ],
-  ['an unresolved host', "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", []],
-  ['a refused connection', 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', []],
-  [
-    'an untrusted certificate',
-    'API Error: Unable to connect to API: Self-signed certificate detected (SELF_SIGNED_CERT_IN_CHAIN).',
-    [],
-  ],
-])
-  test(`${name} holds no model out${submitted.length ? ', and the turn is run again' : ''}`, async (t) => {
-    const h = await started(t);
-    await erroredTurn(h, 't1', { error: 'server_error', error_details: 'socket', last_assistant_message: message });
-    assert.equal(h.loop().held, undefined);
-    assert.deepEqual(h.submitted, submitted);
-    assert.equal(
-      h.toasts.some((toast) => toast.includes('held out')),
-      false,
-    );
-    assert.equal((await turn(h, 't2')).model, OPUS);
-  });
+test('a message that only resembles a failure holds no model out', (t) =>
+  eachRow(
+    [
+      ['a sleeping computer', SLEPT, [INTERRUPTED_RERUN]],
+      [
+        'a connection lost mid-response',
+        'API Error: Connection lost mid-response. The response above may be incomplete.',
+        [INTERRUPTED_RERUN],
+      ],
+      ['an unresolved host', "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", []],
+      [
+        'a refused connection',
+        'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)',
+        [],
+      ],
+      [
+        'an untrusted certificate',
+        'API Error: Unable to connect to API: Self-signed certificate detected (SELF_SIGNED_CERT_IN_CHAIN).',
+        [],
+      ],
+    ],
+    ([name, , submitted]) => `${name} holds no model out${submitted.length ? ', and the turn is run again' : ''}`,
+    async ([, message, submitted]) => {
+      const h = await started(t);
+      await erroredTurn(h, 't1', { error: 'server_error', error_details: 'socket', last_assistant_message: message });
+      assert.equal(h.loop().held, undefined);
+      assert.deepEqual(h.submitted, submitted);
+      assert.equal(
+        h.toasts.some((toast) => toast.includes('held out')),
+        false,
+      );
+      assert.equal((await turn(h, 't2')).model, OPUS);
+    },
+  ));
 
 test('a server error that names an HTTP status still holds the model', async (t) => {
   const h = await started(t);

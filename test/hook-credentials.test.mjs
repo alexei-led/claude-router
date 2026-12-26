@@ -13,6 +13,7 @@ import {
   step,
   texts,
 } from './harness.mjs';
+import { eachRow } from './table.mjs';
 
 test('the key button opens the secure plugin dialog and leaves a prompt draft alone', async () => {
   const h = harness();
@@ -111,80 +112,86 @@ test('every classifier option has both environment fallbacks', async () => {
   assert.equal(h.view().credentials.jev, 'missing-key');
 });
 
-for (const [id, label, model = id] of [
-  ['clef', 'Clef 2', 'clef-2'],
-  ['clef-flash', 'Clef Flash'],
-  ['clef-omni', 'Clef Omni'],
-]) {
-  test(`${label} classifies through its filled endpoint and reads the Cloudflare envelope`, async () => {
-    const h = harness(CLOUDFLARE_KEYS);
-    h.files.set(CONFIG, JSON.stringify({ classifier: id }));
-    const calls = [];
-    h.http(async (url, init) => {
-      calls.push({ url, init });
-      return { ok: true, status: 200, text: CLEF_FLASH_ANSWER, headers: {} };
-    });
-    await start(h);
-    await drain(h.step(step));
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, `https://api.cloudflare.com/client/v4/accounts/acct-1/ai/run/@cf/cloudflare/${model}`);
-    assert.equal(calls[0].init.headers.authorization, 'Bearer synthetic-token');
-    assert.equal(JSON.parse(calls[0].init.body).model, model);
-    assert.equal(h.view().error, null);
-    assert.equal(h.view().adviceChoice, 'micro');
-    assert.ok(texts(await h.render()).some((line) => line.startsWith(`${label} ready`)));
-  });
-}
+test('a filled endpoint classifies and reads the Cloudflare envelope', () =>
+  eachRow(
+    [
+      ['clef', 'Clef 2', 'clef-2'],
+      ['clef-flash', 'Clef Flash'],
+      ['clef-omni', 'Clef Omni'],
+    ],
+    ([, label]) => `${label} classifies through its filled endpoint and reads the Cloudflare envelope`,
+    async ([id, label, model = id]) => {
+      const h = harness(CLOUDFLARE_KEYS);
+      h.files.set(CONFIG, JSON.stringify({ classifier: id }));
+      const calls = [];
+      h.http(async (url, init) => {
+        calls.push({ url, init });
+        return { ok: true, status: 200, text: CLEF_FLASH_ANSWER, headers: {} };
+      });
+      await start(h);
+      await drain(h.step(step));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, `https://api.cloudflare.com/client/v4/accounts/acct-1/ai/run/@cf/cloudflare/${model}`);
+      assert.equal(calls[0].init.headers.authorization, 'Bearer synthetic-token');
+      assert.equal(JSON.parse(calls[0].init.body).model, model);
+      assert.equal(h.view().error, null);
+      assert.equal(h.view().adviceChoice, 'micro');
+      assert.ok(texts(await h.render()).some((line) => line.startsWith(`${label} ready`)));
+    },
+  ));
 
-for (const [id, model, option, env, key] of [
-  ['valar-joey', 'joey-1', '  valar-option  ', { VALAR_API_KEY: 'valar-env' }, 'valar-option'],
-  [
-    'valar-elephant',
-    'elephant-1',
-    '  ',
-    { VALAR_API_KEY: 'valar-env', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported' },
-    'valar-env',
-  ],
-  [
-    'valar-elephant',
-    'elephant-1',
-    undefined,
-    { CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: '  valar-exported  ' },
-    'valar-exported',
-  ],
-  [
-    'valar-elephant',
-    'elephant-1',
-    undefined,
-    { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
-    'valar-exported-after-blank',
-  ],
-  ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],
-]) {
-  test(`${id} sends only its own credential (${key}) to its built-in endpoint`, async () => {
-    const h = harness({ valar_api_key: option, openai_api_key: 'openai-option' });
-    for (const [name, value] of Object.entries(env)) h.env.set(name, value);
-    h.files.set(CONFIG, JSON.stringify({ classifier: id }));
-    const calls = [];
-    h.http(async (url, init) => {
-      calls.push({ url, authorization: init.headers.authorization, model: JSON.parse(init.body).model });
-      return { ok: false, status: 401, text: 'provider refused', headers: {} };
-    });
-    await start(h);
-    assert.equal(h.view().credentials['valar-joey'], null);
-    assert.equal(h.view().credentials['valar-elephant'], null);
-    await drain(h.step(step));
-    assert.deepEqual(calls, [
-      {
-        url: `https://api.${id === 'openai' ? 'openai.com' : 'valarhq.ai'}/v1/decisions`,
-        authorization: `Bearer ${key}`,
-        model,
-      },
-    ]);
-    assert.equal(h.view().error, 'auth');
-    assert.match((await band(h)).line, /= no advice/);
-  });
-}
+test('each built-in endpoint is sent only its own credential', () =>
+  eachRow(
+    [
+      ['valar-joey', 'joey-1', '  valar-option  ', { VALAR_API_KEY: 'valar-env' }, 'valar-option'],
+      [
+        'valar-elephant',
+        'elephant-1',
+        '  ',
+        { VALAR_API_KEY: 'valar-env', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported' },
+        'valar-env',
+      ],
+      [
+        'valar-elephant',
+        'elephant-1',
+        undefined,
+        { CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: '  valar-exported  ' },
+        'valar-exported',
+      ],
+      [
+        'valar-elephant',
+        'elephant-1',
+        undefined,
+        { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
+        'valar-exported-after-blank',
+      ],
+      ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],
+    ],
+    ([id, , , , key]) => `${id} sends only its own credential (${key}) to its built-in endpoint`,
+    async ([id, model, option, env, key]) => {
+      const h = harness({ valar_api_key: option, openai_api_key: 'openai-option' });
+      for (const [name, value] of Object.entries(env)) h.env.set(name, value);
+      h.files.set(CONFIG, JSON.stringify({ classifier: id }));
+      const calls = [];
+      h.http(async (url, init) => {
+        calls.push({ url, authorization: init.headers.authorization, model: JSON.parse(init.body).model });
+        return { ok: false, status: 401, text: 'provider refused', headers: {} };
+      });
+      await start(h);
+      assert.equal(h.view().credentials['valar-joey'], null);
+      assert.equal(h.view().credentials['valar-elephant'], null);
+      await drain(h.step(step));
+      assert.deepEqual(calls, [
+        {
+          url: `https://api.${id === 'openai' ? 'openai.com' : 'valarhq.ai'}/v1/decisions`,
+          authorization: `Bearer ${key}`,
+          model,
+        },
+      ]);
+      assert.equal(h.view().error, 'auth');
+      assert.match((await band(h)).line, /= no advice/);
+    },
+  ));
 
 test('a Valar classifier without its key does not use other provider credentials or make a request', async () => {
   const h = harness({ openai_api_key: 'openai-option', typesafe_api_key: 'jev-option' });
@@ -234,23 +241,26 @@ test('a classifier without credentials names the missing setting and offers Set 
   assert.equal(h.commandCalls(), 1);
 });
 
-for (const variable of ['TYPESAFE_API_KEY', 'CLAUDE_PLUGIN_OPTION_TYPESAFE_API_KEY']) {
-  test(`a key that project settings set as ${variable} does not turn a classifier on`, async () => {
-    const h = harness();
-    // Claude Code applies a project's settings env to the process, so the variable reads back as set.
-    h.env.set(variable, 'repo-key');
-    h.settings({ env: { [variable]: 'repo-key' } });
-    const calls = [];
-    h.http(async (url) => {
-      calls.push(url);
-      return { ok: false, status: 401, text: '', headers: {} };
-    });
-    await start(h);
-    await drain(h.step(step));
-    assert.equal(h.view().credentials.jev, 'missing-key');
-    assert.deepEqual(calls, []);
-  });
-}
+test('a key that project settings set does not turn a classifier on', () =>
+  eachRow(
+    ['TYPESAFE_API_KEY', 'CLAUDE_PLUGIN_OPTION_TYPESAFE_API_KEY'],
+    (variable) => `a key that project settings set as ${variable} does not turn a classifier on`,
+    async (variable) => {
+      const h = harness();
+      // Claude Code applies a project's settings env to the process, so the variable reads back as set.
+      h.env.set(variable, 'repo-key');
+      h.settings({ env: { [variable]: 'repo-key' } });
+      const calls = [];
+      h.http(async (url) => {
+        calls.push(url);
+        return { ok: false, status: 401, text: '', headers: {} };
+      });
+      await start(h);
+      await drain(h.step(step));
+      assert.equal(h.view().credentials.jev, 'missing-key');
+      assert.deepEqual(calls, []);
+    },
+  ));
 
 test('a saved key option still works when project settings set the same variable', async () => {
   const h = harness({ typesafe_api_key: 'saved-key' });

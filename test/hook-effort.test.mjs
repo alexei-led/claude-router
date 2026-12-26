@@ -5,6 +5,7 @@ import { evaluateReplay, replayAuto, replayTable } from '../lib/replay.mjs';
 import { TRACE_PREFIX, usableTrace } from '../lib/replay-trace.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, shadowHarness, start, step, traceOf } from './harness.mjs';
 import { jevResponse, sessionOf, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 test('effort cannot be queued before a model has actually served a response', async () => {
   const h = harness(JEV_KEY);
@@ -22,71 +23,74 @@ test('effort reports the supported command values for invalid input', async () =
   assert.match(response.text, /up.*down.*cancel/i);
 });
 
-for (const engine of ['table', 'auto']) {
-  test(`${engine} sends and records the next effort on the model that actually replied`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ routingEngine: engine }));
-    answering(h, jevResponse('low', { low: 1 }));
-    await start(h);
-    await h.event('command.run', { command: 'router', args: 'pin low' });
-    await drain(h.step(step));
-    const first = h.requests[0];
-    assert.ok(first && EFFORTS.includes(first.effort));
-    const down = EFFORTS.indexOf(first.effort) > 0;
-    const target = EFFORTS[EFFORTS.indexOf(first.effort) + (down ? -1 : 1)];
-    await h.event('turn.complete', { turnId: 't1' });
-    await h.event('command.run', { command: 'router', args: `effort ${down ? 'down' : 'up'}` });
+test('the next effort is sent and recorded on the model that actually replied', () =>
+  eachRow(
+    ['table', 'auto'],
+    (engine) => `${engine} sends and records the next effort on the model that actually replied`,
+    async (engine) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, JSON.stringify({ routingEngine: engine }));
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin low' });
+      await drain(h.step(step));
+      const first = h.requests[0];
+      assert.ok(first && EFFORTS.includes(first.effort));
+      const down = EFFORTS.indexOf(first.effort) > 0;
+      const target = EFFORTS[EFFORTS.indexOf(first.effort) + (down ? -1 : 1)];
+      await h.event('turn.complete', { turnId: 't1' });
+      await h.event('command.run', { command: 'router', args: `effort ${down ? 'down' : 'up'}` });
 
-    const firstOverride = { ...step, turnId: 't2' };
-    await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
-    await drain(
-      h.step(firstOverride, {
-        usage: {
-          model: first.model,
-          input_tokens: 321,
-          cache_read_input_tokens: 43,
-          cache_creation_input_tokens: 17,
-          output_tokens: 29,
-        },
-      }),
-    );
-    assert.equal(h.requests[1].model, first.model);
-    assert.equal(h.requests[1].effort, target);
-    assert.equal(h.loop().lastRequest.effort, target);
-    assert.equal(h.loop().lastRequest.cacheReadTokens, 43);
-    assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 60)?.prefixTokens, 60);
-
-    await drain(
-      h.step(
-        { ...firstOverride, index: 1 },
-        {
+      const firstOverride = { ...step, turnId: 't2' };
+      await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+      await drain(
+        h.step(firstOverride, {
           usage: {
             model: first.model,
-            input_tokens: 654,
-            cache_read_input_tokens: 23,
-            cache_creation_input_tokens: 11,
-            output_tokens: 31,
+            input_tokens: 321,
+            cache_read_input_tokens: 43,
+            cache_creation_input_tokens: 17,
+            output_tokens: 29,
           },
-        },
-      ),
-    );
-    assert.equal(h.requests[2].model, first.model);
-    assert.equal(h.requests[2].effort, target);
-    assert.equal(h.loop().lastRequest.effort, target);
-    assert.equal(h.loop().lastRequest.cacheReadTokens, 23);
-    assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 34)?.prefixTokens, 34);
+        }),
+      );
+      assert.equal(h.requests[1].model, first.model);
+      assert.equal(h.requests[1].effort, target);
+      assert.equal(h.loop().lastRequest.effort, target);
+      assert.equal(h.loop().lastRequest.cacheReadTokens, 43);
+      assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 60)?.prefixTokens, 60);
 
-    await h.event('turn.complete', { turnId: 't2' });
-    const usage = sessionOf(h);
-    assert.equal(usage.replies, 3);
-    const cell = Object.entries(usage.cells).find(([key]) => key.endsWith(`${first.model}@${target}`));
-    assert.ok(cell, 'effort replies have a usage cell keyed by the requested model and effort');
-    assert.equal(cell[1][0], 2);
-    assert.equal(cell[1][6], 321 + 43 + 17 + 654 + 23 + 11);
-    assert.equal(cell[1][7], 43 + 23);
-    assert.equal(cell[1][8], 29 + 31);
-  });
-}
+      await drain(
+        h.step(
+          { ...firstOverride, index: 1 },
+          {
+            usage: {
+              model: first.model,
+              input_tokens: 654,
+              cache_read_input_tokens: 23,
+              cache_creation_input_tokens: 11,
+              output_tokens: 31,
+            },
+          },
+        ),
+      );
+      assert.equal(h.requests[2].model, first.model);
+      assert.equal(h.requests[2].effort, target);
+      assert.equal(h.loop().lastRequest.effort, target);
+      assert.equal(h.loop().lastRequest.cacheReadTokens, 23);
+      assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 34)?.prefixTokens, 34);
+
+      await h.event('turn.complete', { turnId: 't2' });
+      const usage = sessionOf(h);
+      assert.equal(usage.replies, 3);
+      const cell = Object.entries(usage.cells).find(([key]) => key.endsWith(`${first.model}@${target}`));
+      assert.ok(cell, 'effort replies have a usage cell keyed by the requested model and effort');
+      assert.equal(cell[1][0], 2);
+      assert.equal(cell[1][6], 321 + 43 + 17 + 654 + 23 + 11);
+      assert.equal(cell[1][7], 43 + 23);
+      assert.equal(cell[1][8], 29 + 31);
+    },
+  ));
 
 test('pin replacement and cancel leave the newer pin intact, and off clears a queued effort', async () => {
   const h = harness(JEV_KEY);
@@ -349,44 +353,48 @@ test('clear removes the served-effort binding before the next session can queue 
   assert.equal(h.view()?.pendingEffort ?? null, null);
 });
 
-for (const [command, expectedReason] of [
-  ['effort cancel', 'same-tier'],
-  ['pin high', 'pinned'],
-])
-  test(`${command} during transcript loading supersedes the pending effort`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, '{}');
-    answering(h, jevResponse('low', { low: 1 }));
-    await start(h);
-    await h.event('command.run', { command: 'router', args: 'pin low' });
-    await drain(h.step(step));
-    await h.event('turn.complete', { turnId: 't1' });
-    await h.event('command.run', { command: 'router', args: 'effort down' });
-    await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+test('a command during transcript loading supersedes the pending effort', () =>
+  eachRow(
+    [
+      ['effort cancel', 'same-tier'],
+      ['pin high', 'pinned'],
+    ],
+    ([command]) => `${command} during transcript loading supersedes the pending effort`,
+    async ([command, expectedReason]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, '{}');
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin low' });
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: 't1' });
+      await h.event('command.run', { command: 'router', args: 'effort down' });
+      await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
 
-    let entered;
-    const waiting = new Promise((resolve) => (entered = resolve));
-    let release;
-    const resume = new Promise((resolve) => (release = resolve));
-    const messages = h.$.session.messages;
-    h.$.session.messages = async (...args) => {
-      entered();
-      await resume;
-      return messages(...args);
-    };
-    const pending = drain(h.step({ ...step, turnId: 't2' }));
-    await waiting;
-    const changed = await h.event('command.run', { command: 'router', args: command });
-    assert.match(changed.text, /cancelled|pinned/i);
-    release();
-    await pending;
-    h.$.session.messages = messages;
-    assert.equal(h.requests.length, 2);
-    assert.equal(h.requests[1].model, command === 'pin high' ? 'claude-opus-5-6' : step.model);
-    assert.equal(h.view().reason, expectedReason);
-    assert.equal(h.view().pendingEffort, null);
-    assert.equal(h.view().pendingPin, null);
-  });
+      let entered;
+      const waiting = new Promise((resolve) => (entered = resolve));
+      let release;
+      const resume = new Promise((resolve) => (release = resolve));
+      const messages = h.$.session.messages;
+      h.$.session.messages = async (...args) => {
+        entered();
+        await resume;
+        return messages(...args);
+      };
+      const pending = drain(h.step({ ...step, turnId: 't2' }));
+      await waiting;
+      const changed = await h.event('command.run', { command: 'router', args: command });
+      assert.match(changed.text, /cancelled|pinned/i);
+      release();
+      await pending;
+      h.$.session.messages = messages;
+      assert.equal(h.requests.length, 2);
+      assert.equal(h.requests[1].model, command === 'pin high' ? 'claude-opus-5-6' : step.model);
+      assert.equal(h.view().reason, expectedReason);
+      assert.equal(h.view().pendingEffort, null);
+      assert.equal(h.view().pendingPin, null);
+    },
+  ));
 
 test('a continuation with the first requested effort keeps effort binding available', async () => {
   const h = harness(JEV_KEY);

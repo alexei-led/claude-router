@@ -6,6 +6,7 @@ import { evaluateReplay, replayAuto, replayTable } from '../lib/replay.mjs';
 import { TRACE_PREFIX } from '../lib/replay-trace.mjs';
 import { answering, band, CONFIG, drain, ELEMENTS, harness, JEV_KEY, quiet, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const MODELS = {
   haiku: { capability: { low: 0, medium: 0.5, high: 1, xhigh: 1.5, max: 1.5 } },
@@ -129,13 +130,16 @@ test('narrow terminal and desktop bands show and cancel the queued effort', asyn
   assert.doesNotMatch(desktopCancelled, /→.*opus.*high/i);
 });
 
-for (const reason of ['effort-unavailable', 'history-incompatible']) {
-  for (const surface of ['terminal', 'desktop']) {
-    test(`${surface} retains the ${reason} refusal at 60 columns`, () => {
+test('a refusal reason stays visible at 60 columns', () =>
+  eachRow(
+    ['effort-unavailable', 'history-incompatible'].flatMap((reason) =>
+      ['terminal', 'desktop'].map((surface) => [reason, surface]),
+    ),
+    ([reason, surface]) => `${surface} retains the ${reason} refusal at 60 columns`,
+    ([reason, surface]) => {
       const view = { mode: 'auto', phase: 'ready', reason, nativeModel: 'claude-haiku-5-5', nativeEffort: 'medium' };
       const shown = texts(renderBand(ELEMENTS, DEFAULTS, view, null, { surface, columns: 60 }, quiet)).join(' ');
       const phrase = reason === 'effort-unavailable' ? 'effort unavailable' : 'incompatible history';
       assert.equal(shown.toLowerCase().split(phrase).length - 1, 1, shown);
-    });
-  }
-}
+    },
+  ));

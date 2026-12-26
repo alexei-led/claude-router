@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
 import { assistant, jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const prompt = 'Check the connection.\nEXAMPLE_KEY=main-fixture';
@@ -20,19 +21,22 @@ async function startTurn(h, messages, file) {
   await drain(h.step({ ...step, messageCount: messages.length }));
 }
 
-for (const [name, context, requestText, dialogueText] of [
-  ['by default', {}, maskedPrompt, maskedPrior],
-  ['unless disabled in the profile', { redactSecrets: false }, prompt, prior],
-]) {
-  test(`the main OpenAI classifier request masks the prompt and recent dialogue ${name}`, async () => {
-    const h = harness({ openai_api_key: 'synthetic-fixture' });
-    const bodies = answering(h, fixture('openai-decisions-activity-response'));
-    await startTurn(h, [user('Earlier request.'), assistant(prior), user(prompt)], { classifier: 'openai', context });
-    const state = JSON.parse(bodies[0].input);
-    assert.deepEqual(state.currentRequest, { text: requestText });
-    assert.ok(state.recentDialogue.some(({ role, text }) => role === 'assistant' && text === dialogueText));
-  });
-}
+test('the OpenAI classifier request masks the prompt and recent dialogue', () =>
+  eachRow(
+    [
+      ['by default', {}, maskedPrompt, maskedPrior],
+      ['unless disabled in the profile', { redactSecrets: false }, prompt, prior],
+    ],
+    ([name]) => `the main OpenAI classifier request masks the prompt and recent dialogue ${name}`,
+    async ([, context, requestText, dialogueText]) => {
+      const h = harness({ openai_api_key: 'synthetic-fixture' });
+      const bodies = answering(h, fixture('openai-decisions-activity-response'));
+      await startTurn(h, [user('Earlier request.'), assistant(prior), user(prompt)], { classifier: 'openai', context });
+      const state = JSON.parse(bodies[0].input);
+      assert.deepEqual(state.currentRequest, { text: requestText });
+      assert.ok(state.recentDialogue.some(({ role, text }) => role === 'assistant' && text === dialogueText));
+    },
+  ));
 
 test('a background review masks its retained prompt, active goal, current step and recent dialogue', async () => {
   const h = harness(JEV_KEY);

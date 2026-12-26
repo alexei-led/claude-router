@@ -3,6 +3,7 @@ import test from 'node:test';
 import { replayEffortFirst, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, press, start, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, T0, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const native = 'claude-opus-5-6';
 const sonnet = 'claude-sonnet-5-6';
@@ -78,20 +79,23 @@ test('a weak second prompt consumes the correction even though the route stays',
   }
   assert.equal(h.requests.at(-1).effort, 'low');
 });
-for (const model of [native, 'opus', 'claude-fable-5-2[1m]', 'fable']) {
-  test(`Cost refuses excluded native ${model} when no cheaper model is allowed`, async () => {
-    const h = make({ mode: 'cost' });
-    h.settings({ availableModels: ['opus', 'fable'] });
-    await start(h);
-    const result = await drain(h.step({ ...incoming, model }));
-    assert.equal(h.requests.length, 0);
-    assert.match(result.answer, /No eligible model/);
-    await command(h, 'off');
-    await h.event('turn.start', { turnId: 'manual', text: 'Manual.' });
-    await drain(h.step({ ...incoming, model, turnId: 'manual' }));
-    assert.equal(h.requests.at(-1).model, model);
-  });
-}
+test('Cost refuses an excluded native model when nothing cheaper is allowed', () =>
+  eachRow(
+    [native, 'opus', 'claude-fable-5-2[1m]', 'fable'],
+    (model) => `Cost refuses excluded native ${model} when no cheaper model is allowed`,
+    async (model) => {
+      const h = make({ mode: 'cost' });
+      h.settings({ availableModels: ['opus', 'fable'] });
+      await start(h);
+      const result = await drain(h.step({ ...incoming, model }));
+      assert.equal(h.requests.length, 0);
+      assert.match(result.answer, /No eligible model/);
+      await command(h, 'off');
+      await h.event('turn.start', { turnId: 'manual', text: 'Manual.' });
+      await drain(h.step({ ...incoming, model, turnId: 'manual' }));
+      assert.equal(h.requests.at(-1).model, model);
+    },
+  ));
 test('a Cost pin above the ceiling is refused visibly, not silently weakened', async () => {
   const h = make({ mode: 'cost' });
   await start(h);

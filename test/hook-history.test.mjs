@@ -5,6 +5,7 @@ import { replayAuto, replayTable } from '../lib/replay.mjs';
 import { continueRoute, emptyLoop, historyCompatible, isSameModel, observedMove } from '../lib/route.mjs';
 import { answering, band, CONFIG, drain, harness, JEV_KEY, start, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const isolated = {
   id: 'solo[1m]',
@@ -28,9 +29,11 @@ function setup(routingEngine, ...tiers) {
   return h;
 }
 
-for (const engine of ['table', 'auto']) {
-  for (const action of ['upgrade', 'pin', 'keyword']) {
-    test(`${engine}: a ${action} cannot move native history to an exclusive model`, async () => {
+test('no action moves native history to an exclusive model', () =>
+  eachRow(
+    ['table', 'auto'].flatMap((engine) => ['upgrade', 'pin', 'keyword'].map((action) => [engine, action])),
+    ([engine, action]) => `${engine}: a ${action} cannot move native history to an exclusive model`,
+    async ([engine, action]) => {
       const h = setup(engine, 'low', 'high');
       await start(h);
       await drain(h.step(step));
@@ -48,22 +51,26 @@ for (const engine of ['table', 'auto']) {
         assert.equal(h.loop().decision.reason, 'history-incompatible');
         assert.match((await band(h)).line, /history/);
       }
-    });
-  }
+    },
+  ));
 
-  test(`${engine}: an exclusive session cannot switch out on a pin or continuation`, async () => {
-    const h = setup(engine, 'high');
-    h.model('solo');
-    await start(h);
-    await h.event('command.run', { command: 'router', args: 'pin micro' });
-    await drain(h.step({ ...step, model: 'solo' }));
-    await drain(h.step({ ...step, model: 'solo', index: 1 }));
-    assert.deepEqual(
-      h.requests.map((r) => r.model.replace('[1m]', '')),
-      ['solo', 'solo'],
-    );
-  });
-}
+test('an exclusive session cannot switch out on a pin or continuation', () =>
+  eachRow(
+    ['table', 'auto'],
+    (engine) => `${engine}: an exclusive session cannot switch out on a pin or continuation`,
+    async (engine) => {
+      const h = setup(engine, 'high');
+      h.model('solo');
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin micro' });
+      await drain(h.step({ ...step, model: 'solo' }));
+      await drain(h.step({ ...step, model: 'solo', index: 1 }));
+      assert.deepEqual(
+        h.requests.map((r) => r.model.replace('[1m]', '')),
+        ['solo', 'solo'],
+      );
+    },
+  ));
 
 test('Auto cannot start on exclusive history and later fall through to a different engine request', async () => {
   const h = setup('auto', 'high');
@@ -113,17 +120,23 @@ const decision = {
 };
 const loop = { ...emptyLoop(config, step.model), decision, historyMeasured: true };
 const input = { nativeModel: step.model, contextKnown: true, contextTokens: 10_000, now: 1000 };
-for (const [kind, changes] of [
-  ['an image', { hasImages: true }],
-  ['a stale route', {}],
-])
-  test(`Table rechecks history on a continuation with ${kind}`, () => {
-    const current =
-      kind === 'a stale route' ? { ...loop, decision: { ...decision, model: isolated.id, route: routes.high } } : loop;
-    const result = continueRoute(config, current, { ...input, ...changes }).decision;
-    assert.notEqual(result.model, isolated.id);
-    if (kind === 'an image') assert.deepEqual([result.tier, result.model], ['medium', config.models.opus.id]);
-  });
+test('Table rechecks history on a continuation', () =>
+  eachRow(
+    [
+      ['an image', { hasImages: true }],
+      ['a stale route', {}],
+    ],
+    ([kind]) => `Table rechecks history on a continuation with ${kind}`,
+    ([kind, changes]) => {
+      const current =
+        kind === 'a stale route'
+          ? { ...loop, decision: { ...decision, model: isolated.id, route: routes.high } }
+          : loop;
+      const result = continueRoute(config, current, { ...input, ...changes }).decision;
+      assert.notEqual(result.model, isolated.id);
+      if (kind === 'an image') assert.deepEqual([result.tier, result.model], ['medium', config.models.opus.id]);
+    },
+  ));
 
 test('image refit otherwise selects the exclusive high route', () => {
   const imageConfig = loadConfig({

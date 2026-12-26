@@ -1,4 +1,5 @@
 // The native router hook with activity routing: the classifier asked inside a turn, moves up and down, and the escalation watch.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readUsage, summarize } from '../lib/usage.mjs';
@@ -16,6 +17,7 @@ import {
   traceOf,
 } from './harness.mjs';
 import { assistant, jevResponse, savedCounts, savedStats, sessionOf, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 // These tests follow a route's moves inside a turn, effort included: a session where Claude Code sends each step's
 // effort. With the experimental betas on, a 5.x Claude model keeps the turn's first effort (hook-wire-effort.test.mjs).
@@ -218,46 +220,46 @@ test('a model switch during a watch counts once without adding a decision row', 
   assert.deepEqual(h.preferences.get('decisions:v1:s1').rows, rows);
 });
 
-for (const [
-  name,
-  { isAborted = false, early = false },
-] of /** @type {[string, { isAborted?: boolean, early?: boolean }][]} */ ([
-  ['finishes', {}],
-  ['is interrupted', { isAborted: true }],
-  ['still runs at the model switch', { early: true }],
-])) {
-  test(`an observed move up ends the watch when the turn ${name}`, async () => {
-    const model = 'claude-sonnet-5-6';
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }));
-    h.model(model);
-    const ops = jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute');
-    answering(h, jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }), ops, ops);
-    await h.event('session.start', { cwd: '/fixture' });
-    await turn(h, 't1', model, ['Edit']);
-    await turn(h, 't2', model, ['Bash']);
-    assert.equal(h.loop().decision.reason, 'activity-down');
-    const turnId = 't3';
-    await h.event('turn.start', { turnId, text: 'Next.' });
-    h.messages(async () => [user('Next.')]);
-    await drain(h.step({ ...step, turnId, model }));
-    assert.equal(h.requests.at(-1).model, 'claude-haiku-5-5');
-    h.messages(async () => [user('Next.'), assistant('changed code', ['Edit']), toolResult('ok')]);
-    await drain(h.step({ ...step, turnId, model, index: 1, messageCount: 3 }));
-    assert.equal(h.loop().decision.reason, 'activity-up');
-    assert.equal(h.requests.at(-1).model, model);
-    if (early) await h.event('classic.PostModelSwitch', { source: 'sdk' });
-    await h.event('turn.complete', { turnId, isAborted });
-    if (!early) await h.event('classic.PostModelSwitch', { source: 'sdk' });
-    assert.deepEqual(h.preferences.get('activity:metrics:v1:s1').afterDown, {
-      moves: 1,
-      escalated: 0,
-      overridden: 0,
-      interrupted: 0,
-    });
-    assert.equal(h.preferences.get('decisions:v1:s1').rows.at(-1).after, undefined);
-  });
-}
+test('an observed move up ends the watch only when the turn confirms it', () =>
+  eachRow(
+    [
+      ['finishes', {}],
+      ['is interrupted', { isAborted: true }],
+      ['still runs at the model switch', { early: true }],
+    ],
+    ([name]) => `an observed move up ends the watch when the turn ${name}`,
+    async ([, { isAborted = false, early = false }]) => {
+      const model = 'claude-sonnet-5-6';
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, JSON.stringify({ activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }));
+      h.model(model);
+      const ops = jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute');
+      answering(h, jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }), ops, ops);
+      await h.event('session.start', { cwd: '/fixture' });
+      await turn(h, 't1', model, ['Edit']);
+      await turn(h, 't2', model, ['Bash']);
+      assert.equal(h.loop().decision.reason, 'activity-down');
+      const turnId = 't3';
+      await h.event('turn.start', { turnId, text: 'Next.' });
+      h.messages(async () => [user('Next.')]);
+      await drain(h.step({ ...step, turnId, model }));
+      assert.equal(h.requests.at(-1).model, 'claude-haiku-5-5');
+      h.messages(async () => [user('Next.'), assistant('changed code', ['Edit']), toolResult('ok')]);
+      await drain(h.step({ ...step, turnId, model, index: 1, messageCount: 3 }));
+      assert.equal(h.loop().decision.reason, 'activity-up');
+      assert.equal(h.requests.at(-1).model, model);
+      if (early) await h.event('classic.PostModelSwitch', { source: 'sdk' });
+      await h.event('turn.complete', { turnId, isAborted });
+      if (!early) await h.event('classic.PostModelSwitch', { source: 'sdk' });
+      assert.deepEqual(h.preferences.get('activity:metrics:v1:s1').afterDown, {
+        moves: 1,
+        escalated: 0,
+        overridden: 0,
+        interrupted: 0,
+      });
+      assert.equal(h.preferences.get('decisions:v1:s1').rows.at(-1).after, undefined);
+    },
+  ));
 
 const reply = { turns: 1, requests: 1, inputTokens: 1100, outputTokens: 10 };
 

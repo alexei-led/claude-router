@@ -1,4 +1,5 @@
 // The native router hook's session life: start mode, pins, fallbacks, resume and clear, and what it does when routing is unavailable.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MIN_CLAUDE_CODE } from '../lib/config.mjs';
@@ -19,6 +20,7 @@ import {
   texts,
 } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 // One whole turn on the session's `model`: its prompt, a routed step, then turn.complete over a transcript where the
 // assistant called `tools`.
@@ -531,47 +533,58 @@ const modelSwitch = (source) => ({
   source,
 });
 
-for (const [source, mode] of [
-  ['picker', 'manual'],
-  ['sdk', 'manual'],
-  ['auto', 'auto'],
-  ['resume', 'auto'],
-]) {
-  test(`a '${source}' model switch with no /model command leaves the session ${mode}`, async () => {
-    const h = harness();
-    await start(h);
-    h.model('claude-opus-5-6');
-    await h.event('classic.PostModelSwitch', modelSwitch(source));
-    assert.equal(h.view().mode, mode);
-    assert.equal(h.preferences.get('mode:s1'), mode === 'manual' ? 'manual' : undefined);
-    if (mode === 'manual') {
-      assert.equal(h.view().nativeModel, 'claude-opus-5-6');
-      assert.equal(h.view().reason, 'model selected manually');
-    }
-  });
-}
+test('a model switch with no /model command keeps or leaves the mode by its source', () =>
+  eachRow(
+    [
+      ['picker', 'manual'],
+      ['sdk', 'manual'],
+      ['auto', 'auto'],
+      ['resume', 'auto'],
+    ],
+    ([source, mode]) => `a '${source}' model switch with no /model command leaves the session ${mode}`,
+    async ([source, mode]) => {
+      const h = harness();
+      await start(h);
+      h.model('claude-opus-5-6');
+      await h.event('classic.PostModelSwitch', modelSwitch(source));
+      assert.equal(h.view().mode, mode);
+      assert.equal(h.preferences.get('mode:s1'), mode === 'manual' ? 'manual' : undefined);
+      if (mode === 'manual') {
+        assert.equal(h.view().nativeModel, 'claude-opus-5-6');
+        assert.equal(h.view().reason, 'model selected manually');
+      }
+    },
+  ));
 
-for (const [name, args] of [
-  ['a picker closed with Esc', ''],
-  ['a /model <name> the person did not confirm', 'opus'],
-  ['/model help', 'help'],
-])
-  test(`${name} leaves routing on`, async () => {
-    const h = harness();
-    await start(h);
-    await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
-    assert.equal(h.view().mode, 'auto');
-    assert.equal(h.preferences.get('mode:s1'), undefined);
-  });
+test('these events leave routing on', () =>
+  eachRow(
+    [
+      ['a picker closed with Esc', ''],
+      ['a /model <name> the person did not confirm', 'opus'],
+      ['/model help', 'help'],
+    ],
+    ([name]) => `${name} leaves routing on`,
+    async ([, args]) => {
+      const h = harness();
+      await start(h);
+      await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
+      assert.equal(h.view().mode, 'auto');
+      assert.equal(h.preferences.get('mode:s1'), undefined);
+    },
+  ));
 
-for (const args of ['haiku', ' Haiku ', step.model])
-  test(`/model ${JSON.stringify(args)} on that model turns routing off, though the engine reports no switch`, async () => {
-    const h = harness();
-    await start(h);
-    await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
-    assert.equal(h.view().mode, 'manual');
-    assert.equal(h.view().nativeModel, step.model);
-  });
+test('/model on the running model turns routing off though the engine reports no switch', () =>
+  eachRow(
+    ['haiku', ' Haiku ', step.model],
+    (args) => `/model ${JSON.stringify(args)} on that model turns routing off, though the engine reports no switch`,
+    async (args) => {
+      const h = harness();
+      await start(h);
+      await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
+      assert.equal(h.view().mode, 'manual');
+      assert.equal(h.view().nativeModel, step.model);
+    },
+  ));
 
 test('/model with a gateway id in any case turns routing off on that model, and runs when the model cannot be read', async () => {
   const h = harness();
@@ -586,18 +599,22 @@ test('/model with a gateway id in any case turns routing off on that model, and 
   assert.equal(unread.view().mode, 'auto');
 });
 
-for (const [running, args] of [
-  ['claude-haiku-4-5', 'haiku'],
-  ['claude-opus-5-6', 'opus[1m]'],
-  ['claude-opus-5-6[1m]', 'opus'],
-])
-  test(`a declined /model ${args} on ${running} leaves routing on: the name is another model`, async () => {
-    const h = harness();
-    await start(h);
-    h.model(running);
-    await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
-    assert.equal(h.view().mode, 'auto');
-  });
+test('a declined /model naming another model leaves routing on', () =>
+  eachRow(
+    [
+      ['claude-haiku-4-5', 'haiku'],
+      ['claude-opus-5-6', 'opus[1m]'],
+      ['claude-opus-5-6[1m]', 'opus'],
+    ],
+    ([running, args]) => `a declined /model ${args} on ${running} leaves routing on: the name is another model`,
+    async ([running, args]) => {
+      const h = harness();
+      await start(h);
+      h.model(running);
+      await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
+      assert.equal(h.view().mode, 'auto');
+    },
+  ));
 
 test('/model opus[1m] and a dated id name the model the session runs', async () => {
   for (const [running, args] of [
@@ -622,20 +639,24 @@ test('a fallback while the switch waits for an answer does not take the confirme
   assert.equal(h.view().mode, 'manual');
 });
 
-for (const [name, between] of /** @type {[string, (h: any) => Promise<unknown>][]} */ ([
-  ['a switch that already used it', (h) => h.event('classic.PostModelSwitch', modelSwitch('command'))],
-  ['a plugin that sets the model', (h) => h.event('config.set', { key: 'model', origin: { kind: 'plugin' } })],
-  ['a new session', (h) => h.event('session.start', { cwd: '/fixture' })],
-]))
-  test(`a typed /model claims no later command switch after ${name}`, async () => {
-    const h = harness();
-    await start(h);
-    await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args: 'opus' });
-    await between(h);
-    await h.event('command.run', { command: 'router', args: 'on' });
-    await h.event('classic.PostModelSwitch', modelSwitch('command'));
-    assert.equal(h.view().mode, 'auto');
-  });
+test('a typed /model claims no later command switch', () =>
+  eachRow(
+    [
+      ['a switch that already used it', (h) => h.event('classic.PostModelSwitch', modelSwitch('command'))],
+      ['a plugin that sets the model', (h) => h.event('config.set', { key: 'model', origin: { kind: 'plugin' } })],
+      ['a new session', (h) => h.event('session.start', { cwd: '/fixture' })],
+    ],
+    ([name]) => `a typed /model claims no later command switch after ${name}`,
+    async ([, between]) => {
+      const h = harness();
+      await start(h);
+      await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args: 'opus' });
+      await between(h);
+      await h.event('command.run', { command: 'router', args: 'on' });
+      await h.event('classic.PostModelSwitch', modelSwitch('command'));
+      assert.equal(h.view().mode, 'auto');
+    },
+  ));
 
 test('a confirmed /model <name> turns routing off and shows the new model before the session reports it', async () => {
   const h = harness();

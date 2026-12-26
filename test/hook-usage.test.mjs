@@ -1,4 +1,5 @@
 // The usage the hook records per reply and per turn, and the records it keeps across sessions.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULTS } from '../lib/config.mjs';
@@ -7,6 +8,7 @@ import { modelAlias } from '../lib/savings.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
 import { answering, drain, harness, JEV_KEY, press, shadowHarness, step, switchModel, traceOf } from './harness.mjs';
 import { assistant, jevResponse, sessionOf, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 // Your model's simulated cache: the one kept for the model /model selects.
 const yours = (h) => h.loop().yoursBy[modelAlias(DEFAULTS, h.view().nativeModel)];
@@ -108,50 +110,53 @@ test('a routed reply is priced against your model in the session readout and, at
   }
 });
 
-for (const routing of ['routed', 'native']) {
-  test(`a ${routing} reply uses one cache lifetime even if the host setting changes`, async () => {
-    const h = shadowHarness();
-    await h.event('session.start', { cwd: '/fixture' });
-    if (routing === 'native') await h.event('command.run', { command: 'router', args: 'off' });
-    await h.event('turn.start', { turnId: 't1', text: 'Next.' });
-    const stream = h.step(step);
-    await stream.next(); // Count only the host reads after dispatch.
-    const reads = { settings: 0, usage: 0, env: 0 };
-    h.$.settings.read = async () => ({ promptCacheTtl: ++reads.settings === 1 ? '1h' : '5m' });
-    const usage = h.$.session.usage;
-    h.$.session.usage = async () => {
-      reads.usage++;
-      return usage();
-    };
-    const env = h.$.env.get;
-    h.$.env.get = async (key) => {
-      reads.env++;
-      return env(key);
-    };
-    await drain(stream);
-    const replyReads = { ...reads };
-    await h.event('turn.complete', { turnId: 't1' });
+test('a reply uses one cache lifetime even if the host setting changes', () =>
+  eachRow(
+    ['routed', 'native'],
+    (routing) => `a ${routing} reply uses one cache lifetime even if the host setting changes`,
+    async (routing) => {
+      const h = shadowHarness();
+      await h.event('session.start', { cwd: '/fixture' });
+      if (routing === 'native') await h.event('command.run', { command: 'router', args: 'off' });
+      await h.event('turn.start', { turnId: 't1', text: 'Next.' });
+      const stream = h.step(step);
+      await stream.next(); // Count only the host reads after dispatch.
+      const reads = { settings: 0, usage: 0, env: 0 };
+      h.$.settings.read = async () => ({ promptCacheTtl: ++reads.settings === 1 ? '1h' : '5m' });
+      const usage = h.$.session.usage;
+      h.$.session.usage = async () => {
+        reads.usage++;
+        return usage();
+      };
+      const env = h.$.env.get;
+      h.$.env.get = async (key) => {
+        reads.env++;
+        return env(key);
+      };
+      await drain(stream);
+      const replyReads = { ...reads };
+      await h.event('turn.complete', { turnId: 't1' });
 
-    const estimate = sessionOf(h);
-    assert.deepEqual(
-      {
-        cacheTtl: Object.values(h.loop().models)[0].ttl,
-        traceTtl: traceOf(h).events.find((event) => event.type === 'response').ttl,
-        microUsd: Math.round(estimate.routedUsd * 1e6),
-        replies: estimate.replies,
-        reads: replyReads,
-      },
-      {
-        cacheTtl: '1h',
-        traceTtl: '1h',
-        // Native replies stay out of the ledger. Sonnet's routed reply pays 2× input for its 200 cache writes.
-        microUsd: routing === 'native' ? 0 : 1180,
-        replies: routing === 'native' ? 0 : 1,
-        reads: { settings: 1, usage: 1, env: 3 },
-      },
-    );
-  });
-}
+      const estimate = sessionOf(h);
+      assert.deepEqual(
+        {
+          cacheTtl: Object.values(h.loop().models)[0].ttl,
+          traceTtl: traceOf(h).events.find((event) => event.type === 'response').ttl,
+          microUsd: Math.round(estimate.routedUsd * 1e6),
+          replies: estimate.replies,
+          reads: replyReads,
+        },
+        {
+          cacheTtl: '1h',
+          traceTtl: '1h',
+          // Native replies stay out of the ledger. Sonnet's routed reply pays 2× input for its 200 cache writes.
+          microUsd: routing === 'native' ? 0 : 1180,
+          replies: routing === 'native' ? 0 : 1,
+          reads: { settings: 1, usage: 1, env: 3 },
+        },
+      );
+    },
+  ));
 
 test('a routed reply that wrote to the cache is kept by cause and model, priced by the session lifetime', async () => {
   const h = harness(JEV_KEY);

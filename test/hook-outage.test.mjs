@@ -3,6 +3,7 @@ import test from 'node:test';
 import { replayAuto, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
@@ -19,6 +20,7 @@ const OWN = `${OPUS}@medium`;
 
 // A session whose first turn routed down; `failing()` makes every later classifier answer unreadable.
 async function routedDown(t, config = {}) {
+  t.mock.timers.reset(); // A table enables them once per row.
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const h = harness(JEV_KEY);
   h.files.set(CONFIG, JSON.stringify({ ...config, policy: { reviewEveryRequests: 0 } }));
@@ -50,28 +52,32 @@ async function outage(t, h, cheap) {
   }
 }
 
-for (const [engine, config] of Object.entries(ENGINES))
-  test(`${engine}: after three turns without advice the next runs the session’s model until advice returns`, async (t) => {
-    const { h, cheap } = await routedDown(t, config);
-    await outage(t, h, cheap);
-    assert.equal(await turn(h, 'own1', { steps: 2 }), OWN);
-    assert.deepEqual(
-      h.requests.slice(-2).map((r) => `${r.model}@${r.effort}`),
-      [OWN, OWN],
-    );
-    assert.equal(h.loop().decision.reason, 'classifier-unavailable');
-    assert.equal(h.view().reason, 'classifier-unavailable');
-    t.mock.timers.tick(61_000);
-    assert.equal(await turn(h, 'own2'), OWN);
-    answering(h, LOW);
-    t.mock.timers.tick(61_000);
-    // The table's switching gates apply from the session's model, so the move down may take a second vote.
-    await turn(h, 'back1');
-    assert.equal(await turn(h, 'back2'), cheap);
-    // Advice ended the streak: one failure keeps the route again.
-    failing(h);
-    assert.equal(await turn(h, 'again'), cheap);
-  });
+test("after three turns without advice the session's model runs until advice returns", (t) =>
+  eachRow(
+    Object.entries(ENGINES),
+    ([engine]) => `${engine}: after three turns without advice the next runs the session’s model until advice returns`,
+    async ([, config]) => {
+      const { h, cheap } = await routedDown(t, config);
+      await outage(t, h, cheap);
+      assert.equal(await turn(h, 'own1', { steps: 2 }), OWN);
+      assert.deepEqual(
+        h.requests.slice(-2).map((r) => `${r.model}@${r.effort}`),
+        [OWN, OWN],
+      );
+      assert.equal(h.loop().decision.reason, 'classifier-unavailable');
+      assert.equal(h.view().reason, 'classifier-unavailable');
+      t.mock.timers.tick(61_000);
+      assert.equal(await turn(h, 'own2'), OWN);
+      answering(h, LOW);
+      t.mock.timers.tick(61_000);
+      // The table's switching gates apply from the session's model, so the move down may take a second vote.
+      await turn(h, 'back1');
+      assert.equal(await turn(h, 'back2'), cheap);
+      // Advice ended the streak: one failure keeps the route again.
+      failing(h);
+      assert.equal(await turn(h, 'again'), cheap);
+    },
+  ));
 
 test('an auto outage with a mode-excluded session model keeps sending the eligible alternative', async (t) => {
   const { h, cheap } = await routedDown(t, {
@@ -98,21 +104,26 @@ test('a paused classifier hands the turn to the session’s model at once', asyn
   assert.equal(h.loop().noAdvice, 1);
 });
 
-for (const engine of ['table', 'shadow'])
-  test(`${engine}: in cost mode an outage starts from the session model’s configured tier, as a new session does`, async (t) => {
-    const { h, cheap } = await routedDown(t, { ...ENGINES[engine], mode: 'cost' });
-    await outage(t, h, cheap);
-    assert.equal(await turn(h, 'own'), OWN);
-    // Cost mode runs Opus at `high`; the configured routes name it at `medium`.
-    assert.equal(h.loop().lastRoute, 'medium');
-    if (engine !== 'shadow') return;
-    // `medium` keeps the configured tier, and would be a move down from the mode's: the replay must start there too.
-    answering(h, MEDIUM);
-    t.mock.timers.tick(61_000);
-    await turn(h, 'back');
-    assert.equal(h.loop().decision.reason, 'same-tier');
-    assert.deepEqual(replayTable(traceOf(h)).mismatches, []);
-  });
+test("in cost mode an outage starts from the session model's tier", (t) =>
+  eachRow(
+    ['table', 'shadow'],
+    (engine) =>
+      `${engine}: in cost mode an outage starts from the session model’s configured tier, as a new session does`,
+    async (engine) => {
+      const { h, cheap } = await routedDown(t, { ...ENGINES[engine], mode: 'cost' });
+      await outage(t, h, cheap);
+      assert.equal(await turn(h, 'own'), OWN);
+      // Cost mode runs Opus at `high`; the configured routes name it at `medium`.
+      assert.equal(h.loop().lastRoute, 'medium');
+      if (engine !== 'shadow') return;
+      // `medium` keeps the configured tier, and would be a move down from the mode's: the replay must start there too.
+      answering(h, MEDIUM);
+      t.mock.timers.tick(61_000);
+      await turn(h, 'back');
+      assert.equal(h.loop().decision.reason, 'same-tier');
+      assert.deepEqual(replayTable(traceOf(h)).mismatches, []);
+    },
+  ));
 
 test('a pinned turn asks nothing, so it neither counts toward the outage nor ends it', async (t) => {
   const { h, cheap } = await routedDown(t);

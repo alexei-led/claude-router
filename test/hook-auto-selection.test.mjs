@@ -13,6 +13,7 @@ import {
   step,
 } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const command = async (h, args) => (await h.event('command.run', { command: 'router', args })).text;
 async function open(file = {}, previous, local) {
@@ -30,26 +31,34 @@ async function send(h) {
   await drain(h.step({ ...step, model: 'claude-sonnet-5-6', effort: 'xhigh' }));
   return h.loop().decision.auto?.policy ?? 'classic';
 }
-for (const ui of ['command', 'pane'])
-  test(`selecting Auto by ${ui} uses the same adaptive route immediately and after reload`, async () => {
-    const h = await open();
-    if (ui === 'pane') await press(h, 'engine-auto');
-    else assert.match(await command(h, 'engine auto'), /^Saved:/);
-    assert.equal(await command(h, 'engine auto'), 'Engine is already auto.');
-    assert.equal(await send(h), 'episode');
-    assert.equal(h.requests[0].effort, 'low');
-    assert.equal(h.files.get(CONFIG), '{}');
-    await command(h, 'activities off');
-    const resumed = await open({}, h);
-    assert.equal(await send(resumed), 'episode');
-    assert.equal(projectPatch(resumed).activityRouting, 'off');
-  });
-for (const autoPolicy of ['classic', 'effort-first', 'session', 'goal-first', 'episode'])
-  test(`explicit profile policy ${autoPolicy} stays authoritative when Auto is selected`, async () => {
-    const h = await open({ autoPolicy });
-    await command(h, 'engine auto');
-    assert.equal(await send(h), autoPolicy);
-  });
+test('selecting Auto uses the same adaptive route immediately and after reload', () =>
+  eachRow(
+    ['command', 'pane'],
+    (ui) => `selecting Auto by ${ui} uses the same adaptive route immediately and after reload`,
+    async (ui) => {
+      const h = await open();
+      if (ui === 'pane') await press(h, 'engine-auto');
+      else assert.match(await command(h, 'engine auto'), /^Saved:/);
+      assert.equal(await command(h, 'engine auto'), 'Engine is already auto.');
+      assert.equal(await send(h), 'episode');
+      assert.equal(h.requests[0].effort, 'low');
+      assert.equal(h.files.get(CONFIG), '{}');
+      await command(h, 'activities off');
+      const resumed = await open({}, h);
+      assert.equal(await send(resumed), 'episode');
+      assert.equal(projectPatch(resumed).activityRouting, 'off');
+    },
+  ));
+test('an explicit profile policy stays authoritative when Auto is selected', () =>
+  eachRow(
+    ['classic', 'effort-first', 'session', 'goal-first', 'episode'],
+    (autoPolicy) => `explicit profile policy ${autoPolicy} stays authoritative when Auto is selected`,
+    async (autoPolicy) => {
+      const h = await open({ autoPolicy });
+      await command(h, 'engine auto');
+      assert.equal(await send(h), autoPolicy);
+    },
+  ));
 test('a legacy Auto preference changes only on deliberate selection and Undo restores it', async () => {
   const first = await open();
   await command(first, 'engine shadow');

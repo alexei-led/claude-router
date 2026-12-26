@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG, controls, harness, JEV_KEY, press, projectPatch, projectRecord, start, texts } from './harness.mjs';
+import { eachRow } from './table.mjs';
 
 const command = async (h, args) => (await h.event('command.run', { command: 'router', args })).text;
 const PROJECT = '/fixture/project/.claude';
@@ -390,15 +391,18 @@ test('the local file toast follows an initialization that succeeds after session
   assert.deepEqual(projectToasts(h), ['Project .claude/router.local.json changes mode: /router to review']);
 });
 
-for (const [name, path, text] of [
-  ['the shared mode file', SHARED, '{"mode":"cost"}'],
-  ['an empty local file', LOCAL, '{}'],
-  ['a refused local file', LOCAL, '{"classifier":"ollama"}'],
-]) {
-  test(`${name} raises no project toast`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(path, text);
-    await sessionStart(h);
-    assert.deepEqual(projectToasts(h), []);
-  });
-}
+test('an unsupported file raises no project toast', () =>
+  eachRow(
+    [
+      ['the shared mode file', SHARED, '{"mode":"cost"}'],
+      ['an empty local file', LOCAL, '{}'],
+      ['a refused local file', LOCAL, '{"classifier":"ollama"}'],
+    ],
+    ([name]) => `${name} raises no project toast`,
+    async ([, path, text]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(path, text);
+      await sessionStart(h);
+      assert.deepEqual(projectToasts(h), []);
+    },
+  ));

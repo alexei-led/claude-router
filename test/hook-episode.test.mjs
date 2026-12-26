@@ -3,6 +3,7 @@ import test from 'node:test';
 import { replayEffortFirst, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const sonnet = 'claude-sonnet-5-6';
 const opus = 'claude-opus-5-6';
@@ -85,29 +86,33 @@ const evidence = (record) =>
       .map((e) => [e.seq, e.operations.map(() => ({ effortPerMessage: true, learned: { models: {} } }))]),
   );
 
-for (const [name, options, expected] of [
-  ['unverified exploration', { activity: 'Read', goal: 'explore' }, opus],
-  ['edit after successful check', { stale: true }, opus],
-  ['confirmed checkpoint', {}, sonnet],
-  ['failed check', { passed: false }, opus],
-  ['non-check tool', { activity: 'Read' }, opus],
-  ['re-entry erases saving', { cache: 'explicit' }, opus],
-  ['same-policy reload', { reload: true }, sonnet],
-])
-  test(`episode hook: ${name}`, async () => {
-    const { h, states, pairs } = await run(options);
-    assert.deepEqual(
-      pairs.slice(0, 3).map((p) => p.model),
-      [sonnet, opus, opus],
-    );
-    assert.equal(states[2].episode.home, sonnet);
-    assert.equal(pairs.at(-1).model, expected);
-    if (expected === sonnet) {
-      assert.equal(states.at(-1).decision.reason, 'episode-return');
-      assert.equal(states.at(-1).episode.peak, null);
-      assert.match((await h.event('command.run', { command: 'router', args: 'decisions' })).text, /episode-return/);
-    }
-  });
+test('the episode policy decides through the hook', () =>
+  eachRow(
+    [
+      ['unverified exploration', { activity: 'Read', goal: 'explore' }, opus],
+      ['edit after successful check', { stale: true }, opus],
+      ['confirmed checkpoint', {}, sonnet],
+      ['failed check', { passed: false }, opus],
+      ['non-check tool', { activity: 'Read' }, opus],
+      ['re-entry erases saving', { cache: 'explicit' }, opus],
+      ['same-policy reload', { reload: true }, sonnet],
+    ],
+    ([name]) => `episode hook: ${name}`,
+    async ([, options, expected]) => {
+      const { h, states, pairs } = await run(options);
+      assert.deepEqual(
+        pairs.slice(0, 3).map((p) => p.model),
+        [sonnet, opus, opus],
+      );
+      assert.equal(states[2].episode.home, sonnet);
+      assert.equal(pairs.at(-1).model, expected);
+      if (expected === sonnet) {
+        assert.equal(states.at(-1).decision.reason, 'episode-return');
+        assert.equal(states.at(-1).episode.peak, null);
+        assert.match((await h.event('command.run', { command: 'router', args: 'decisions' })).text, /episode-return/);
+      }
+    },
+  ));
 
 test('episode and session replay use independent histories for the same graded trajectory', async () => {
   const record = traceOf((await run({ engine: 'shadow' })).h);

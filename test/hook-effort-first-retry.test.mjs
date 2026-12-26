@@ -3,6 +3,7 @@ import test from 'node:test';
 import { WIRE_EFFORT_FROM } from '../lib/wire-effort.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const sonnet = 'claude-sonnet-5-6';
 const low = jevResponse('low', { low: 1 });
@@ -32,9 +33,12 @@ function fixture(config = {}, previous = undefined) {
   return h;
 }
 
-for (const reload of [false, true]) {
-  for (const choice of ['automatic', 'pin high', 'effort up']) {
-    test(`classic Auto keeps the second turn's ${choice} choice after a lost reply write${reload ? ' and reload' : ''}`, async () => {
+test("classic Auto keeps the second turn's choice after a lost reply write", () =>
+  eachRow(
+    [false, true].flatMap((reload) => ['automatic', 'pin high', 'effort up'].map((choice) => [reload, choice])),
+    ([reload, choice]) =>
+      `classic Auto keeps the second turn's ${choice} choice after a lost reply write${reload ? ' and reload' : ''}`,
+    async ([reload, choice]) => {
       const pinned = choice !== 'automatic';
       const model = choice === 'effort up' ? step.model : sonnet;
       const h = fixture({ autoPolicy: 'classic' });
@@ -62,9 +66,8 @@ for (const reload of [false, true]) {
       assert.equal(saved, first.attempt);
       assert.equal(next.loop().suspended, false);
       assert.equal(next.loop().decision.pinned, pinned);
-    });
-  }
-}
+    },
+  ));
 
 function unreadable(h, failure) {
   const { get } = h.$.state;
@@ -76,9 +79,11 @@ function unreadable(h, failure) {
   };
 }
 
-for (const autoPolicy of ['classic', 'effort-first']) {
-  for (const failure of ['throw', 'reject']) {
-    test(`${autoPolicy} preserves suspension when an index-zero FIRST read fails: ${failure}`, async () => {
+test('a failed index-zero FIRST read preserves suspension', () =>
+  eachRow(
+    ['classic', 'effort-first'].flatMap((autoPolicy) => ['throw', 'reject'].map((failure) => [autoPolicy, failure])),
+    ([autoPolicy, failure]) => `${autoPolicy} preserves suspension when an index-zero FIRST read fails: ${failure}`,
+    async ([autoPolicy, failure]) => {
       const h = fixture({ autoPolicy });
       await start(h);
       await command(h, 'pin high');
@@ -107,9 +112,8 @@ for (const autoPolicy of ['classic', 'effort-first']) {
       await drain(next.step({ ...step, turnId: 'fresh' }));
       assert.equal(next.loop().decision.requestedPin, 'low');
       assert.equal(next.view().pendingPin, null);
-    });
-  }
-}
+    },
+  ));
 
 test('an unreadable dispatch record cannot grant startup after a competing hold won publication', async () => {
   const h = fixture({ mode: 'quality' });
@@ -143,25 +147,29 @@ test('an unreadable dispatch record cannot grant startup after a competing hold 
   assert.equal(next.requests.at(-1).model, step.model);
 });
 
-for (const failure of [false, true]) {
-  test(`a ${failure ? 'failed' : 'successful, empty'} FIRST read ${failure ? 'defers' : 'allows'} a pending first pin`, async () => {
-    const h = fixture();
-    await start(h);
-    await command(h, 'pin high');
-    if (failure) unreadable(h, 'reject');
-    await drain(h.step(step));
-    if (failure) {
-      assert.deepEqual(h.requests, [step]);
-      assert.equal(h.state.has('loops:first'), false);
-      assert.equal(h.view().pendingPin, 'high');
-      await turn(h, 'retry');
-      await drain(h.step({ ...step, turnId: 'retry' }));
-    }
-    assert.equal(h.requests.at(-1).model, sonnet);
-    assert.equal(h.loop().decision.requestedPin, 'high');
-    assert.equal(h.view().pendingPin, null);
-  });
-}
+test('a FIRST read defers or allows a pending first pin', () =>
+  eachRow(
+    [false, true],
+    (failure) =>
+      `a ${failure ? 'failed' : 'successful, empty'} FIRST read ${failure ? 'defers' : 'allows'} a pending first pin`,
+    async (failure) => {
+      const h = fixture();
+      await start(h);
+      await command(h, 'pin high');
+      if (failure) unreadable(h, 'reject');
+      await drain(h.step(step));
+      if (failure) {
+        assert.deepEqual(h.requests, [step]);
+        assert.equal(h.state.has('loops:first'), false);
+        assert.equal(h.view().pendingPin, 'high');
+        await turn(h, 'retry');
+        await drain(h.step({ ...step, turnId: 'retry' }));
+      }
+      assert.equal(h.requests.at(-1).model, sonnet);
+      assert.equal(h.loop().decision.requestedPin, 'high');
+      assert.equal(h.view().pendingPin, null);
+    },
+  ));
 
 test('a classic index-zero retry keeps its pinned pair when the retry reply write loses', async () => {
   const h = fixture({ autoPolicy: 'classic' });

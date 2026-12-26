@@ -4,6 +4,7 @@ import { DEFAULTS } from '../lib/config.mjs';
 import { emptyLoop, onOwnModel } from '../lib/route.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, start, step } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const id = 'claude-haiku-5-5';
 const settings = (model = id) => ({
@@ -19,47 +20,52 @@ const create = (config, previous) => {
   return h;
 };
 
-for (const [configured, held, native, blocked] of [
-  [id, 'haiku', id, true],
-  [id, id, 'haiku', true],
-  [id, 'haiku[1m]', `${id}[1m]`, true],
-  [id, 'haiku', 'haiku[1m]', true],
-  ['claude-haiku-4-5', 'haiku', 'claude-haiku-4-5-20251001', true],
-  ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'haiku', true],
-  [id, 'claude-opus-5-6', id, false],
-  ['claude-haiku-4-5', 'claude-haiku-4-5-20251002', 'claude-haiku-4-5-20251001', false],
-]) {
-  test(`reservation conflict held ${held} against native ${native}`, async () => {
-    const h = create(settings(configured));
-    h.model(configured);
-    await start(h);
-    await drain(h.step({ ...step, model: configured }));
-    await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
-    await h.event('turn.start', { turnId: 'next', text: 'Next' });
-    await h.event('command.run', { command: 'router', args: 'pin high' });
-    const { set } = h.$.state;
-    let injected = false;
-    h.$.state.set = async (ref, value, options) => {
-      if (!injected && ref.id === 'main') {
-        injected = true;
-        await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
-      }
-      return set(ref, value, options);
-    };
-    const count = h.requests.length;
-    const result = await drain(h.step({ ...step, turnId: 'next', model: native }));
-    assert.equal(injected, true);
-    assert.ok(h.loop().held[held]);
-    if (blocked) {
-      assert.equal(h.requests.length, count);
-      assert.match(result.answer, /No eligible model/);
-    } else assert.equal(h.requests.at(-1).model, native);
-  });
-}
+test('a held alias reserves its physical model against the native model', () =>
+  eachRow(
+    [
+      [id, 'haiku', id, true],
+      [id, id, 'haiku', true],
+      [id, 'haiku[1m]', `${id}[1m]`, true],
+      [id, 'haiku', 'haiku[1m]', true],
+      ['claude-haiku-4-5', 'haiku', 'claude-haiku-4-5-20251001', true],
+      ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'haiku', true],
+      [id, 'claude-opus-5-6', id, false],
+      ['claude-haiku-4-5', 'claude-haiku-4-5-20251002', 'claude-haiku-4-5-20251001', false],
+    ],
+    ([, held, native]) => `reservation conflict held ${held} against native ${native}`,
+    async ([configured, held, native, blocked]) => {
+      const h = create(settings(configured));
+      h.model(configured);
+      await start(h);
+      await drain(h.step({ ...step, model: configured }));
+      await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
+      await h.event('turn.start', { turnId: 'next', text: 'Next' });
+      await h.event('command.run', { command: 'router', args: 'pin high' });
+      const { set } = h.$.state;
+      let injected = false;
+      h.$.state.set = async (ref, value, options) => {
+        if (!injected && ref.id === 'main') {
+          injected = true;
+          await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+        }
+        return set(ref, value, options);
+      };
+      const count = h.requests.length;
+      const result = await drain(h.step({ ...step, turnId: 'next', model: native }));
+      assert.equal(injected, true);
+      assert.ok(h.loop().held[held]);
+      if (blocked) {
+        assert.equal(h.requests.length, count);
+        assert.match(result.answer, /No eligible model/);
+      } else assert.equal(h.requests.at(-1).model, native);
+    },
+  ));
 
-for (const mode of ['auto', 'manual']) {
-  for (const policy of ['classic', 'effort-first']) {
-    test(`resumed ${mode} ${policy} view read failure respects native exclusion`, async () => {
+test('a resumed view read failure respects the native exclusion', () =>
+  eachRow(
+    ['auto', 'manual'].flatMap((mode) => ['classic', 'effort-first'].map((policy) => [mode, policy])),
+    ([mode, policy]) => `resumed ${mode} ${policy} view read failure respects native exclusion`,
+    async ([mode, policy]) => {
       const config = { ...settings(), autoPolicy: policy, models: { haiku: { autoUse: { balanced: 'never' } } } };
       const h = create(config);
       await start(h);
@@ -77,9 +83,8 @@ for (const mode of ['auto', 'manual']) {
         assert.equal(resumed.requests.length, 0);
         assert.match(result.answer, /routing mode/i);
       } else assert.deepEqual(resumed.requests, [incoming]);
-    });
-  }
-}
+    },
+  ));
 
 test('resumed Auto with an allowed native alias still passes through a failed view read', async () => {
   const config = settings();
@@ -97,42 +102,48 @@ test('resumed Auto with an allowed native alias still passes through a failed vi
   assert.deepEqual(resumed.requests, [incoming]);
 });
 
-for (const held of ['haiku', 'haiku[1m]', id]) {
-  test(`a prior agent hold under ${held} excludes the physical model from Auto ranking`, async () => {
-    const h = create(settings());
-    h.model(id);
-    await start(h);
-    await drain(h.step(step));
-    await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
-    await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
-    assert.ok(h.loop().held[held]);
-    await h.event('turn.start', { turnId: 'next', text: 'Next' });
-    await drain(h.step({ ...step, turnId: 'next' }));
-    assert.notEqual(h.requests.at(-1).model, id);
-    assert.equal(h.loop().decision.reason, 'forced');
-  });
-}
+test('a prior agent hold under any alias excludes the physical model from Auto ranking', () =>
+  eachRow(
+    ['haiku', 'haiku[1m]', id],
+    (held) => `a prior agent hold under ${held} excludes the physical model from Auto ranking`,
+    async (held) => {
+      const h = create(settings());
+      h.model(id);
+      await start(h);
+      await drain(h.step(step));
+      await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
+      await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+      assert.ok(h.loop().held[held]);
+      await h.event('turn.start', { turnId: 'next', text: 'Next' });
+      await drain(h.step({ ...step, turnId: 'next' }));
+      assert.notEqual(h.requests.at(-1).model, id);
+      assert.equal(h.loop().decision.reason, 'forced');
+    },
+  ));
 
-for (const held of ['haiku', 'haiku[1m]', id]) {
-  test(`classifier outage never sends native held under ${held}`, async () => {
-    const h = create(settings());
-    h.model(id);
-    await start(h);
-    await drain(h.step(step));
-    await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
-    await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
-    assert.ok(h.loop().held[held]);
-    answering(h, {});
-    for (let i = 1; i <= 4; i++) {
-      const turnId = `outage-${i}`;
-      await h.event('turn.start', { turnId, text: 'Next' });
-      const before = h.requests.length;
-      await drain(h.step({ ...step, turnId }));
-      assert.equal(h.requests.length, before + 1);
-      assert.notEqual(h.requests.at(-1).model, id, `turn ${i}`);
-    }
-  });
-}
+test('a classifier outage never sends a held native model', () =>
+  eachRow(
+    ['haiku', 'haiku[1m]', id],
+    (held) => `classifier outage never sends native held under ${held}`,
+    async (held) => {
+      const h = create(settings());
+      h.model(id);
+      await start(h);
+      await drain(h.step(step));
+      await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: held }, { usage: undefined }));
+      await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+      assert.ok(h.loop().held[held]);
+      answering(h, {});
+      for (let i = 1; i <= 4; i++) {
+        const turnId = `outage-${i}`;
+        await h.event('turn.start', { turnId, text: 'Next' });
+        const before = h.requests.length;
+        await drain(h.step({ ...step, turnId }));
+        assert.equal(h.requests.length, before + 1);
+        assert.notEqual(h.requests.at(-1).model, id, `turn ${i}`);
+      }
+    },
+  ));
 
 test('classifier outage checks the engine request as well as the session model', async () => {
   const h = create(settings());

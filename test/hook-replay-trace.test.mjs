@@ -17,6 +17,7 @@ import {
 import { chooseRoute, continueRoute, observeResponse, prepareLoop } from '../lib/route.mjs';
 import { answering, CONFIG, drain, harness, press, shadowHarness, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const record = traceOf;
 
@@ -307,62 +308,70 @@ test('3MiB guard holds a turn back without consuming other ledger headroom', asy
   assert.equal(usableTrace(record(h)), true);
 });
 
-for (const [name, keepsLoop] of [
-  ['reload', true],
-  ['resume', false],
-])
-  test(`a ${name} stops recording and keeps the stored turns usable`, async () => {
-    const first = setup();
-    await begin(first);
-    await turn(first);
-    const before = record(first);
-    const next = setup({}, first.preferences);
-    if (keepsLoop) for (const [key, value] of first.state) next.state.set(key, structuredClone(value));
-    await begin(next);
-    await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
-    await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
-    assert.deepEqual(record(next).events, before.events);
-    assert.deepEqual(record(next).incomplete, []);
-    assert.equal(record(next).capped.turns, 2);
-    assert.equal(usableTrace(record(next)), true);
-  });
+test('a broken recording stops and keeps the stored turns usable', () =>
+  eachRow(
+    [
+      ['reload', true],
+      ['resume', false],
+    ],
+    ([name]) => `a ${name} stops recording and keeps the stored turns usable`,
+    async ([, keepsLoop]) => {
+      const first = setup();
+      await begin(first);
+      await turn(first);
+      const before = record(first);
+      const next = setup({}, first.preferences);
+      if (keepsLoop) for (const [key, value] of first.state) next.state.set(key, structuredClone(value));
+      await begin(next);
+      await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
+      await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
+      assert.deepEqual(record(next).events, before.events);
+      assert.deepEqual(record(next).incomplete, []);
+      assert.equal(record(next).capped.turns, 2);
+      assert.equal(usableTrace(record(next)), true);
+    },
+  ));
 
-for (const [name, disturb] of [
-  [
-    'an engine round-trip',
-    async (h) => {
-      await h.event('command.run', { command: 'router', args: 'engine table' });
-      await turn(h, 'table', [user('one'), assistant('reply'), user('two')]);
-      await h.event('command.run', { command: 'router', args: 'engine shadow' });
+test('a disturbance after a resume leaves the stored turns usable', () =>
+  eachRow(
+    [
+      [
+        'an engine round-trip',
+        async (h) => {
+          await h.event('command.run', { command: 'router', args: 'engine table' });
+          await turn(h, 'table', [user('one'), assistant('reply'), user('two')]);
+          await h.event('command.run', { command: 'router', args: 'engine shadow' });
+        },
+      ],
+      [
+        'a step that passes through on a routing failure',
+        async (h) => {
+          const read = h.$.settings.read;
+          h.$.settings.read = async () => {
+            throw new Error('unreadable');
+          };
+          await turn(h, 'passed', [user('one'), assistant('reply'), user('two')]);
+          h.$.settings.read = read;
+        },
+      ],
+    ],
+    ([name]) => `${name} after a resume leaves the stored turns usable`,
+    async ([, disturb]) => {
+      const first = setup();
+      await begin(first);
+      await turn(first);
+      const before = record(first);
+      const next = setup({}, first.preferences);
+      await begin(next);
+      await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
+      await disturb(next);
+      await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
+      await next.event('session.end', { reason: 'exit' });
+      assert.deepEqual(record(next).events, before.events);
+      assert.deepEqual(record(next).incomplete, []);
+      assert.equal(usableTrace(record(next)), true);
     },
-  ],
-  [
-    'a step that passes through on a routing failure',
-    async (h) => {
-      const read = h.$.settings.read;
-      h.$.settings.read = async () => {
-        throw new Error('unreadable');
-      };
-      await turn(h, 'passed', [user('one'), assistant('reply'), user('two')]);
-      h.$.settings.read = read;
-    },
-  ],
-])
-  test(`${name} after a resume leaves the stored turns usable`, async () => {
-    const first = setup();
-    await begin(first);
-    await turn(first);
-    const before = record(first);
-    const next = setup({}, first.preferences);
-    await begin(next);
-    await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
-    await disturb(next);
-    await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
-    await next.event('session.end', { reason: 'exit' });
-    assert.deepEqual(record(next).events, before.events);
-    assert.deepEqual(record(next).incomplete, []);
-    assert.equal(usableTrace(record(next)), true);
-  });
+  ));
 
 test('a trace first seen after its first request cannot be usable', async () => {
   const late = setup();
@@ -780,36 +789,40 @@ test('shadow-table-shadow between steps cannot lose an unflushed turn silently',
   assert.ok(record(h).incomplete.includes('mode-gap'));
 });
 
-for (const [name, manual, stop] of [
-  ['an interrupted routed request', false, 'abort'],
-  ['an interrupted manual request', true, 'abort'],
-  ['a stream closed before its reply', false, 'return'],
-])
-  test(`${name} is recorded as unanswered and the trace still replays`, async () => {
-    const h = setup();
-    await begin(h);
-    if (manual) await h.event('command.run', { command: 'router', args: 'off' });
-    await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
-    const controller = new AbortController();
-    const stream = h.step(step, {}, controller.signal);
-    await stream.next();
-    if (stop === 'abort') {
-      controller.abort();
-      await drain(stream);
-    } else await stream.return();
-    await h.event('turn.complete', { turnId: 't1' });
-    await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
-    const replies = record(h).events.filter((event) => event.type === 'response');
-    assert.deepEqual(
-      replies.map((reply) => reply.unanswered ?? false),
-      [true, false],
-    );
-    assert.equal(usableTrace(record(h)), true);
-    assert.equal(
-      evaluateReplay([{ version: 1, sessions: { [`${TRACE_PREFIX}s1`]: record(h) } }]).fidelity.passed,
-      true,
-    );
-  });
+test('an unanswered turn is recorded as such and the trace still replays', () =>
+  eachRow(
+    [
+      ['an interrupted routed request', false, 'abort'],
+      ['an interrupted manual request', true, 'abort'],
+      ['a stream closed before its reply', false, 'return'],
+    ],
+    ([name]) => `${name} is recorded as unanswered and the trace still replays`,
+    async ([, manual, stop]) => {
+      const h = setup();
+      await begin(h);
+      if (manual) await h.event('command.run', { command: 'router', args: 'off' });
+      await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
+      const controller = new AbortController();
+      const stream = h.step(step, {}, controller.signal);
+      await stream.next();
+      if (stop === 'abort') {
+        controller.abort();
+        await drain(stream);
+      } else await stream.return();
+      await h.event('turn.complete', { turnId: 't1' });
+      await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
+      const replies = record(h).events.filter((event) => event.type === 'response');
+      assert.deepEqual(
+        replies.map((reply) => reply.unanswered ?? false),
+        [true, false],
+      );
+      assert.equal(usableTrace(record(h)), true);
+      assert.equal(
+        evaluateReplay([{ version: 1, sessions: { [`${TRACE_PREFIX}s1`]: record(h) } }]).fidelity.passed,
+        true,
+      );
+    },
+  ));
 
 test('real hook snapshots retain unused odd catalog aliases and custom cache economics', async () => {
   const alias = 'unused modèle 模型';
