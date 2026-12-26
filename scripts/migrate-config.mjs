@@ -1,7 +1,7 @@
 import { chmod, lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isGatewayLayout, loadConfig } from '../lib/config.mjs';
+import { isGatewayLayout, loadConfig, maskProblem } from '../lib/config.mjs';
 
 const JEV_KEYS = ['endpoint', 'model', 'timeoutMs'];
 
@@ -83,7 +83,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log(backup ? `Migrated ${path}; backup: ${backup}` : `Already native: ${path}`);
   } catch (error) {
     // JSON.parse quotes the file, which can hold a secret.
-    console.error(error instanceof SyntaxError ? 'the file is not valid JSON' : error.message);
+    console.error(error instanceof SyntaxError ? 'the file is not valid JSON' : maskProblem(error.message));
     process.exitCode = 1;
   }
 }

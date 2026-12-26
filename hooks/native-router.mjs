@@ -2160,6 +2160,8 @@ async function loadNativeConfig($, router) {
     const userFile = text === null ? null : JSON.parse(text);
     let loaded;
     try {
+      // loadConfig reads null as no file, so a file that holds it would run the defaults unnoticed.
+      if (text !== null && userFile === null) throw new Error('router.json must be an object');
       loaded = loadConfig({ userFile, provider });
     } catch (error) {
       throw configError(error, shown, text);
