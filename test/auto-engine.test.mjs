@@ -1972,3 +1972,41 @@ for (const [demand, overlay, expected, outcome] of [
     });
     assert.deepEqual([target.route, target.outcome], [expected, outcome]);
   });
+
+test('a Fable route written under one alias allows the model under every alias', () => {
+  const rated = (capability, input) => model(null, input, { efforts: ['high'], capability: { high: capability } });
+  const cfg = config(
+    { a: rated(2, 1), b: rated(3, 2), c: rated(3, 2) },
+    { routingEngine: 'auto', autoPolicy: 'episode', activities: {}, routes: { high: route('c', 'high') } },
+  );
+  [cfg.models.a.id, cfg.models.b.id, cfg.models.c.id] = ['claude-opus-5-6', FABLE, FABLE];
+  const { target } = targetFor(cfg, 3, 'balanced', { incumbent: route('a', 'high') });
+  assert.equal(cfg.models[target.route.model].id, FABLE);
+});
+
+// A stand-in outranks a rated route only when the order between them is known, against every rated route left.
+const unordered = { ...loadConfig({}).models.opus, id: 'glm-5.4', capability: { high: 2, max: 2.5 } };
+delete unordered.strength;
+for (const [name, models, held, expected] of [
+  ['a rated model without a strength keeps the task', { glm: unordered }, ['opus', 'sonnet'], route('glm', 'max')],
+  [
+    'a stronger model rated lower counts as rated',
+    { haiku: { capability: { high: 2.5 } }, sonnet: { capability: { medium: 1, high: 1.5, xhigh: 2 } } },
+    ['opus'],
+    route('haiku', 'high'),
+  ],
+  [
+    'an unrated model does not outrank a stronger rated one',
+    { opus: { efforts: ['medium'], capability: { medium: 1.5 } }, haiku: { capability: { high: 2 } } },
+    ['fable'],
+    route('haiku', 'high'),
+  ],
+])
+  test(`with a model held, ${name}`, () => {
+    const cfg = loadConfig({ userFile: { models } });
+    const { target } = targetFor(cfg, 3, 'balanced', {
+      incumbent: route('haiku', 'high'),
+      held: held.map((alias) => cfg.models[alias].id),
+    });
+    assert.deepEqual(target.route, expected);
+  });
