@@ -2,32 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
 import { jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
-test('the hook stores normalized evidence separately from inflated engine counts', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'table', policy: { reviewEveryRequests: 0 } }));
-  answering(h, jevResponse('high', { high: 1 }));
-  await h.event('session.start', { cwd: '/fixture' });
-  h.messages(async () => [user('Synthetic task')]);
-  await h.event('turn.start', { turnId: 'cursor', text: 'Synthetic task' });
-  await drain(h.step({ ...step, turnId: 'cursor', messageCount: 115 }));
-  assert.equal(h.loop().switchedAt.messageCount, 115);
-  assert.equal(h.loop().switchedAt.historyCursor, 1);
-  assert.equal(h.loop().switchedAt.cursorDomain, 'normalized');
-});
-
-test('the hook does not use a deflated engine count as the evidence cursor', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'table', policy: { reviewEveryRequests: 0 } }));
-  answering(h, jevResponse('high', { high: 1 }));
-  await h.event('session.start', { cwd: '/fixture' });
-  h.messages(async () => [user('Synthetic task')]);
-  await h.event('turn.start', { turnId: 'cursor-deflated', text: 'Synthetic task' });
-  await drain(h.step({ ...step, turnId: 'cursor-deflated', messageCount: 0 }));
-  assert.equal(h.loop().switchedAt.messageCount, 0);
-  assert.equal(h.loop().switchedAt.historyCursor, 1);
-  assert.equal(h.loop().switchedAt.cursorDomain, 'normalized');
-});
+test('the hook stores normalized evidence, never an inflated or deflated engine count, as its cursor', () =>
+  eachRow(
+    [115, 0],
+    (messageCount) => `the engine counts ${messageCount} messages`,
+    async (messageCount) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, JSON.stringify({ routingEngine: 'table', policy: { reviewEveryRequests: 0 } }));
+      answering(h, jevResponse('high', { high: 1 }));
+      await h.event('session.start', { cwd: '/fixture' });
+      h.messages(async () => [user('Synthetic task')]);
+      await h.event('turn.start', { turnId: 'cursor', text: 'Synthetic task' });
+      await drain(h.step({ ...step, turnId: 'cursor', messageCount }));
+      assert.equal(h.loop().switchedAt.messageCount, messageCount);
+      assert.equal(h.loop().switchedAt.historyCursor, 1);
+      assert.equal(h.loop().switchedAt.cursorDomain, 'normalized');
+    },
+  ));
 
 test('a route-change decision invalidates old checkpoint before a lost reply write', async () => {
   const h = harness(JEV_KEY);

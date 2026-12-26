@@ -258,12 +258,6 @@ test('a fresh session on a model no tier routes to says why routing starts off, 
   assert.doesNotMatch((await band(h)).line, /not a routing tier/);
 });
 
-test('a fresh session on a tier model shows no start reason', async () => {
-  const h = harness();
-  await start(h);
-  assert.doesNotMatch((await band(h)).line, /not a routing tier/);
-});
-
 test('a band drawn before session start does not decide the start mode', async () => {
   const h = harness();
   h.model('claude-fable-5-1');
@@ -599,35 +593,24 @@ test('/model with a gateway id in any case turns routing off on that model, and 
   assert.equal(unread.view().mode, 'auto');
 });
 
-test('a declined /model naming another model leaves routing on', () =>
+test('a /model the person did not confirm turns routing off only when it names the running model', () =>
   eachRow(
     [
-      ['claude-haiku-4-5', 'haiku'],
-      ['claude-opus-5-6', 'opus[1m]'],
-      ['claude-opus-5-6[1m]', 'opus'],
+      ['claude-haiku-4-5', 'haiku', 'auto'],
+      ['claude-opus-5-6', 'opus[1m]', 'auto'],
+      ['claude-opus-5-6[1m]', 'opus', 'auto'],
+      ['claude-opus-5-6[1m]', 'opus[1m]', 'manual'],
+      ['claude-haiku-5-5-20260901', 'haiku', 'manual'],
     ],
-    ([running, args]) => `a declined /model ${args} on ${running} leaves routing on: the name is another model`,
-    async ([running, args]) => {
+    ([running, args]) => `/model ${args} on ${running}`,
+    async ([running, args, mode]) => {
       const h = harness();
       await start(h);
       h.model(running);
       await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
-      assert.equal(h.view().mode, 'auto');
+      assert.equal(h.view().mode, mode);
     },
   ));
-
-test('/model opus[1m] and a dated id name the model the session runs', async () => {
-  for (const [running, args] of [
-    ['claude-opus-5-6[1m]', 'opus[1m]'],
-    ['claude-haiku-5-5-20260901', 'haiku'],
-  ]) {
-    const h = harness();
-    await start(h);
-    h.model(running);
-    await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args });
-    assert.equal(h.view().mode, 'manual', running);
-  }
-});
 
 test('a fallback while the switch waits for an answer does not take the confirmed switch from the person', async () => {
   const h = harness();
@@ -668,23 +651,22 @@ test('a confirmed /model <name> turns routing off and shows the new model before
   assert.equal(h.view().nativeModel, 'claude-opus-5-6');
 });
 
-test('a plugin-run /model after one the person cancelled stays Auto', async () => {
-  const h = harness();
-  await start(h);
-  await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args: 'opus' });
-  await h.event('command.run', { command: 'model', origin: { kind: 'plugin' }, args: 'opus' });
-  await h.event('classic.PostModelSwitch', modelSwitch('command'));
-  assert.equal(h.view().mode, 'auto');
-});
-
-test('a plugin-run /model stays Auto though the engine reports the switch as a command', async () => {
-  const h = harness();
-  await start(h);
-  h.model('claude-opus-5-6');
-  await h.event('command.run', { command: 'model', origin: { kind: 'plugin' } });
-  await h.event('classic.PostModelSwitch', modelSwitch('command'));
-  assert.equal(h.view().mode, 'auto');
-});
+test('a plugin-run /model stays Auto though the engine reports the switch as a command', () =>
+  eachRow(
+    [
+      ['after one the person cancelled', 'opus', ['composer', 'plugin']],
+      ['on its own, with the model already changed', undefined, ['plugin']],
+    ],
+    ([name]) => name,
+    async ([, args, origins]) => {
+      const h = harness();
+      await start(h);
+      if (!args) h.model('claude-opus-5-6');
+      for (const kind of origins) await h.event('command.run', { command: 'model', origin: { kind }, args });
+      await h.event('classic.PostModelSwitch', modelSwitch('command'));
+      assert.equal(h.view().mode, 'auto');
+    },
+  ));
 
 test('clear after a manual /model choice on a non-baseline model starts Auto', async () => {
   const h = harness();

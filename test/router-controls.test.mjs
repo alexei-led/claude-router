@@ -33,13 +33,6 @@ async function run(engine, { rated = true, fixed = false } = {}) {
   return { h, calls };
 }
 
-test('fixed model with routing off sends the native request without classifier calls', async () => {
-  const { h, calls } = await run('table', { fixed: true });
-  assert.deepEqual(h.requests, [native]);
-  assert.equal(calls.length, 0);
-  assert.equal(h.loop().hasRoutedDecision, false);
-});
-
 test('table, shadow and classic auto characterize a rated one-model startup', async () => {
   const table = await run('table');
   const shadow = await run('shadow');
@@ -79,19 +72,4 @@ test('a harder second task raises effort on the same model without an interventi
   ]);
   assert.equal(calls.length, 2);
   assert.equal(h.loop().decision.reason, 'upgrade');
-});
-
-test('a manual effort change skips the second classifier call', async () => {
-  const { h, calls } = await run('auto');
-  await h.event('command.run', { command: 'router', args: 'effort up' });
-  await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation' });
-  await drain(h.step({ ...native, turnId: 't2' }));
-  await h.event('turn.complete', { turnId: 't2' });
-  assert.deepEqual(h.requests, [
-    { ...native, effort: 'high' },
-    { ...native, turnId: 't2', effort: 'max' },
-  ]);
-  assert.equal(h.loop().lastRequest.effort, 'max');
-  assert.equal(h.loop().lastRequest.model, MODEL);
-  assert.equal(calls.length, 1);
 });

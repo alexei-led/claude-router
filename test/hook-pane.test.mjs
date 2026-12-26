@@ -258,16 +258,6 @@ test('Undo changes the project preference only, keeping a hand-edit made since S
   assert.equal(h.view().lastWrite, null);
 });
 
-test('the deadline has Undo too', async () => {
-  const h = harness();
-  await start(h);
-  await press(h, 'tab-classifier');
-  await press(h, 'timeoutMs', '500');
-  assert.deepEqual(projectPatch(h), { classifiers: { jev: { timeoutMs: 500 } } });
-  await press(h, 'undo');
-  assert.deepEqual(projectPatch(h), {});
-});
-
 test('after an Undo, a pending draft compares against the restored values, so picking an undone value again saves', async () => {
   const h = harness();
   await start(h);

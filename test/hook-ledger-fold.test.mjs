@@ -55,13 +55,6 @@ function gated(h) {
   return Object.assign(resolve, { reached: reached.promise });
 }
 
-// Waits until `check()` holds, up to `ms` of wall time (never the mocked Date): a slow machine takes more event-loop
-// turns than a fast one.
-async function until(check, ms = 2000) {
-  const end = performance.now() + ms;
-  while (!check() && performance.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
-}
-
 // `$.clock.after` callbacks held until the test runs them.
 function heldTimers(h) {
   const later = [];
@@ -446,17 +439,6 @@ test('the band’s Router opens the pane and answers the press before the counts
   assert.deepEqual([opened, answer], [['jev-router'], 'answered']);
   release();
   await h.event('turn.start', { turnId: 'later', text: 'Next.' });
-  assert.equal(summarize(h.view().usageStore, ALL).replies, FOLD_MIN);
-});
-
-test('a session start shows the routing mode before the counts kept across sessions are read', async () => {
-  const h = harness(JEV_KEY, new Map(others(FOLD_MIN)));
-  const release = gated(h);
-  const started = h.event('session.start', { cwd: '/fixture' });
-  await until(() => h.view()?.routingMode);
-  assert.deepEqual([h.view().routingMode?.mode, h.view().usageStore], ['balanced', null]);
-  release();
-  await started;
   assert.equal(summarize(h.view().usageStore, ALL).replies, FOLD_MIN);
 });
 

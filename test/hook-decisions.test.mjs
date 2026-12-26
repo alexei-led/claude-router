@@ -381,17 +381,12 @@ test('a submission queued behind a running turn names the turn that later starts
   );
 });
 
-test('a prompt.submit hook passes the prompt on unchanged', async () => {
-  const h = harness(JEV_KEY);
-  await h.event('session.start', { cwd: '/fixture' });
-  const input = { text: 'hello', origin: { kind: 'composer' }, wait: false };
-  assert.deepEqual(await h.submit(input), { text: 'hello', origin: { kind: 'composer' } });
-});
-
-test('a dropped prompt names no later turn, and the drop passes on as core answered', async () => {
+test('a prompt.submit hook passes a prompt on unchanged, and a dropped one names no later turn', async () => {
   const h = harness(JEV_KEY);
   answering(h, HIGH);
   await h.event('session.start', { cwd: '/fixture' });
+  const passed = { text: 'hello', origin: { kind: 'composer' }, wait: false };
+  assert.deepEqual(await h.submit(passed), { text: 'hello', origin: { kind: 'composer' } });
   const dropped = { drop: 'blocked by a hook' };
   const input = { text: 'Same words.', origin: { kind: 'composer' }, wait: true, turnId: 't0' };
   assert.deepEqual(await h.submit(input, null, dropped), dropped);

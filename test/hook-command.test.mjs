@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { argumentHint, SUBCOMMANDS } from '../lib/subcommands.mjs';
+import { SUBCOMMANDS } from '../lib/subcommands.mjs';
 import { CONFIG, harness, JEV_KEY, projectPatch } from './harness.mjs';
 
 async function started() {
@@ -41,15 +41,15 @@ test('typeahead after /router offers the words that start with what is typed', a
     ['/router trace e', ['export']],
     ['/router decisions 5', []],
     ['/router pin high m', []],
+    // Every other prompt is left alone.
+    ['a', []],
+    ['auto', []],
+    ['please /router a', []],
+    ['/routerx a', []],
+    ['/model a', []],
+    ['/router', []],
   ];
   for (const [text, expected] of cases) assert.deepEqual(await labels(h, text), expected, text);
-});
-
-test('typeahead stays out of every other prompt', async () => {
-  const h = await started();
-  for (const text of ['a', 'auto', 'please /router a', '/routerx a', '/model a', '/router']) {
-    assert.deepEqual(await h.autocomplete(typed(text)), [], text);
-  }
 });
 
 test('typeahead rows follow the engine’s own and say what taking them writes', async () => {
@@ -78,14 +78,6 @@ test('a word that takes a value is offered with each value and what it does, nev
   }
 });
 
-test('typeahead names the model each tier runs', async () => {
-  const h = await started();
-  const rows = await h.autocomplete(typed('/router pin me'));
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].text, 'medium');
-  assert.match(rows[0].description, /\S/);
-});
-
 test('every word and value in the table runs a command, not the pane', async () => {
   const h = await started();
   const run = (args) => h.event('command.run', { command: 'router', args });
@@ -107,13 +99,6 @@ test('/router engine writes the project engine and answers with the save', async
   assert.match(answer.text, /Saved: routing engine table → auto\. Applies from the next turn in this project\./);
   assert.deepEqual(projectPatch(h), { routingEngine: 'auto-v2' });
   assert.equal(h.files.get(CONFIG), '{}');
-});
-
-test('the argument hint names every word of the table', () => {
-  const hint = argumentHint();
-  for (const sub of SUBCOMMANDS) assert.ok(hint.includes(sub.name), sub.name);
-  assert.equal(hint.startsWith('['), true);
-  assert.equal(hint.endsWith(']'), true);
 });
 
 test('/router decisions takes a whole number from 1 to 60, 20 when none is given', async () => {

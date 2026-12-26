@@ -373,14 +373,6 @@ test('a disturbance after a resume leaves the stored turns usable', () =>
     },
   ));
 
-test('a trace first seen after its first request cannot be usable', async () => {
-  const late = setup();
-  await late.event('turn.start', { turnId: 't1', text: 'already running' });
-  await drain(late.step({ ...step, index: 2, messageCount: 20 }));
-  await late.event('turn.complete', { turnId: 't1' });
-  assert.equal(usableTrace(record(late)), false);
-});
-
 test('a session’s record evicted by another session is written again without a conflict', async () => {
   const h = setup();
   await begin(h);

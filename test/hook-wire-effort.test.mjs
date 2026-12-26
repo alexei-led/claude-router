@@ -44,6 +44,7 @@ test('on a 5.x Claude model a tool step keeps the effort the turn began with, an
   assert.equal(h.loop().decision.effort, 'high');
   assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.6 · high/);
   assert.deepEqual(h.view().lastSwitch.to, { tier: 'medium', model: 'claude-opus-5-6', effort: 'high' });
+  assert.equal(h.loop().servedRoute, 'claude-opus-5-6@high', 'the dwell follows the effort that was sent');
 });
 
 test('an observed move that only strengthens the effort is not announced when the wire keeps the old one', async () => {
@@ -75,13 +76,6 @@ test('with the experimental betas off every step takes the effort the router cho
     'claude-opus-5-6@medium',
   ]);
   assert.equal(h.loop().decision.effort, 'medium');
-});
-
-test('the dwell and the served route follow the effort that was sent', async () => {
-  const h = harness(JEV_KEY);
-  h.version(WIRE_EFFORT_FROM);
-  await opsTurn(h);
-  assert.equal(h.loop().servedRoute, 'claude-opus-5-6@high');
 });
 
 test('a shadow trace of the held turn replays with no mismatch', async () => {

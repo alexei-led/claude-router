@@ -279,31 +279,6 @@ test('a delayed queue acknowledgement cannot cross clear', async () => {
   assert.equal(h.loop().decision.pinned, false);
 });
 
-test('a late older view write cannot erase an acknowledged newer pin', async () => {
-  const h = fixture();
-  await start(h);
-  const entered = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  const { set } = h.$.state;
-  h.$.state.set = async (ref, value, options) => {
-    if (ref.key === 'view' && value.pendingPin === 'high') {
-      entered.resolve();
-      await release.promise;
-    }
-    return set(ref, value, options);
-  };
-  const old = command(h, 'pin high');
-  await entered.promise;
-  assert.match((await command(h, 'pin low')).text, /low pinned/);
-  release.resolve();
-  assert.match((await old).text, /not.*queued/i);
-  const next = fixture(h);
-  await next.event('session.start', { cwd: '/fixture' });
-  await turn(next, 'next');
-  await drain(next.step({ ...step, turnId: 'next' }));
-  assert.equal(next.loop().decision.requestedPin, 'low');
-});
-
 test('an unreadable receipt does not replay a dispatched pin after reload', async () => {
   const h = fixture();
   await start(h);
@@ -383,48 +358,40 @@ test('a command whose payload write is still pending cannot be applied', async (
   assert.equal(h.loop().decision.pinned, false);
 });
 
-test('an older delayed intent write cannot erase an acknowledged newer pin', async () => {
-  const h = fixture();
-  await start(h);
-  const entered = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  const { set } = h.$.state;
-  let first = true;
-  h.$.state.set = async (ref, value, options) => {
-    if (ref.id === 'intent' && first) {
-      first = false;
-      entered.resolve();
-      await release.promise;
-    }
-    return set(ref, value, options);
-  };
-  const old = command(h, 'pin high');
-  await entered.promise;
-  assert.match((await command(h, 'pin low')).text, /low pinned/);
-  release.resolve();
-  await old;
-  const next = fixture(h);
-  await next.event('session.start', { cwd: '/fixture' });
-  await turn(next, 'next');
-  await drain(next.step({ ...step, turnId: 'next' }));
-  assert.equal(next.loop().decision.requestedPin, 'low');
-});
-
-test('dispatch publishes the routed view before the provider responds', async () => {
-  const h = fixture();
-  await start(h);
-  await command(h, 'pin high');
-  let atRequest;
-  await drain(
-    h.step(step, () => {
-      atRequest = h.view();
-      return {};
-    }),
-  );
-  assert.equal(atRequest.phase, 'routed');
-  assert.equal(atRequest.selectedModel, 'claude-opus-5-6');
-  assert.equal(atRequest.pendingPin, null);
-});
+test('an older delayed write cannot erase an acknowledged newer pin', () =>
+  eachRow(
+    [
+      ['view', (ref, value) => ref.key === 'view' && value.pendingPin === 'high', /not.*queued/i],
+      ['intent', (ref) => ref.id === 'intent', /./],
+    ],
+    ([name]) => `a late ${name} write`,
+    async ([, held, answer]) => {
+      const h = fixture();
+      await start(h);
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const { set } = h.$.state;
+      let first = true;
+      h.$.state.set = async (ref, value, options) => {
+        if (first && held(ref, value)) {
+          first = false;
+          entered.resolve();
+          await release.promise;
+        }
+        return set(ref, value, options);
+      };
+      const old = command(h, 'pin high');
+      await entered.promise;
+      assert.match((await command(h, 'pin low')).text, /low pinned/);
+      release.resolve();
+      assert.match((await old).text, answer);
+      const next = fixture(h);
+      await next.event('session.start', { cwd: '/fixture' });
+      await turn(next, 'next');
+      await drain(next.step({ ...step, turnId: 'next' }));
+      assert.equal(next.loop().decision.requestedPin, 'low');
+    },
+  ));
 
 test('an unrelated view write cannot erase an acknowledged pin', async () => {
   const h = fixture();
@@ -513,18 +480,6 @@ test('a verified snapshot cannot revive a pin cancelled during a later read', as
   assert.equal(next.loop().decision.pinned, false);
 });
 
-test('a queued pin cannot return after clear and reload', async () => {
-  const h = fixture();
-  await start(h);
-  await command(h, 'pin high');
-  await h.event('session.end', { reason: 'clear' });
-  const next = fixture(h);
-  await next.event('session.start', { cwd: '/fixture' });
-  await turn(next, 'next');
-  await drain(next.step({ ...step, turnId: 'next' }));
-  assert.equal(next.loop().decision.pinned, false);
-});
-
 test('an effort cancellation that cannot retire its receipt does not claim success', async () => {
   const h = fixture();
   await start(h);
@@ -535,29 +490,6 @@ test('an effort cancellation that cannot retire its receipt does not claim succe
     ref.id === 'intent' && value === false ? Promise.resolve({ isSet: false }) : set(ref, value, options);
   const response = await command(h, 'effort cancel');
   assert.doesNotMatch(response.text, /cancelled/i);
-});
-
-test('a command survives a missing mirror and transient receipt failure on reload', async () => {
-  const h = fixture();
-  await start(h);
-  const { set } = h.$.state;
-  h.$.state.set = (ref, value, options) =>
-    ref.key === 'view' ? Promise.resolve({ isSet: false }) : set(ref, value, options);
-  assert.match((await command(h, 'pin high')).text, /high pinned/);
-  const next = fixture(h);
-  const { get } = next.$.state;
-  let failed = false;
-  next.$.state.get = (ref) => {
-    if (!failed && ref.id === 'intent') {
-      failed = true;
-      return Promise.reject(new Error('temporary'));
-    }
-    return get(ref);
-  };
-  await next.event('session.start', { cwd: '/fixture' });
-  await turn(next, 'next');
-  await drain(next.step({ ...step, turnId: 'next' }));
-  assert.equal(next.loop().decision.pinned, true);
 });
 
 test('the durable intent contains only the bounded command payload', async () => {

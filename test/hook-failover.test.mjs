@@ -45,12 +45,7 @@ test('an overloaded model is held out: the next turn runs the nearest tier on an
   assert.deepEqual([next.model, next.effort], [HAIKU, 'high']);
   assert.equal(h.toasts.at(-1), 'Opus 5.6 overloaded · back 00:21 → Haiku 5.5 · high');
   assert.equal(h.state.get('lines:rl-t2').value.reason, 'model-held');
-});
-
-test('a model hold reaches the pane’s held-out view in the same event, without reopening the pane', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'overloaded' });
-  assert.deepEqual(Object.keys(h.view().holds.models), [OPUS]);
+  assert.deepEqual(Object.keys(h.view().holds.models), [OPUS], 'the pane lists the hold without reopening');
 });
 
 const LOW = jevResponse('low', { micro: 0, low: 0.97, medium: 0.03, high: 0, uncertain: 0 });
@@ -512,13 +507,6 @@ test('a failed turn is classified and recorded', (t) =>
       assert.equal(failureRows(h)[0].details, SPEND_CAP_TEXT);
     },
   ));
-
-test('a model hold is recorded with the model that was held', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'overloaded', error_details: 'Overloaded' });
-  const [row] = failureRows(h);
-  assert.deepEqual([row.fail, row.scope, row.held, row.details], ['availability', 'model', OPUS, 'Overloaded']);
-});
 
 test('the auto engine records the failure and holds what the table engine would', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };

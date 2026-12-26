@@ -753,142 +753,96 @@ test('a Manual turn ends the watch a cheaper move started while routing was turn
   assert.equal(h.view().activityMetrics.afterDown.escalated, 0);
 });
 
-test('turning routing off mid-turn and straight back on does not keep the watch for that move', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
-  );
-  h.model('claude-sonnet-5-6');
-  answering(
-    h,
-    jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
-    jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
-  );
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await h.event('turn.start', { turnId: 't2', text: 'Next.' });
-  h.messages(async () => [user('Next.')]);
-  await drain(h.step({ ...step, turnId: 't2', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.reason, 'activity-down');
-  await h.event('command.run', { command: 'router', args: 'off' });
+// Routing goes off and on again around the turn that moved down: mid-turn, before it finishes, or while it is recorded.
+const off = (h) => h.event('command.run', { command: 'router', args: 'off' });
+const on = (h) => h.event('command.run', { command: 'router', args: 'on' });
+const completeT2 = async (h) => {
   h.messages(async () => [user('Next.'), assistant('done', ['Bash'])]);
   await h.event('turn.complete', { turnId: 't2' });
-  await h.event('command.run', { command: 'router', args: 'on' });
-  const failing = [
-    user('Fix the test.'),
-    assistant('running', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    assistant('editing', ['Edit']),
-    toolResult('ok'),
-    assistant('running again', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    user('Next.'),
-  ];
-  await h.event('turn.start', { turnId: 't4', text: 'Next.' });
-  h.messages(async () => failing);
-  await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.escalated, true);
-  h.messages(async () => [...failing, assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't4' });
-  assert.equal(h.view().activityMetrics.afterDown.escalated, 0);
-});
+};
 
-test('turning routing off and back on before the turn finishes does not keep the watch for that move', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
-  );
-  h.model('claude-sonnet-5-6');
-  answering(
-    h,
-    jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
-    jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
-  );
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await h.event('turn.start', { turnId: 't2', text: 'Next.' });
-  h.messages(async () => [user('Next.')]);
-  await drain(h.step({ ...step, turnId: 't2', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.reason, 'activity-down');
-  await h.event('command.run', { command: 'router', args: 'off' });
-  await h.event('command.run', { command: 'router', args: 'on' });
-  h.messages(async () => [user('Next.'), assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't2' });
-  const failing = [
-    user('Fix the test.'),
-    assistant('running', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    assistant('editing', ['Edit']),
-    toolResult('ok'),
-    assistant('running again', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    user('Next.'),
-  ];
-  await h.event('turn.start', { turnId: 't4', text: 'Next.' });
-  h.messages(async () => failing);
-  await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.escalated, true);
-  h.messages(async () => [...failing, assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't4' });
-  assert.equal(h.view().activityMetrics.afterDown.escalated, 0);
-});
-
-test('turning routing off and back on while the finished turn is recorded does not keep the watch for that move', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
-  );
-  h.model('claude-sonnet-5-6');
-  answering(
-    h,
-    jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
-    jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
-  );
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await h.event('turn.start', { turnId: 't2', text: 'Next.' });
-  h.messages(async () => [user('Next.')]);
-  await drain(h.step({ ...step, turnId: 't2', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.reason, 'activity-down');
-  const id = h.$.session.id;
-  let reads = null;
-  h.$.session.id = async () => {
-    const sessionId = await id();
-    // The second read after the messages is the record's last: routing goes off and back on while it is pending.
-    if (reads !== null && ++reads === 2) {
-      reads = null;
-      await h.event('command.run', { command: 'router', args: 'off' });
-      await h.event('command.run', { command: 'router', args: 'on' });
-    }
-    return sessionId;
-  };
-  h.messages(async () => {
-    reads = 0;
-    return [user('Next.'), assistant('done', ['Bash'])];
-  });
-  await h.event('turn.complete', { turnId: 't2' });
-  h.$.session.id = id;
-  const failing = [
-    user('Fix the test.'),
-    assistant('running', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    assistant('editing', ['Edit']),
-    toolResult('ok'),
-    assistant('running again', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    user('Next.'),
-  ];
-  await h.event('turn.start', { turnId: 't4', text: 'Next.' });
-  h.messages(async () => failing);
-  await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.escalated, true);
-  h.messages(async () => [...failing, assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't4' });
-  assert.equal(h.view().activityMetrics.afterDown.escalated, 0);
-});
+test('turning routing off and on around a cheaper move does not keep its watch', () =>
+  eachRow(
+    [
+      [
+        'off mid-turn, on after it',
+        async (h) => {
+          await off(h);
+          await completeT2(h);
+          await on(h);
+        },
+      ],
+      [
+        'off and on before the turn finishes',
+        async (h) => {
+          await off(h);
+          await on(h);
+          await completeT2(h);
+        },
+      ],
+      [
+        'off and on while the finished turn is recorded',
+        async (h) => {
+          const id = h.$.session.id;
+          let reads = null;
+          h.$.session.id = async () => {
+            const sessionId = await id();
+            // The second read after the messages is the record's last: routing goes off and on while it is pending.
+            if (reads !== null && ++reads === 2) {
+              reads = null;
+              await off(h);
+              await on(h);
+            }
+            return sessionId;
+          };
+          h.messages(async () => {
+            reads = 0;
+            return [user('Next.'), assistant('done', ['Bash'])];
+          });
+          await h.event('turn.complete', { turnId: 't2' });
+          h.$.session.id = id;
+        },
+      ],
+    ],
+    ([name]) => name,
+    async ([, interfere]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(
+        CONFIG,
+        JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
+      );
+      h.model('claude-sonnet-5-6');
+      answering(
+        h,
+        jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
+        jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
+      );
+      await h.event('session.start', { cwd: '/fixture' });
+      await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
+      await h.event('turn.start', { turnId: 't2', text: 'Next.' });
+      h.messages(async () => [user('Next.')]);
+      await drain(h.step({ ...step, turnId: 't2', model: 'claude-sonnet-5-6' }));
+      assert.equal(h.loop().decision.reason, 'activity-down');
+      await interfere(h);
+      const failing = [
+        user('Fix the test.'),
+        assistant('running', ['Bash']),
+        toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
+        assistant('editing', ['Edit']),
+        toolResult('ok'),
+        assistant('running again', ['Bash']),
+        toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
+        user('Next.'),
+      ];
+      await h.event('turn.start', { turnId: 't4', text: 'Next.' });
+      h.messages(async () => failing);
+      await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
+      assert.equal(h.loop().decision.escalated, true);
+      h.messages(async () => [...failing, assistant('done', ['Bash'])]);
+      await h.event('turn.complete', { turnId: 't4' });
+      assert.equal(h.view().activityMetrics.afterDown.escalated, 0);
+    },
+  ));
 
 test('with activity routing on, a turn without an activity answer keeps the activity but ends the run', async () => {
   const h = harness(JEV_KEY);

@@ -65,6 +65,8 @@ test('a session where routing runs says nothing', async () => {
   const h = harness(JEV_KEY);
   await h.event('session.start', REPL);
   assert.deepEqual(h.toasts, []);
+  await h.event('session.attach', ATTACH);
+  assert.deepEqual(h.toasts, []);
 });
 
 const ATTACH = { surface: 'desktop', clientId: 'c1' };
@@ -91,13 +93,6 @@ test('a surface that attaches to a session with no surface at start gets the toa
   await h.event('session.start', { cwd: '/fixture', isInteractive: true });
   await h.event('session.attach', ATTACH);
   assert.equal(h.toasts.length, 1);
-});
-
-test('an attach where routing runs says nothing', async () => {
-  const h = harness(JEV_KEY);
-  await h.event('session.start', REPL);
-  await h.event('session.attach', ATTACH);
-  assert.deepEqual(h.toasts, []);
 });
 
 test('a store that fails keeps the session starting', async () => {
