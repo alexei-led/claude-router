@@ -1540,6 +1540,19 @@ test('a failure that lands after the next turn started stays with its own turn',
   );
 });
 
+test('a subagent’s turn that ends meanwhile leaves the main turn’s re-run', (t) =>
+  eachRow(
+    ['answer', 'error'],
+    (reason) => `a subagent’s turn that ends with ${reason} leaves the main turn’s re-run`,
+    async (reason) => {
+      const h = await spendCapped(t);
+      await spendFailure(h);
+      await h.event('turn.complete', { turnId: 'a1-t', agentId: 'a1', isAborted: false, reason });
+      await completeSpendCapped(h);
+      assert.deepEqual(h.submitted, [RERUN]);
+    },
+  ));
+
 // Claude Code reports a sleep, a refused connection and a TLS error as `server_error` too. The model is not at fault.
 const SLEPT = 'API Error: Your computer went to sleep mid-response. The response above may be incomplete.';
 const INTERRUPTED_RERUN =
@@ -1580,4 +1593,7 @@ test('a turn cut off again and again stops after the re-run limit', async (t) =>
     await erroredTurn(h, turnId, { error: 'server_error', last_assistant_message: SLEPT });
   assert.equal(h.submitted.length, 2);
   assert.match(h.toasts.at(-1), /^Stopped retrying after 2 re-runs in a row/);
+  await h.event('session.start', { cwd: '/fixture' });
+  await erroredTurn(h, 't4', { error: 'server_error', last_assistant_message: SLEPT });
+  assert.equal(h.submitted.length, 3, 'a new session starts a new count');
 });
