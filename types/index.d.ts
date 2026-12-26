@@ -9,7 +9,9 @@ declare module 'claude-code' {
   type RouterRoutingModeName = 'cost' | 'balanced' | 'quality';
   interface RouterRoutingMode {
     mode: RouterRoutingModeName;
-    source: 'session' | 'project preference' | 'project local' | 'project' | 'profile' | 'default';
+    source: 'session' | 'setup' | 'project preference' | 'project local' | 'project' | 'profile' | 'default';
+    // The setup's name, where it is the source.
+    setup?: string;
   }
   // A finished turn's bucket, read from its tool calls.
   type RouterObserved = 'code' | 'docs' | 'ops' | 'read' | 'talk';
@@ -266,6 +268,12 @@ declare module 'claude-code' {
     canClearProject?: boolean;
     confirmProjectClear?: boolean;
     projectReloadNeeded?: boolean;
+    // The setup in use (null: the profile), every name `/router use` takes besides `profile`, the saved ones among them,
+    // and why the saved ones could not be read.
+    setup?: string | null;
+    setups?: string[];
+    savedSetups?: string[];
+    setupsError?: string | null;
     nativeModel: string;
     // The effort Claude Code sent on the turn's first request, before routing.
     nativeEffort?: string | number | null;

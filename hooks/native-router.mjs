@@ -498,7 +498,7 @@ function createRouter(options) {
     routingModes: new Map(),
     // The setup composed into `config` ({ name, patch, saved }), and the session's choice as last read or set.
     setup: /** @type {{ name: string, patch: any, saved: boolean } | null} */ (null),
-    setupUse: /** @type {{ sessionId: string, name: string | null } | null} */ (null),
+    setupUse: /** @type {{ sessionId: string, name: string | null, retry?: boolean } | null} */ (null),
     project: null,
     projectWrite: /** @type {Promise<unknown> | null} */ (null),
     projectUndo: null,
@@ -1369,10 +1369,13 @@ async function composeRouting($, router, project, preference) {
   const use = await chosenSetup($, router);
   const result = withSetup({ ...project, preference }, setupsOf(project), use.name);
   if (result.problem) {
-    Object.assign(router, { setupUse: { ...use, name: null } });
-    // Saved setups that could not be read may still hold it: the choice stays stored for the next start.
-    if (!project.setups.error) await $.store.delete(`${SETUP_USE_PREFIX}${use.sessionId}`).catch(() => {});
-    $.ui.toast(maskProblem(`Setup ${use.name} ${result.problem}. Using the profile.`));
+    // Saved setups that could not be read may still hold it: the choice stays stored, and the next start reads it again.
+    const { error } = project.setups;
+    Object.assign(router, { setupUse: { ...use, name: null, retry: Boolean(error) } });
+    if (!error) await $.store.delete(`${SETUP_USE_PREFIX}${use.sessionId}`).catch(() => {});
+    $.ui.toast(
+      maskProblem(`Setup ${use.name} ${error ? `is not available: ${error}` : result.problem}. Using the profile.`),
+    );
   }
   return result;
 }
@@ -6252,14 +6255,17 @@ function paneActions($, router, view) {
   return actions;
 }
 
+// The next session has its own choice of setup, read at its start or first turn: it starts from the profile.
+function dropSetup(router) {
+  if (router.setup && router.project) router.config = router.project.preference.config;
+  router.setup = null;
+  router.setupUse = null;
+}
+
 // The session's turns, open run and running agents end with it; the view starts the next session from the counts kept
 // across sessions.
 
 async function endSession($, router) {
-  // The next session has its own choice of setup, read at its start or first turn.
-  if (router.setup) router.config = router.project.preference.config;
-  router.setup = null;
-  router.setupUse = null;
   router.speed = null;
   router.intentWrites++;
   router.lastServedEffort = null;
@@ -7996,6 +8002,7 @@ async function startSession($, router, e) {
   router.reruns = { count: 0 };
   router.initialized = false;
   router.loadFailed = false;
+  if (router.setupUse?.retry) router.setupUse = null;
   router.noticeSurfaces.clear();
   router.capabilityNoticed = false;
   router.pressureNoticed = false;
@@ -8289,6 +8296,8 @@ export function register(on, options) {
     router.traceOperations.clear();
     router.traceFreshSession = null;
     router.traceClearSession = e.reason === 'clear' && typeof e.sessionId === 'string' ? e.sessionId : null;
+    // After the trace's final flush, which reads the engine the session ran.
+    dropSetup(router);
     return next(e);
   });
 
