@@ -37,6 +37,8 @@ import {
   activeClassifier,
   CLASSIFIER_OPTIONS,
   CLASSIFY,
+  ConfigError,
+  configError,
   DEFAULTS,
   EFFORTS,
   editActivity,
@@ -44,7 +46,6 @@ import {
   effortFirst,
   episodePolicy,
   loadConfig,
-  MIGRATION_HINT,
   MIN_CLAUDE_CODE,
   PLAN_ACCOUNT,
   ROUTING_ENGINES,
@@ -398,6 +399,9 @@ function createRouter(options) {
     lastRoute: null,
     // The model of the last main request sent: the one an API error that ends the turn failed on (holdFailedModel).
     lastRequested: /** @type {string | null} */ (null),
+    // The model hold that a turn's failed retry renewed, until a model answers (undoRenewedHold).
+    renewedHold:
+      /** @type {{turnId:string, key:string, was:import('../lib/failover.mjs').Hold, since:number} | null} */ (null),
     lastServedEffort: /** @type {{model:string, effort:string | number | null} | null} */ (null),
     // The first request of the turn: what it sent, and to which model (holdWireEffort).
     firstEffort:
@@ -2135,30 +2139,49 @@ async function loadNativeConfig($, router) {
   const projectEnv = new Set();
   for (const source of ['project', 'local']) {
     const settings = await $.settings.read({ source });
-    if (
-      settings.env &&
-      ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].some((key) =>
-        Object.hasOwn(settings.env, key),
-      )
-    )
-      throw invalid(new Error('project settings cannot redirect the router profile'));
+    const redirect = ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].find(
+      (key) => settings.env && Object.hasOwn(settings.env, key),
+    );
+    if (redirect)
+      throw invalid(
+        new ConfigError(
+          `invalid router configuration: env.${redirect} in ${source} settings cannot redirect the router profile`,
+        ),
+      );
     for (const option of projectEnvOptions(settings.env)) projectEnv.add(option);
   }
   router.projectEnv = projectEnv;
   const profile = await profileDir($);
-  const provider = providerName(await $.env.get('CLAUDE_ROUTER_PROVIDER'));
+  const providerId = await $.env.get('CLAUDE_ROUTER_PROVIDER');
+  let provider;
+  try {
+    provider = providerName(providerId);
+  } catch (cause) {
+    throw new ConfigError('invalid router configuration: CLAUDE_ROUTER_PROVIDER is not a provider name', { cause });
+  }
   const path = profile ? projectPath(profile, providerFile(provider)) : '';
   const exists = path ? await $.fs.exists(path) : false;
-  if (provider !== 'anthropic' && !exists) throw invalid(new Error('selected provider router file is missing'));
+  const home = (await homeDir($)) ?? '';
+  const shown = home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  if (provider !== 'anthropic' && !exists)
+    throw invalid(new ConfigError(`selected provider router file is missing: ${shown}`));
   const text = exists ? await $.fs.read(path) : null;
   const effortSplitsCache = await effortSplitsCacheOf($);
   try {
     const userFile = text === null ? null : JSON.parse(text);
+    let loaded;
+    try {
+      // loadConfig reads null as no file, so a file that holds it would run the defaults unnoticed.
+      if (text !== null && userFile === null) throw new Error('router.json must be an object');
+      loaded = loadConfig({ userFile, provider });
+    } catch (error) {
+      throw configError(error, shown, text);
+    }
     return {
       config: {
-        ...loadConfig({ userFile, provider }),
+        ...loaded,
         nativePath: path,
-        profileLabel: profileLabel(profile ?? '', (await homeDir($)) ?? '', provider),
+        profileLabel: profileLabel(profile ?? '', home, provider),
         effortSplitsCache,
         // Claude Code states effort per message unless its experimental betas are off, from the build the hold was
         // measured on (lib/wire-effort.mjs).
@@ -2170,7 +2193,7 @@ async function loadNativeConfig($, router) {
       profile,
     };
   } catch (error) {
-    throw invalid(error);
+    throw invalid(error instanceof SyntaxError ? configError(error, shown, text) : error);
   }
 }
 
@@ -5830,9 +5853,7 @@ function startError(supported, gateway) {
 }
 
 function configurationError(error) {
-  if (error.message?.endsWith(MIGRATION_HINT))
-    return 'router.json needs migration; run the plugin scripts/migrate-config.mjs with your router.json path';
-  return error.message === 'selected provider router file is missing' ? error.message : 'invalid router configuration';
+  return error instanceof ConfigError ? error.message : 'invalid router configuration';
 }
 
 // A request's stream with the engine's own items kept in `withheld` until the first item of an answer, which passes
@@ -5936,8 +5957,9 @@ async function standInStep($, router, e, { cfg, loop, failed, probation, nativeM
 // The model holds a failed try renewed, written before the stand-in is sent: an aborted stand-in writes no reply, and
 // the next turn would try the failed model at once. Returns the loop and the version its reply is written at, or null
 // when the write did not succeed: the loop the stand-in was chosen from may be stale, and the stand-in held by now.
-async function keepRenewedHold($, router, loop, held, loopVersion) {
+async function keepRenewedHold($, router, loop, held, loopVersion, turnId, { key, hold }) {
   const renewed = { ...loop, held };
+  router.renewedHold = { turnId, key, was: hold, since: held[key].since };
   const written = await $.state.set({ ...LOOP, id: 'main' }, renewed, { ifVersion: loopVersion }).catch(() => null);
   if (!written?.isSet) return null;
   const shown = /** @type {import('../lib/holds.mjs').HoldSet | null | undefined} */ (router.view?.holds);
@@ -6271,7 +6293,7 @@ async function* sendRouted($, router, e, next, step) {
     const retry = { cfg, loop, failed, probation, nativeModel, context, availableModels };
     let moved = await standInStep($, router, e, retry);
     if (moved && probation.ended) {
-      const kept = await keepRenewedHold($, router, loop, moved.held, loopVersion);
+      const kept = await keepRenewedHold($, router, loop, moved.held, loopVersion, e.turnId, probation.ended);
       if (kept) ({ loop, loopVersion } = kept);
       else moved = null;
     }
@@ -7052,6 +7074,7 @@ async function holdFailedModel($, router, e, failedRequest) {
           );
     if (held) await updateView($, router, { holds: await holdsAfter($, router, held.models) });
     if (agent || turnId === null) return;
+    if (local) await undoRenewedHold($, router, turnId);
     if (held?.hold || local === 'interrupted') {
       const cause = held?.hold ? holdCause(held.hold) : 'connection interrupted';
       const failed = { turnId, model, cause, interrupted: local === 'interrupted', reruns: router.reruns };
@@ -7078,6 +7101,18 @@ async function holdFailedModel($, router, e, failedRequest) {
     if (!router.turnConfigs.has(turnId) && !router.completing.has(turnId))
       await flushDecisions($, router, turnId, null);
   } catch {}
+}
+
+// A step cannot see why its retry of a model failed, so it renews the model's hold (keepRenewedHold). Once the turn's
+// failure proves to be this machine's or its network's, the hold goes back to what it was, unless another replaced it.
+async function undoRenewedHold($, router, turnId) {
+  const renewed = router.renewedHold;
+  if (renewed?.turnId !== turnId) return;
+  router.renewedHold = null;
+  const { value: loop } = await $.state.get({ ...LOOP, id: 'main' });
+  if (loop?.held?.[renewed.key]?.since !== renewed.since) return;
+  const written = await writeHold($, 'model', renewed.key, renewed.was);
+  await updateView($, router, { holds: await holdsAfter($, router, written?.models) });
 }
 
 // The account holds of `cfg`'s accounts in $.store, account name to hold, for routing to skip the models they cover. A
@@ -7132,6 +7167,8 @@ async function showAccountHold($, router, account, hold) {
 // requested model, and any other reply names the model, and so the account, that answered. The store is read before the
 // delete, as another session may have held the account again since; only a reply that ends a hold pays that.
 async function endAnsweredHold($, router, cfg, model, usage, sent) {
+  // The network carried an answer, so a retry that failed before it was the model's failure.
+  router.renewedHold = null;
   try {
     if (!usage.model) return;
     const account = accountOfModel(cfg, isSameModel(model, usage.model) ? model : usage.model);

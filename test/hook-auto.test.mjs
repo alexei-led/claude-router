@@ -127,12 +127,38 @@ test('lazy initialization failure stays unavailable/native without resetting per
     await drain(reloaded.step(native));
     assert.deepEqual(reloaded.requests[0], native);
     assert.equal(reloaded.view().phase, 'unavailable');
-    assert.equal(
-      reloaded.view().error,
-      file === null ? 'selected provider router file is missing' : 'invalid router configuration',
-    );
     assert.deepEqual(reloaded.loop(), previous);
   }
+});
+
+test('the notice for a router file that does not load names the file and the setting, never a value', async () => {
+  const secret = `sk-ant-${'a1B2'.repeat(10)}`;
+  const invalid = 'invalid router configuration in ~/team/router.json: ';
+  const older = '; the installed plugin may be older than the file';
+  const rows = [
+    ['{', `${invalid}not valid JSON at line 1, column 2`],
+    ['{\n  "mode": "cost",\n}', `${invalid}not valid JSON at line 3, column 1`],
+    [`{"apiKey": ${secret}}`, `${invalid}not valid JSON`],
+    ['null', `${invalid}the file must be an object`],
+    [JSON.stringify([secret]), `${invalid}the file must be an object`],
+    [JSON.stringify({ routingEngine: secret }), `${invalid}routingEngine must be one of table, shadow, auto`],
+    [JSON.stringify({ consultnat: secret }), `${invalid}consultnat is not a known key${older}`],
+    [JSON.stringify({ [secret]: 1 }), `${invalid}[redacted] is not a known key${older}`],
+    [
+      JSON.stringify({ [`k\n\u001b[31m\u202E${'x'.repeat(300)}`]: 1 }),
+      `${invalid}k??[31m?${'x'.repeat(192)} is not a known key${older}`,
+    ],
+    [null, 'selected provider router file is missing: ~/team/deepseek-router.json'],
+  ];
+  const seen = [];
+  for (const [file] of rows) {
+    const h = harness(JEV_KEY);
+    if (file === null) h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
+    else h.files.set(CONFIG, file);
+    await start(h);
+    seen.push([file, h.view().error]);
+  }
+  assert.deepEqual(seen, rows);
 });
 
 test('Mod reload without session.start loads the auto profile before continuation and next turn', async () => {
