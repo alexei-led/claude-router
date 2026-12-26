@@ -104,18 +104,18 @@ An accepted `execute` phase lowers the effective demand by half a level. The dis
 | `images` | The conversation has images, and the model cannot read them |
 | `cash-cap` | It bills credits, its cache is cold, and the write exceeds `cashCapUsd` |
 
-A Now tab row reads `model@effort · capability · billing · labels`. The labels are `target`, `incumbent` and the reasons above, or `eligible`. An unrated route shows `unrated`. The list holds at most eight routes and counts the rest.
+A Now tab row reads `model@effort · capability · billing · labels`. The labels are `target`, `incumbent`, the reasons above and `not auto-picked`, or `eligible`. An unrated route shows `unrated`. The list holds at most eight routes and counts the rest.
 
 ### Target
 
-`selectTarget` picks from the routes that pass. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
+`selectTarget` picks from the routes that pass, less [what Router never picks by itself](routing.md#what-router-never-picks-by-itself): first Fable, then `max` outside GLM, Kimi, DeepSeek and MiniMax. A pair that a written route names, under any alias of the model, and the current route stay. A filter that would leave nothing but what it removes is not applied. These are not hard constraints: **Candidates** lists such a route with the label `not auto-picked`. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
 
 | Outcome | Selected route |
 | --- | --- |
 | `meets-demand` | Cheapest route at or above the requirement, unless [effort-first](#effort-first) selects a different pair |
 | `declared-below-demand` | Cheapest route at the highest capability available |
 | `cash-capped` | The same route as `declared-below-demand`. A sufficient route failed only `cash-cap` |
-| `unknown-only` | Cheapest unrated route, because no rated route passes. An escalation leaves out [steps down](#unrated-routes-on-an-escalation) |
+| `unknown-only` | Cheapest unrated route, because no rated route passes. An escalation leaves out [steps down](#unrated-routes-on-an-escalation). Also [a held model's stand-in](#a-held-model) |
 | `incumbent` | The current route, because nothing else passes |
 | `no-route` | None |
 
@@ -133,6 +133,14 @@ A target reason says what narrowed the choice:
 | `escalation` | Only routes stronger than the current one compete |
 | `escalation-unknown` | No stronger rated route exists, so an unrated one that is not a [step down](#unrated-routes-on-an-escalation) is tried |
 | `escalation-exhausted` | No such route is left, so the current one stays |
+
+#### A held model
+
+A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than the model of every remaining rated route, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise, and when a rated model declares no `strength`, the highest rated route stands.
+
+A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore lists the models holds took away (`displaced`, model ids). At the first turn start that can run one of them again, the classic target decides, not effort-first. If that target is one of them, the move is `reentry`, without demand votes, and its id leaves the list. A model that is still held stays listed, also over a compaction, a pinned turn and an answer from a Claude Code fallback; an upgrade, a downgrade or a change of mode or engine clears the list. Later steps of a turn never make this return.
+
+The list is dropped when any other move than `forced` or this return is accepted, and on a mode change. A tier pin or a keyword lasts one turn and keeps it. A model that is running again leaves it, so a later effort change goes through the usual gates.
 
 #### Unrated routes on an escalation
 
@@ -177,7 +185,7 @@ The experimental `session` policy builds on effort-first, not goal-first. Table 
 | --- | --- | --- | --- |
 | Cost | Haiku 5.5 high | Demand minus `costDiscount` (0.5 by default) | No Opus or Fable. Haiku and Sonnet through xhigh only |
 | Balanced | Sonnet 5.6 low | Demand | No extra limit |
-| Quality | Sonnet 5.6 high | Demand plus 0.5, then the quality headroom preference | No extra limit |
+| Quality | Sonnet 5.6 high | Demand plus 0.5, then the quality headroom preference | No limit beyond [the ones for every mode](routing.md#what-router-never-picks-by-itself) |
 
 The start is a preference inside the already qualified pool. It applies only to the first routed request in a fresh, Claude-only catalog with an accepted `micro` or `low` answer at or above `upgradeBase`. Hard tasks skip it. A manual prefix, progress report, wire hold, explicit change, pin, recovery, payment preference or missing rating cannot force a discovery choice. Other catalogs use their own eligible routes and prices.
 
@@ -224,19 +232,20 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 4 | Escalation found no route to try | | `escalation-exhausted` |
 | 5 | The target is the same request | | `same-route` |
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
-| 7 | First routed decision of the history | `startup` | `upgrade-pending` |
-| 8 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
-| 9 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
-| 10 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
-| 11 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
-| 12 | The target is stronger at the same demand | | `no-evidence` |
-| 13 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
-| 14 | Anything else | | `no-evidence` |
+| 7 | A [hold ended](#a-held-model), and the target is a model a hold took away | `reentry` | `upgrade-pending` |
+| 8 | First routed decision of the history | `startup` | `upgrade-pending` |
+| 9 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
+| 10 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
+| 11 | The mode or catalog changed, and the target is stronger | `explicit-up` | `upgrade-pending` |
+| 12 | A payment or headroom preference | `prefer-plan`, `plan-pressure`, `credit-gap`, `quality-headroom` | `hold`, `dwell-held`, `downgrade-held`, `upgrade-pending` |
+| 13 | The target is stronger at the same demand | | `no-evidence` |
+| 14 | The target is cheaper at the same demand | `cheaper` | `hold`, `dwell-held`, `downgrade-held`, `economics-pending` |
+| 15 | Anything else | | `no-evidence` |
 
-- Steps 7, 8 and 10, and the two capability preferences in step 11, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 10 and 11 use probability 1.
-- Step 7 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
+- Steps 7, 8, 9 and 11, and the two capability preferences in step 12, need a probability above a bar. The bar rises with the cache cost of the switch ([Cache and cost](architecture.md#cache-and-cost)). Steps 7, 8, 11 and 12 use probability 1.
+- Step 8 needs a rated target that meets the requirement. The current route must be rated below it, or a preference must apply. A blocked start is not tried again.
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
-- In steps 10 and 12, a pair with only one rated route also counts as stronger.
+- In steps 11 and 13, a pair with only one rated route also counts as stronger.
 - `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
 
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.
@@ -284,7 +293,7 @@ Normally, `same-route` accepts the new demand without a switch. In effort-first 
 | Event | Effect |
 | --- | --- |
 | First decision of a history | Demand starts at `baselineTier`. Routed demand starts at the current route's capability, or at the baseline if it is unrated |
-| Compaction, rewind or `/clear` | The state starts over. A compaction or rewind keeps a running pin's saved route |
+| Compaction, rewind or `/clear` | The state starts over, except the list of models that holds took away. A compaction or rewind keeps a running pin's saved route |
 | Engine change or `/router off` | The state is dropped. The cache observations stay |
 | Claude Code's fallback | Only a reply that identifies the responding model can replace the current route. An unanswered request does not replace it, even after a history reset |
 | Hot reload | Compatible state survives. A change of `autoPolicy` resets demand and votes. Physical observations stay. Startup does not run again. |

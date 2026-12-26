@@ -71,7 +71,7 @@ Box flexDirection="column"
       Text backgroundColor="#2a3040" color="text"
         " quality "
       Text dimColor=true
-        "  from project · effort only on this tier"
+        "  from project"
     Text color="suggestion" weight="semibold"
       "NEXT TURN"
     Box

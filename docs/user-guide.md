@@ -407,7 +407,7 @@ Start a prompt with a keyword to move that turn and its tool continuations, with
 - Only the first word counts, in any case, followed by a space, punctuation or nothing. `maxthink: fix the race` works. `please maxthink` and `maxthinking` do nothing.
 - The classifier still answers. The mode and the activity choose the route of the tier the keyword lands on.
 - A keyword skips the switching checks. Context and availability checks still apply, so a held model or a conversation too large for the tier's model sends the turn elsewhere.
-- An effort keyword moves to the next level the model lists. At the top or bottom it stays.
+- An effort keyword moves to the next level the model lists. At the top or bottom it stays. It is your choice, so `morethink` can reach `max`.
 - The next turn routes as if the keyword turn had not run. On a long conversation the switch and the switch back each write the cache again.
 - The router reads a keyword only from a prompt a person or another agent sent. A pin outranks a keyword. The keyword stays in the prompt.
 - The band and the toast name it as the reason: `↑ maxthink`, `↓ nothink`.
@@ -594,7 +594,7 @@ flowchart TD
 1. The first allowed target of its fallback chain (`fallbacks` in `router.json`) that is not held, can take the turn's images and fits the context.
 2. Otherwise the nearest tier's route on another model, at the turn's activity. Of two tiers as near, the stronger.
 
-`auto` does not use a stand-in. It leaves a held model out of its candidates. A model that requires its own history is never swapped for another. When the hold ends, the next turn returns to its route without waiting for votes. The band shows `↷ Claude plan 5h limit · back 19:00`, or `! held out`.
+`auto` does not use a stand-in. It leaves a held model out of its candidates; if no rated route is strong enough, it takes [the strongest model left](auto-engine.md#a-held-model). A model that requires its own history is never swapped for another. When the hold ends, the next turn returns to its route without waiting for votes. The band shows `↷ Claude plan 5h limit · back 19:00`, or `! held out`.
 
 **Re-run.** When a main turn ends on an error that the router held something for, and a free model can take it, the router submits a new prompt as a plugin message: `The last request failed on <model> (<cause>), so the router held it out of routing. Continue the task from where it stopped.` A toast says `Retrying on another model: <cause>`. At most 2 re-runs follow in a row, then `Stopped retrying after 2 re-runs in a row: <cause>`. A turn that a sleep or a lost connection cut off is also re-run, with no hold: `The last request was cut off: the computer slept or the connection dropped. Continue the task from where it stopped.` A subagent failure, a turn you interrupt and any other error that holds nothing are not re-run.
 

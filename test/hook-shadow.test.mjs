@@ -142,6 +142,7 @@ test('the decisions listing names what auto would serve and why', async () => {
 test('shadow and replay retain the plan-equivalent cash-capped fallback', async () => {
   const h = await shadowSession({
     policy: { cashCapUsd: 2, reviewEveryRequests: 0 },
+    routes: { micro: { model: 'fable', effort: 'low' } },
     models: {
       haiku: { billing: 'plan', capability: { low: 1, medium: 1, high: 1, xhigh: 1, max: 1 } },
       sonnet: { billing: 'plan', input: 1, capability: { low: 2.5, medium: 2.5, high: 2.5, xhigh: 2.5, max: 2.5 } },

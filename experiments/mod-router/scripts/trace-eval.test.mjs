@@ -149,8 +149,8 @@ test('each routing mode decides the replayed turns on the same state and prices 
   assert.deepEqual([modes.cost.tiers, modes.cost.routes], [{ low: 2 }, { 'claude-sonnet-5-6@high': 2 }]);
   assert.deepEqual(modes.cost.nextRequestUsd, modes.balanced.nextRequestUsd);
   assert.equal(modes.cost.routeDiffersFromBalanced, 0);
-  // Quality's lower upgrade bar takes the 0.83 vote; high runs one effort level more.
-  assert.deepEqual([modes.quality.tiers, modes.quality.routes], [{ high: 2 }, { 'claude-opus-5-6@max': 2 }]);
+  // Quality's lower upgrade bar takes the 0.83 vote; high stays at xhigh: Router never picks max.
+  assert.deepEqual([modes.quality.tiers, modes.quality.routes], [{ high: 2 }, { 'claude-opus-5-6@xhigh': 2 }]);
   assert.equal(modes.quality.routeDiffersFromBalanced, 2);
   assert.ok(modes.quality.nextRequestUsd.max > modes.balanced.nextRequestUsd.max);
 });

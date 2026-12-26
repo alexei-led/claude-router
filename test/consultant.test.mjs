@@ -62,6 +62,20 @@ for (const [setting, value, at = setting] of [
   });
 }
 
+// The adviser takes the destination's effort, but not a GLM `max` onto another family unless the person set it.
+for (const [effort, expected] of [
+  [null, 'xhigh'],
+  ['max', 'max'],
+])
+  test(`an Opus adviser for a glm@max destination with consultant.effort ${effort} runs ${expected}`, () => {
+    const glm = { ...config.models.opus, id: 'glm-5.4', strength: 2.5, efforts: ['high', 'max'], capability: {} };
+    const advised = loadConfig({
+      userFile: { models: { glm }, consultant: { enabled: true, model: 'opus', effort } },
+    });
+    const chosen = { ...decision, route: { model: 'glm', effort: 'max' } };
+    assert.equal(consultPair(advised, { ...inputs, decision: chosen }).effort, expected);
+  });
+
 test('only enabled Table or Auto routing attempts the chosen trigger', () => {
   assert.equal(consultEnabled(loadConfig(), 'hard', 'auto'), false);
   assert.equal(consultEnabled(config, 'hard', 'auto'), true);
