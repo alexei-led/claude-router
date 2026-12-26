@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- On 5.x Claude models, a prompt you queue while a turn runs can now take a new effort with it, instead of waiting for the next turn.
 - After `/clear`, the band shows your project's or profile's routing mode at once, not `balanced` until the first turn.
 - Opus, or any model from another family, no longer runs at `max` because you put it into a DeepSeek, z.ai, Kimi or MiniMax profile without an `effort`. It runs at the highest level it has below `max`, and the Routes tab shows that level. A `max` you write or pick yourself still runs. If you picked `max` for such a route in the pane before this version, pick it again: the pane had saved only the model.
 - The transcript shows the whole command again, such as `/router pin high` instead of `/router`.

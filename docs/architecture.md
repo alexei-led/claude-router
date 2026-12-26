@@ -63,6 +63,7 @@ sequenceDiagram
 | --- | --- |
 | `session.start` | Loads the settings, then reads `$.store` records from a timer so the start does not wait |
 | `prompt.submit` | Remembers the prompt's origin and can attach [consultant advice](#consultant) before the first step |
+| `session.append` | Notes a person's queued prompt entering a running turn: that step can take a new effort |
 | `turn.start` | Fixes the turn's config and routing mode, and drops the cached account holds |
 | `turn.step` | Routes a main step. A subagent step passes unchanged |
 | `agent.spawn` | Chooses one model for a [subagent](#subagents) |

@@ -955,7 +955,18 @@ const MEDIUM = { micro: 0, low: 0, medium: 0.95, high: 0.05, uncertain: 0 };
 const model = 'claude-sonnet-5-6';
 
 // The ops turn of hook-activity.test.mjs: Haiku at high, then Opus at medium once its own edits show it is coding.
-async function opsTurn(h) {
+// What Claude Code raises for a prompt queued while a tool runs: the submission, then the row it is delivered in.
+// Measured on 2.1.358 and 2.1.332: a typed prompt's row is `composer`, an SDK host's `unclassified`, and a task's
+// notification arrives the same way. Only the person's two get the step's new effort sent.
+async function queuePrompt(h, submitted, delivered = submitted) {
+  const text = 'Also check the logs.';
+  await h.submit({ text, turnId: 't1', wait: false, origin: { kind: submitted } });
+  const content = [{ type: 'text', text: `The user sent a new message while you were working:\n${text}` }];
+  const message = { type: 'attachment', name: 'queued_command', role: 'user', content };
+  await h.event('session.append', { door: 'delivery', origin: { kind: delivered }, message, uuid: 'u1' });
+}
+
+async function opsTurn(h, beforeThirdStep = async () => {}) {
   h.model(model);
   answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.9, code: 0.1 }, 'execute'));
   await start(h);
@@ -969,6 +980,7 @@ async function opsTurn(h) {
     assistant('fixing', ['Edit']),
     toolResult('ok'),
   ]);
+  await beforeThirdStep();
   await drain(h.step({ ...step, model, index: 2, messageCount: 5 }));
   await drain(h.step({ ...step, model, index: 3, messageCount: 7 }));
   return h.requests.map((r) => `${r.model}@${r.effort}`);
@@ -992,6 +1004,42 @@ test('on a 5.x Claude model a tool step keeps the effort the turn began with, an
   await h.event('turn.complete', { turnId: 't1' });
   assert.deepEqual(replayTable(traceOf(h)).mismatches, []);
 });
+
+test("a person's queued prompt takes the new effort, and the later tool steps and the replay keep it", () =>
+  eachRow(
+    [
+      ['a typed prompt', ['composer'], true],
+      ["an SDK host's prompt", ['sdk', 'unclassified'], true],
+      ['a task notification', ['task-notification'], false],
+      ['a row of unknown origin with no prompt behind it', ['plugin', 'unclassified'], false],
+    ],
+    ([name]) => name,
+    async ([, origins, taken]) => {
+      const h = harness(JEV_KEY);
+      h.version(WIRE_EFFORT_FROM);
+      h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', mode: 'quality' }));
+      const sent = await opsTurn(h, () => queuePrompt(h, ...origins));
+      const effort = taken ? 'high' : 'xhigh';
+      assert.deepEqual(sent.slice(2), Array(2).fill(`claude-opus-5-6@${effort}`));
+      assert.equal(h.loop().decision.effort, effort);
+      await h.event('turn.complete', { turnId: 't1' });
+      const trace = traceOf(h);
+      const table = replayTable(trace);
+      assert.deepEqual(table.mismatches, []);
+      // Both replay arms start the turn at medium and rank xhigh from the third step on.
+      const replayed = taken ? ['medium', 'medium', 'xhigh', 'xhigh'] : Array(4).fill('medium');
+      const side = Object.fromEntries(
+        trace.events
+          .filter((e) => e.type === 'request')
+          .map((e) => [e.seq, e.operations.map(() => ({ effortPerMessage: true, learned: { models: {} } }))]),
+      );
+      for (const rows of [replayAuto(trace, table.rows), replayEffortFirst(trace, side).rows])
+        assert.deepEqual(
+          rows.map((row) => row.pair.effort),
+          replayed,
+        );
+    },
+  ));
 
 test('an observed move that only strengthens the effort is not announced when the wire keeps the old one', async () => {
   const h = harness(JEV_KEY);

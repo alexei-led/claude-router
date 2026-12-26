@@ -344,7 +344,9 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
     },
     event: async (name, input) => {
       snapshot = new Map();
-      const result = await handler(name, input)($, input, next);
+      // With no hook on an event the engine answers it itself.
+      const hook = handler(name, input);
+      const result = await (hook ? hook($, input, next) : next(input));
       await settleTimers();
       return result;
     },
