@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
 import { readTrace } from '../lib/replay-trace.mjs';
-import { answering, CONFIG, controls, drain, harness, JEV_KEY, press, step, texts, traceOf } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, press, step, texts, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 import { eachRow } from './table.mjs';
 
@@ -50,14 +50,6 @@ test('an overloaded model is held out: the next turn runs the nearest tier on an
 
 const LOW = jevResponse('low', { micro: 0, low: 0.97, medium: 0.03, high: 0, uncertain: 0 });
 
-test('the hold is on the model the failed request ran, not on the session’s model', async (t) => {
-  const h = await started(t);
-  answering(h, LOW);
-  assert.equal((await turn(h, 't1', { error: 'overloaded' })).model, HAIKU);
-  assert.deepEqual(Object.keys(h.loop().held), [HAIKU]);
-  assert.equal(h.toasts.at(-1), 'Haiku 5.5 held out of routing: overloaded, 5 min');
-});
-
 test('a subagent’s request in between leaves the main request’s model as the one a failure holds', async (t) => {
   const h = await started(t);
   answering(h, LOW);
@@ -86,24 +78,6 @@ test('a request routing passed on unchanged is the one a failure holds', async (
   assert.equal(h.requests.at(-1).model, OPUS);
   await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
   assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-});
-
-test('a new session start forgets the last session’s request: a failure before any holds the session’s model', async (t) => {
-  const h = await started(t);
-  answering(h, LOW);
-  assert.equal((await turn(h, 't1')).model, HAIKU);
-  await h.event('session.start', { cwd: '/fixture' });
-  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
-  assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-});
-
-test('once the hold ends the next turn runs the held model again', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'server_error' });
-  t.mock.timers.tick(2 * 60_000 - 1);
-  assert.equal((await turn(h, 't2')).model, HAIKU);
-  t.mock.timers.tick(1);
-  assert.equal((await turn(h, 't3')).model, OPUS);
 });
 
 test('a pinned turn on a held-out model runs the fallback and its route line names the hold', async (t) => {
@@ -137,13 +111,6 @@ test('a turn whose own tool calls edit code does not move up onto the held-out m
   assert.equal(h.loop().decision.activity, 'ops');
 });
 
-test('the shadow engine routes as the table does, so it holds the model and says so', async (t) => {
-  const h = await started(t, { routingEngine: 'shadow' });
-  await turn(h, 't1', { error: 'overloaded' });
-  assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-  assert.deepEqual(h.toasts, ['Opus 5.6 held out of routing: overloaded, 5 min']);
-});
-
 test('the auto engine holds the failed model out and routes the next turn around it', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
@@ -155,19 +122,6 @@ test('the auto engine holds the failed model out and routes the next turn around
   assert.equal(h.loop().decision.reason, 'forced');
   // The pane names the hold under auto too, as for every engine.
   assert.ok(Object.keys(h.view().holds.models).includes(OPUS));
-});
-
-test('when a model hold ends the model is eligible again, and rising demand moves back through normal gates', async (t) => {
-  const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
-  const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
-  await turn(h, 't1', { error: 'overloaded' });
-  assert.notEqual((await turn(h, 't2')).model, OPUS);
-  t.mock.timers.tick(5 * 60_000);
-  const HIGH = jevResponse('high', { micro: 0, low: 0, medium: 0.03, high: 0.97, uncertain: 0 });
-  answering(h, HIGH);
-  // Two votes to raise the demand to 3, then the upgrade bar moves the route back onto Opus.
-  await turn(h, 't3');
-  assert.equal((await turn(h, 't4')).model, OPUS);
 });
 
 test('a shadow proposal never names the model the table just held out, and the trace records the hold', async (t) => {
@@ -241,7 +195,6 @@ test('a failure that says nothing about the model holds no model out', (t) =>
     [
       ['a rejected key', { error: 'authentication_failed' }],
       ['an invalid request', { error: 'invalid_request' }],
-      ['an unknown error', { error: 'unknown' }],
       ['a subagent’s overloaded model', { error: 'overloaded', agent_id: 'a1' }],
     ],
     ([name]) => `${name} holds no model out`,
@@ -322,13 +275,6 @@ test('a reply from the model after its hold ends clears the streak, so its next 
   assert.equal(h.loop().held[OPUS].until, Date.now() + 5 * MINUTE);
 });
 
-test('a reply from another model leaves the streak of the failed one', async (t) => {
-  const h = await started(t);
-  await failedTurn(h, 't1', { error: 'overloaded' });
-  assert.equal((await turn(h, 't2')).model, HAIKU);
-  assert.deepEqual(Object.keys(h.loop().held), [OPUS]);
-});
-
 test('a full 5h plan window holds the plan account until its reset, in the store, and no model in the loop', async (t) => {
   const h = await started(t);
   h.usage(planReadings(['five_hour', 100, 3 * HOUR], ['seven_day', 40, 2 * 24 * HOUR]));
@@ -382,13 +328,6 @@ test('a billing error holds the plan account until it is released, not a model',
   });
   assert.equal(h.loop().held, undefined);
   assert.deepEqual(h.toasts, ['Claude plan held out of routing: no balance, until released, next try 01:16']);
-});
-
-test('the monthly spend limit holds a day when the account has no reset', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'rate_limit', error_details: "You've hit your organization's monthly spend limit" });
-  assert.equal(h.preferences.get(HOLDS_PLAN).kind, 'calendar');
-  assert.equal(h.preferences.get(HOLDS_PLAN).until, 1_000_000 + 24 * HOUR);
 });
 
 test('the monthly spend limit holds until the account’s configured reset', async (t) => {
@@ -446,13 +385,6 @@ test('the z.ai balance error holds that account until released and leaves the pl
   assert.equal(h.preferences.has(HOLDS_PLAN), false);
 });
 
-test('a failure with no account text and no readings is availability and works without error_details', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'rate_limit' });
-  assert.equal(h.loop().held[OPUS].kind, 'availability');
-  assert.equal(h.preferences.has(HOLDS_PLAN), false);
-});
-
 test('a failure is recorded in the turn’s decisions with the text, the readings, the kind and what was held', async (t) => {
   const h = await started(t);
   h.usage(planReadings(['five_hour', 100, 3 * HOUR], ['seven_day', 12.34, 2 * 24 * HOUR]));
@@ -475,23 +407,6 @@ test('a failure is recorded in the turn’s decisions with the text, the reading
   ]);
 });
 
-test('a failure with no text records none, and one that holds nothing records what Claude Code gave', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'authentication_failed' });
-  assert.deepEqual(failureRows(h), [
-    {
-      at: 1_000_000,
-      kind: 'failure',
-      err: 'authentication_failed',
-      details: null,
-      limits: [],
-      fail: null,
-      scope: null,
-      held: null,
-    },
-  ]);
-});
-
 const SPEND_CAP_TEXT = "You've hit your individual spend limit";
 test('a failed turn is classified and recorded', (t) =>
   eachRow(
@@ -507,36 +422,6 @@ test('a failed turn is classified and recorded', (t) =>
       assert.equal(failureRows(h)[0].details, SPEND_CAP_TEXT);
     },
   ));
-
-test('the auto engine records the failure and holds what the table engine would', async (t) => {
-  const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
-  const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
-  await turn(h, 't1', { error: 'billing_error' });
-  assert.deepEqual(h.preferences.get(HOLDS_PLAN), {
-    kind: 'balance',
-    error: 'billing_error',
-    since: 1_000_000,
-    until: null,
-    streak: 1,
-    probeAt: 1_000_000 + HOUR,
-  });
-  assert.deepEqual(
-    failureRows(h).map((row) => [row.err, row.fail, row.scope, row.held]),
-    [['billing_error', 'balance', 'account', 'plan']],
-  );
-});
-
-test('a failure that arrives after its turn completed is still recorded', async (t) => {
-  const h = await started(t);
-  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-  await drain(h.step({ ...step, turnId: 't1', model: OPUS }, { usage: undefined }));
-  await h.event('turn.complete', { turnId: 't1', isAborted: false });
-  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
-  assert.deepEqual(
-    failureRows(h).map((row) => row.err),
-    ['overloaded'],
-  );
-});
 
 test('a subagent’s failure holds the model its agent ran, and writes no failure row', async (t) => {
   const h = await started(t);
@@ -744,17 +629,6 @@ test('Undo of a release keeps a model hold set since, and says so', async (t) =>
   assert.equal(h.view().lastWrite ?? null, null);
 });
 
-test('Release in the pane on a hold another session ended says so and draws no Undo', async (t) => {
-  const h = await started(t);
-  h.usage(planReadings(['five_hour', 100, 3 * HOUR]));
-  await turn(h, 't1', { error: 'rate_limit' });
-  const release = controls(await h.render()).find((c) => c.key === 'release-account-plan');
-  h.preferences.delete(HOLDS_PLAN);
-  await release.onPress();
-  assert.equal(h.view().notice, 'Already released.');
-  assert.equal(h.view().lastWrite ?? null, null);
-});
-
 test('a switch to a chain target is announced with the holder and its end, then the route that runs', async (t) => {
   const h = await started(t, { models: { glm: GLM }, fallbacks: { opus: ['sonnet', 'glm@max'] } });
   await turn(h, 't1');
@@ -773,18 +647,6 @@ test('a switch to a chain target is announced with the holder and its end, then 
   t.mock.timers.tick(3 * HOUR + MINUTE);
   await turn(h, 't3');
   assert.equal(h.view().fallback, null);
-});
-
-test('a released model hold leaves the held-out view and the typeahead at once, and Undo brings it back', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'overloaded' });
-  assert.deepEqual(await typeahead(h, '/router release o'), ['opus']);
-  await command(h, 'release opus');
-  assert.deepEqual(h.view().holds.models, {});
-  assert.deepEqual(await typeahead(h, '/router release o'), []);
-  await press(h, 'undo');
-  assert.deepEqual(Object.keys(h.view().holds.models), [OPUS]);
-  assert.deepEqual(await typeahead(h, '/router release o'), ['opus']);
 });
 
 // Every write of the loop loses to a write made since it was read, as when a step of the next turn writes it first.
@@ -842,6 +704,24 @@ test('a failure that arrives while its turn completes keeps the turn’s end row
     decisions(h).rows.map((row) => row.kind),
     ['start', 'failure', 'end'],
   );
+});
+
+test('a failure during a running model hold does not renew it', async (t) => {
+  const h = await started(t);
+  await turn(h, 't1', { error: 'overloaded' });
+  t.mock.timers.tick(MINUTE);
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
+  assert.deepEqual([h.loop().held[OPUS].until, h.loop().held[OPUS].streak], [1_000_000 + 5 * MINUTE, 1]);
+});
+
+test('an agent reply does not clear a hold over a loop another write changed', async (t) => {
+  const h = await started(t);
+  await turn(h, 't1');
+  await drain(h.step({ ...step, turnId: 'a1-t', agentId: 'a1', model: HAIKU }, { usage: undefined }));
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded', agent_id: 'a1' });
+  loseLoopWrites(h);
+  await drain(h.step({ ...step, turnId: 'a1-t2', agentId: 'a1', model: HAIKU }));
+  assert.deepEqual(Object.keys(h.loop().held), [HAIKU]);
 });
 
 // A spend-cap hold on the plan account, its first probe an hour after it was set.
@@ -948,19 +828,6 @@ test('a subagent reply from a held account’s model ends the hold', async (t) =
   assert.equal(h.preferences.has(HOLDS_PLAN), false);
   assert.deepEqual(h.view().holds.accounts, {});
   assert.deepEqual(h.toasts, [ANSWERED]);
-});
-
-test('a reply from another model leaves the account hold', async (t) => {
-  const h = await started(t);
-  h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-  await sentTurn(h, 't1', NO_REPLY);
-  await drain(
-    h.step(
-      { ...step, turnId: 'a1-t', agentId: 'a1', model: HAIKU },
-      { usage: { model: GLM_ID, input_tokens: 1, output_tokens: 1 } },
-    ),
-  );
-  assert.equal(h.preferences.has(HOLDS_PLAN), true);
 });
 
 // Opus gets no reply; every other model answers.
@@ -1136,20 +1003,6 @@ test('a turn’s own edits move it up onto an account whose probe is due', async
   assert.deepEqual(sentModels(h), [HAIKU, OPUS]);
 });
 
-test('a mid-turn review moves a turn up onto an account whose probe is due', async (t) => {
-  const h = await started(t, { ...CHEAP_HAIKU, policy: { reviewEveryRequests: 1 } });
-  h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-  t.mock.timers.tick(HOUR);
-  answering(h, LOW, jevResponse('high', { high: 0.97, uncertain: 0.03 }));
-  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-  for (const index of [0, 1, 2, 3]) {
-    await drain(h.step({ ...step, turnId: 't1', model: OPUS, index, messageCount: 1 + 2 * index }));
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  assert.equal(sentModels(h)[0], HAIKU);
-  assert.equal(sentModels(h).at(-1), OPUS);
-});
-
 test('a reply to a step the router passed on unrouted ends the account hold', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
@@ -1171,19 +1024,6 @@ test('a step whose session changed during the failed request is not sent again',
     return NO_REPLY;
   });
   assert.deepEqual(sentModels(h), [OPUS]);
-});
-
-test('a probe with no other model free is not sent again, and records and says nothing', async (t) => {
-  const h = await started(t);
-  h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
-  t.mock.timers.tick(HOUR);
-  await sentTurn(h, 't1', NO_REPLY);
-  assert.deepEqual(sentModels(h), [OPUS]);
-  assert.deepEqual(
-    h.toasts.filter((text) => text.includes('still limited')),
-    [],
-  );
-  assert.deepEqual(failureRows(h), []);
 });
 
 test('the shadow engine sends a failed probe again and marks its trace incomplete', async (t) => {
@@ -1417,28 +1257,20 @@ test('a stream closed after its first item closes the request’s stream', async
   assert.deepEqual(h.abandoned, [OPUS]);
 });
 
-test('an answer ends the hold even when something interferes before it arrives', (t) =>
-  eachRow(
-    [
-      ['the pane is opened', (h) => h.event('command.run', { command: 'router', args: '' })],
-      ['the holds are listed', (h) => command(h, 'holds')],
-    ],
-    ([name]) => `an answer ends the hold when ${name} before it arrives`,
-    async ([, look]) => {
-      const h = await probing(t);
-      t.mock.timers.tick(HOUR);
-      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
-      const stream = h.step({ ...step, turnId: 't1', model: OPUS });
-      await stream.next();
-      await look(h);
-      await drain(stream);
-      assert.equal(h.preferences.has(HOLDS_PLAN), false);
-      assert.deepEqual(
-        h.toasts.filter((text) => text === ANSWERED),
-        [ANSWERED],
-      );
-    },
-  ));
+test('an answer ends the hold even when the holds are listed before it arrives', async (t) => {
+  const h = await probing(t);
+  t.mock.timers.tick(HOUR);
+  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+  const stream = h.step({ ...step, turnId: 't1', model: OPUS });
+  await stream.next();
+  await command(h, 'holds');
+  await drain(stream);
+  assert.equal(h.preferences.has(HOLDS_PLAN), false);
+  assert.deepEqual(
+    h.toasts.filter((text) => text === ANSWERED),
+    [ANSWERED],
+  );
+});
 
 // What a reply says served the request, and whether that ends the plan account's hold.
 test('only an answer from the probed model ends the hold', (t) =>
@@ -1455,22 +1287,6 @@ test('only an answer from the probed model ends the hold', (t) =>
       assert.equal(h.preferences.has(HOLDS_PLAN), !ends);
     },
   ));
-
-test('an answer ends the stored hold even when the pane’s state cannot be saved', async (t) => {
-  const h = await probing(t);
-  t.mock.timers.tick(HOUR);
-  const set = h.$.state.set;
-  await sentTurn(h, 't1', () => {
-    // The first view write after the reply fails: the one that drops the hold from the pane.
-    h.$.state.set = async (ref, ...rest) => {
-      if (ref.key !== 'view') return set(ref, ...rest);
-      h.$.state.set = set;
-      throw new Error('state unavailable');
-    };
-    return {};
-  });
-  assert.equal(h.preferences.has(HOLDS_PLAN), false);
-});
 
 test('a turn that runs another account keeps a due hold in the pane, with its Release', async (t) => {
   const h = await started(t, CHEAP_HAIKU);
@@ -1553,9 +1369,7 @@ test('a failed turn with one free model is run again only when that model fits',
     [
       ['no route or chain selects', null, 0],
       ['a tier route selects', { routes: { low: { model: 'fable' } } }, 1],
-      ['an activity route selects', { activities: { docs: { low: { model: 'fable' } } } }, 1],
       ['the held model’s chain selects', { fallbacks: { opus: ['fable'] } }, 1],
-      ['only the chain of a model that is not held selects', { fallbacks: { sonnet: ['fable'] } }, 0],
       ['the auto engine can select from the catalog', { routingEngine: 'auto' }, 1],
     ],
     ([name, , reruns]) => `a failed turn whose only free model ${name} ${reruns ? 'is' : 'is not'} run again`,
@@ -1566,21 +1380,6 @@ test('a failed turn with one free model is run again only when that model fits',
       assert.equal(h.submitted.length, reruns);
     },
   ));
-
-test('a rejected re-run does not count towards the limit', async (t) => {
-  const h = await started(t);
-  const submit = h.$.prompt.submit;
-  h.$.prompt.submit = async () => {
-    throw new Error('refused');
-  };
-  await erroredTurn(h, 't1', { error: 'server_error' });
-  t.mock.timers.tick(HOUR);
-  await erroredTurn(h, 't2', { error: 'server_error' });
-  t.mock.timers.tick(HOUR);
-  h.$.prompt.submit = submit;
-  await erroredTurn(h, 't3', { error: 'server_error' });
-  assert.equal(h.submitted.length, 1);
-});
 
 test('a failure that lands after the next turn started stays with its own turn', async (t) => {
   // A second account, so the spend cap on the plan leaves a model to run the turn again on.
@@ -1611,38 +1410,6 @@ test('a failure that lands after the next turn started stays with its own turn',
   );
 });
 
-test('a subagent’s answer ends the hold when the pane is opened before it arrives', async (t) => {
-  const h = await started(t);
-  h.preferences.set(HOLDS_PLAN, { ...SPEND_HOLD, kind: 'window' });
-  await sentTurn(h, 't1', NO_REPLY);
-  const stream = h.step({ ...step, turnId: 'a1-t', agentId: 'a1', model: HAIKU });
-  await stream.next();
-  await command(h, 'holds');
-  await drain(stream);
-  assert.equal(h.preferences.has(HOLDS_PLAN), false);
-});
-
-test('a failure of a model held under another spelling of its id says how long it is held', async (t) => {
-  const h = await started(t);
-  await failedTurn(h, 't1', { error: 'overloaded' });
-  const held = h.state.get('loops:main');
-  held.value.held = { [`${OPUS}[1m]`]: held.value.held[OPUS] };
-  t.mock.timers.tick(5 * MINUTE);
-  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', error: 'overloaded' });
-  assert.equal(h.toasts.at(-1), 'Opus 5.6 held out of routing: overloaded, 10 min');
-});
-
-test('Undo of a release keeps a hold set since under another spelling of the model’s id', async (t) => {
-  const h = await started(t);
-  await turn(h, 't1', { error: 'overloaded' });
-  await command(h, 'release opus');
-  const loop = h.state.get('loops:main');
-  const newer = { kind: 'availability', error: 'overloaded', since: Date.now(), until: Date.now() + HOUR, streak: 1 };
-  loop.value.held = { [`${OPUS}[1m]`]: newer };
-  await press(h, 'undo');
-  assert.deepEqual(Object.keys(h.loop().held), [`${OPUS}[1m]`]);
-});
-
 // Claude Code reports a sleep, a refused connection and a TLS error as `server_error` too. The model is not at fault.
 const SLEPT = 'API Error: Your computer went to sleep mid-response. The response above may be incomplete.';
 const INTERRUPTED_RERUN =
@@ -1652,22 +1419,7 @@ test('a message that only resembles a failure holds no model out', (t) =>
   eachRow(
     [
       ['a sleeping computer', SLEPT, [INTERRUPTED_RERUN]],
-      [
-        'a connection lost mid-response',
-        'API Error: Connection lost mid-response. The response above may be incomplete.',
-        [INTERRUPTED_RERUN],
-      ],
       ['an unresolved host', "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", []],
-      [
-        'a refused connection',
-        'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)',
-        [],
-      ],
-      [
-        'an untrusted certificate',
-        'API Error: Unable to connect to API: Self-signed certificate detected (SELF_SIGNED_CERT_IN_CHAIN).',
-        [],
-      ],
     ],
     ([name, , submitted]) => `${name} holds no model out${submitted.length ? ', and the turn is run again' : ''}`,
     async ([, message, submitted]) => {

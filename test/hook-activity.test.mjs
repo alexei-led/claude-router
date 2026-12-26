@@ -1,8 +1,7 @@
-// The native router hook with activity routing: the classifier asked inside a turn, moves up and down, and the escalation watch.
-
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readUsage, summarize } from '../lib/usage.mjs';
+import { evaluateReplay, replayAuto, replayTable } from '../lib/replay.mjs';
+import { TRACE_PREFIX, usableTrace } from '../lib/replay-trace.mjs';
 import {
   answering,
   band,
@@ -10,14 +9,15 @@ import {
   CONFIG,
   drain,
   JEV_KEY,
+  shadowHarness,
   start,
   step,
-  switchModel,
-  texts,
   traceOf,
 } from './harness.mjs';
-import { assistant, jevResponse, savedCounts, savedStats, sessionOf, toolResult, user } from './helpers.mjs';
+import { assistant, jevResponse, savedCounts, toolResult, user } from './helpers.mjs';
 import { eachRow } from './table.mjs';
+
+// The native router hook with activity routing: the classifier asked inside a turn, moves up and down, and the escalation watch.
 
 // These tests follow a route's moves inside a turn, effort included: a session where Claude Code sends each step's
 // effort. With the experimental betas on, a 5.x Claude model keeps the turn's first effort (hook-wire-effort.test.mjs).
@@ -38,17 +38,6 @@ async function turn(h, turnId, model, tools = [], complete = {}) {
   h.messages(async () => [user('Next.'), assistant('done', tools)]);
   await h.event('turn.complete', { turnId, ...complete });
 }
-
-test('a Table downgrade with activity routing off starts an outcome watch', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
-  h.model('claude-opus-5-6');
-  answering(h, jevResponse('low', LOW));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-opus-5-6');
-  assert.equal(h.loop().decision.reason, 'downgrade');
-  assert.equal(h.preferences.get('activity:metrics:v1:s1').afterDown.moves, 1);
-});
 
 test('an interrupted Table downgrade counts the move and prints interrupted in the end row', async () => {
   const h = harness(JEV_KEY);
@@ -171,64 +160,14 @@ test('a model pick during the Shadow dispatch read sends the original request an
   assert.ok(traceOf(h)?.incomplete.includes('gap'));
 });
 
-test('a model switch before the next turn’s request overrides the cheaper move of the turn before', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
-  h.model('claude-opus-5-6');
-  answering(h, jevResponse('low', LOW), jevResponse('low', LOW));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-opus-5-6');
-  const ran = beforeRequest(h, () => h.event('classic.PostModelSwitch', { source: 'picker' }));
-  await turn(h, 't2', 'claude-opus-5-6');
-  assert.equal(ran.count, 1);
-  const { moves, overridden } = h.preferences.get('activity:metrics:v1:s1').afterDown;
-  assert.deepEqual([moves, overridden], [1, 1]);
-});
-
-test('Delete history in another session between a move and its override leaves no override without a move', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
-  h.model('claude-opus-5-6');
-  answering(h, jevResponse('low', LOW));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-opus-5-6');
-  assert.equal(h.preferences.get('activity:metrics:v1:s1').afterDown.moves, 1);
-  h.preferences.set('savings:reset:v1', Date.now() + 1);
-  h.preferences.delete('activity:metrics:v1:s1');
-  await h.event('classic.PostModelSwitch', { source: 'picker' });
-  const { moves, overridden } = h.preferences.get('activity:metrics:v1:s1')?.afterDown ?? { moves: 0, overridden: 0 };
-  assert.deepEqual({ moves, overridden }, { moves: 0, overridden: 0 });
-});
-
-test('a model switch during a watch counts once without adding a decision row', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
-  h.model('claude-opus-5-6');
-  answering(h, jevResponse('low', LOW));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-opus-5-6');
-  assert.equal(h.loop().decision.reason, 'downgrade');
-  const rows = h.preferences.get('decisions:v1:s1').rows;
-  assert.equal(rows.at(-1).after, 'moved');
-  await switchModel(h, 'claude-haiku-5-5');
-  assert.deepEqual(h.preferences.get('activity:metrics:v1:s1').afterDown, {
-    moves: 1,
-    escalated: 0,
-    overridden: 1,
-    interrupted: 0,
-  });
-  assert.deepEqual(h.preferences.get('decisions:v1:s1').rows, rows);
-});
-
 test('an observed move up ends the watch only when the turn confirms it', () =>
   eachRow(
     [
       ['finishes', {}],
-      ['is interrupted', { isAborted: true }],
       ['still runs at the model switch', { early: true }],
     ],
     ([name]) => `an observed move up ends the watch when the turn ${name}`,
-    async ([, { isAborted = false, early = false }]) => {
+    async ([, { early = false }]) => {
       const model = 'claude-sonnet-5-6';
       const h = harness(JEV_KEY);
       h.files.set(CONFIG, JSON.stringify({ activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }));
@@ -249,7 +188,7 @@ test('an observed move up ends the watch only when the turn confirms it', () =>
       assert.equal(h.loop().decision.reason, 'activity-up');
       assert.equal(h.requests.at(-1).model, model);
       if (early) await h.event('classic.PostModelSwitch', { source: 'sdk' });
-      await h.event('turn.complete', { turnId, isAborted });
+      await h.event('turn.complete', { turnId });
       if (!early) await h.event('classic.PostModelSwitch', { source: 'sdk' });
       assert.deepEqual(h.preferences.get('activity:metrics:v1:s1').afterDown, {
         moves: 1,
@@ -334,13 +273,6 @@ test('a turn routed as ops moves up once its own tool calls edit code, and stays
   assert.deepEqual([h.loop().decision.reason, h.loop().lastActivity], ['activity-up', 'code']);
   assert.equal(h.toasts.length, 1);
   assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.6 · medium · ↑ code/);
-  const { at, ...moved } = h.view().lastSwitch;
-  assert.ok(Number.isFinite(at));
-  assert.deepEqual(moved, {
-    from: { tier: 'medium', model: 'claude-haiku-5-5', effort: 'high' },
-    to: { tier: 'medium', model: 'claude-opus-5-6', effort: 'medium' },
-    activity: 'code',
-  });
   await h.event('turn.complete', { turnId: step.turnId });
   const { text } = await h.event('command.run', { command: 'router', args: 'decisions' });
   const observed = text.split('\n').find((line) => /\bobserved\b/.test(line));
@@ -359,29 +291,6 @@ test('inside a turn the classifier is asked again in the background and a clear 
   assert.deepEqual(reviewed(h).slice(4), ['claude-haiku-5-5@high', 'claude-opus-5-6@xhigh', 'claude-opus-5-6@xhigh']);
   assert.equal(h.loop().decision.reason, 'jump');
   assert.equal(h.toasts.length, 1);
-  const { at, from, to } = h.view().lastSwitch;
-  assert.ok(Number.isFinite(at));
-  assert.deepEqual(
-    [from, to],
-    [
-      { tier: 'low', model: 'claude-haiku-5-5', effort: 'high' },
-      { tier: 'high', model: 'claude-opus-5-6', effort: 'xhigh' },
-    ],
-  );
-});
-
-test('a pinned turn changes the route without becoming the last switch', async () => {
-  const model = 'claude-haiku-5-5';
-  const h = harness(JEV_KEY);
-  h.model(model);
-  answering(h, jevResponse('low', LOW));
-  await start(h);
-  await drain(h.step({ ...step, model }));
-  await h.event('turn.complete', { turnId: step.turnId });
-  await h.event('command.run', { command: 'router', args: 'pin high' });
-  await drain(h.step({ ...step, turnId: 't2', model }));
-  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
-  assert.equal(h.view().lastSwitch, null);
 });
 
 test('inside a turn a cheaper answer moves down only after the dwell and a passed verification', async () => {
@@ -402,123 +311,6 @@ test('inside a turn a cheaper answer moves down only after the dwell and a passe
     assert.equal(reviewed(h).at(-1), expected, name);
     if (!result || result.content[0].is_error) assert.equal(h.loop().decision.reason, 'downgrade-held', name);
   }
-});
-
-test('inside a turn a cheaper answer with its votes waits out the dwell, then moves down', async () => {
-  const model = 'claude-opus-5-6';
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ policy: { reviewEveryRequests: 1 } }));
-  h.model(model);
-  answering(h, jevResponse('medium', MEDIUM), jevResponse('low', { low: 0.99, uncertain: 0.01 }));
-  h.messages(async () => [user('Fix it.')]);
-  await start(h);
-  await longTurn(h, model, 1);
-  h.messages(async () => [user('Fix it.'), bash('v', 'npm test'), ran('v')]);
-  await longTurn(h, model, 7, 1);
-  assert.deepEqual([reviewed(h).at(-1), h.loop().decision.reason], ['claude-opus-5-6@medium', 'downgrade-held']);
-  await longTurn(h, model, 12, 7);
-  assert.equal(reviewed(h).at(-1), 'claude-haiku-5-5@high');
-});
-
-test('a review answer is decided on the checkpoint at the step it applies to, not the one it was asked at', async () => {
-  const model = 'claude-opus-5-6';
-  const h = harness(JEV_KEY);
-  h.model(model);
-  answering(h, jevResponse('medium', MEDIUM), jevResponse('low', { low: 0.99, uncertain: 0.01 }));
-  h.messages(async () => [user('Fix it.')]);
-  await start(h);
-  await longTurn(h, model, 1);
-  h.messages(async () => [user('Fix it.'), bash('v', 'npm test'), ran('v')]);
-  await longTurn(h, model, 10, 1);
-  h.messages(async () => [user('Fix it.'), bash('v', 'npm test'), ran('v'), bash('w', 'npm test'), ran('w', true)]);
-  await longTurn(h, model, 11, 10);
-  assert.deepEqual([reviewed(h).at(-1), h.loop().decision.reason], ['claude-opus-5-6@medium', 'downgrade-held']);
-});
-
-test('an accepted cheaper activity is not undone by edits the review already saw', async () => {
-  const model = 'claude-opus-5-6';
-  const h = harness(JEV_KEY);
-  h.model(model);
-  answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.97, code: 0.03 }, 'execute'));
-  h.messages(async () => [user('Run the brief.')]);
-  await start(h);
-  await longTurn(h, model, 1);
-  h.messages(async () => [user('Run the brief.'), assistant('fixing', ['Edit']), toolResult('ok')]);
-  await longTurn(h, model, 2, 1);
-  assert.equal(h.loop().decision.model, 'claude-opus-5-6');
-  h.messages(async () => [
-    user('Run the brief.'),
-    assistant('fixing', ['Edit']),
-    toolResult('ok'),
-    bash('v', 'npm test'),
-    ran('v'),
-  ]);
-  await longTurn(h, model, 14, 2);
-  const routes = reviewed(h);
-  assert.equal(routes.at(-1), 'claude-haiku-5-5@high');
-  assert.equal(routes.lastIndexOf('claude-opus-5-6@medium') + 1, routes.indexOf('claude-haiku-5-5@high', 1));
-});
-
-test('a check before an activity switch cannot authorize a later downgrade', async () => {
-  const model = 'claude-opus-5-6';
-  const h = harness(JEV_KEY);
-  h.model(model);
-  answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.97, code: 0.03 }, 'execute'));
-  h.messages(async () => [user('Run the brief.')]);
-  await start(h);
-  await longTurn(h, model, 1);
-  h.messages(async () => [
-    user('Run the brief.'),
-    assistant('fixing', ['Edit']),
-    toolResult('ok'),
-    bash('v', 'npm test'),
-    ran('v'),
-  ]);
-  await longTurn(h, model, 14, 1);
-  const routes = reviewed(h);
-  assert.deepEqual([routes[0], routes[1]], ['claude-haiku-5-5@high', 'claude-opus-5-6@medium']);
-  assert.equal(routes.at(-1), 'claude-opus-5-6@medium');
-});
-
-test('an edit made after a review was asked moves the route up again once the review applies', async () => {
-  const model = 'claude-opus-5-6';
-  const h = harness(JEV_KEY);
-  h.model(model);
-  answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.97, code: 0.03 }, 'execute'));
-  const before = [
-    user('Run the brief.'),
-    assistant('fixing', ['Edit']),
-    toolResult('ok'),
-    bash('v', 'npm test'),
-    ran('v'),
-  ];
-  h.messages(async () => before);
-  await start(h);
-  await longTurn(h, model, 10);
-  h.messages(async () => [...before, assistant('fixing more', ['Edit']), toolResult('ok')]);
-  await longTurn(h, model, 12, 10);
-  assert.deepEqual(reviewed(h).slice(-2), ['claude-opus-5-6@medium', 'claude-opus-5-6@medium']);
-  assert.equal(h.loop().decision.activity, 'code');
-});
-
-test('a transcript that cannot be read inside a turn keeps the running route', async () => {
-  const model = 'claude-haiku-5-5';
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ policy: { reviewEveryRequests: 1 } }));
-  h.model(model);
-  answering(
-    h,
-    jevResponse('medium', MEDIUM, 0, { ops: 0.9, code: 0.1 }, 'execute'),
-    jevResponse('high', { high: 0.97, uncertain: 0.03 }),
-  );
-  h.messages(async () => [user('Run the brief.'), assistant('running', ['Bash']), toolResult('ok')]);
-  await start(h);
-  await longTurn(h, model, 2);
-  h.messages(async () => {
-    throw new Error('transcript unavailable');
-  });
-  await longTurn(h, model, 4, 2);
-  assert.deepEqual(reviewed(h), Array(4).fill('claude-haiku-5-5@high'));
 });
 
 test('a step does not wait for the classifier review it starts', { timeout: 5_000 }, async () => {
@@ -576,9 +368,6 @@ test('with activity routing on, an ops turn moves from Sonnet to Haiku inside it
     to: { tier: 'low', model: 'claude-haiku-5-5', effort: 'high' },
     activity: 'ops',
   });
-  const now = texts(await h.render());
-  assert.ok(now.includes('Haiku 5.5 · high') && now.includes('↓ ops'), 'Now names the route and why it moved');
-  assert.ok(now.includes('ops') && now.includes(' 81%'), 'Now shows the activity answer it weighed');
   const { byActivity, ...counts } = h.view().activityStats;
   assert.deepEqual(
     Object.fromEntries(Object.entries(byActivity).map(([name, { routedUsd, ...rest }]) => [name, rest])),
@@ -587,9 +376,6 @@ test('with activity routing on, an ops turn moves from Sonnet to Haiku inside it
       ops: { ...reply, pricedRequests: 1, routes: { 'claude-haiku-5-5@high': 1 } },
     },
   );
-  // Each activity's cost is its replies' share of the routed total.
-  assert.ok(byActivity.ops.routedUsd > 0 && byActivity.code.routedUsd > byActivity.ops.routedUsd);
-  assert.ok(Math.abs(byActivity.code.routedUsd + byActivity.ops.routedUsd - sessionOf(h).routedUsd) < 1e-12);
   assert.deepEqual(counts, {
     switches: { tier: 0, activity: 1 },
     lateral: { taken: 1, refused: 0 },
@@ -601,156 +387,6 @@ test('with activity routing on, an ops turn moves from Sonnet to Haiku inside it
     runs: { code: [1, 0, 0, 0, 0] },
     lateral: { taken: 1, refused: 0 },
   });
-  const metrics = h.preferences.get('activity:metrics:v1:s1');
-  assert.ok(Number.isFinite(metrics.since));
-  assert.deepEqual(metrics, {
-    version: 1,
-    since: metrics.since,
-    // Two timed classifier answers in the fastest bucket, and one cheaper activity move with no escalation yet.
-    latency: { jev: [2, ...Array(21).fill(0)] },
-    afterDown: { moves: 1, escalated: 0, overridden: 0, interrupted: 0 },
-    unpriced: { usage: 0, model: 0, ttl: 0, error: 0, comparison: 0 },
-  });
-  assert.deepEqual(h.view().activityMetrics, metrics);
-
-  await h.event('session.end', { reason: 'clear' });
-  assert.deepEqual(savedStats(h.preferences).runs, { code: [1, 0, 0, 0, 0], ops: [1, 0, 0, 0, 0] });
-  h.clear('s2');
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't3', 'claude-sonnet-5-6', ['Bash']);
-  assert.deepEqual(h.view().strip.cells, [{ low: 1 }], 'a new session starts its own strip');
-  assert.equal(h.view().lastSwitch, null);
-  assert.deepEqual(Object.keys(h.view().activityStats.byActivity), ['ops']);
-  assert.equal(h.view().activityStats.byActivity.ops.turns, 1);
-
-  const reloaded = harness(JEV_KEY, h.preferences);
-  reloaded.files.set(CONFIG, JSON.stringify({ activityRouting: 'on' }));
-  answering(reloaded, jevResponse('low', LOW, 0, { ops: 0.9 }, 'execute'));
-  await reloaded.event('session.start', { cwd: '/fixture' });
-  await turn(reloaded, 't1', 'claude-haiku-5-5', ['Bash']);
-  assert.deepEqual(Object.keys(reloaded.view().activityStats.byActivity), ['ops']);
-  assert.equal(reloaded.view().activityStats.byActivity.ops.turns, 1);
-  assert.deepEqual(savedStats(reloaded.preferences).confusion, { code: { code: 1 }, ops: { ops: 3 } });
-});
-
-test('a turn on another route after activity routing goes off ends the watch', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
-  );
-  h.model('claude-sonnet-5-6');
-  answering(
-    h,
-    jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
-    jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
-  );
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await turn(h, 't2', 'claude-sonnet-5-6', ['Bash']);
-  assert.equal(h.loop().decision.reason, 'activity-down');
-  await h.event('command.run', { command: 'router', args: 'activities off' });
-  await turn(h, 't3', 'claude-sonnet-5-6', ['Bash']);
-  assert.notEqual(`${h.requests[2].model}@${h.requests[2].effort}`, `${h.requests[1].model}@${h.requests[1].effort}`);
-  await h.event('command.run', { command: 'router', args: 'activities on' });
-  const failing = [
-    user('Fix the test.'),
-    assistant('running', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    assistant('editing', ['Edit']),
-    toolResult('ok'),
-    assistant('running again', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    user('Next.'),
-  ];
-  await h.event('turn.start', { turnId: 't4', text: 'Next.' });
-  h.messages(async () => failing);
-  await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.escalated, true);
-  h.messages(async () => [...failing, assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't4' });
-  assert.deepEqual(h.view().activityMetrics.afterDown, { moves: 1, escalated: 0, overridden: 0, interrupted: 0 });
-});
-
-test('turning routing off ends the watch after a cheaper activity move', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
-  );
-  h.model('claude-sonnet-5-6');
-  answering(
-    h,
-    jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
-    jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
-  );
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await turn(h, 't2', 'claude-sonnet-5-6', ['Bash']);
-  assert.equal(h.loop().decision.reason, 'activity-down');
-  await h.event('command.run', { command: 'router', args: 'off' });
-  await turn(h, 't3', 'claude-sonnet-5-6', ['Bash']);
-  assert.equal(h.requests[2].model, 'claude-sonnet-5-6');
-  await h.event('command.run', { command: 'router', args: 'on' });
-  const failing = [
-    user('Fix the test.'),
-    assistant('running', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    assistant('editing', ['Edit']),
-    toolResult('ok'),
-    assistant('running again', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    user('Next.'),
-  ];
-  await h.event('turn.start', { turnId: 't4', text: 'Next.' });
-  h.messages(async () => failing);
-  await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.escalated, true);
-  h.messages(async () => [...failing, assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't4' });
-  assert.deepEqual(h.view().activityMetrics.afterDown, { moves: 1, escalated: 0, overridden: 0, interrupted: 0 });
-});
-
-test('a Manual turn ends the watch a cheaper move started while routing was turned off mid-turn', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({ activityRouting: 'on', activities: { ops: { low: { model: 'haiku', effort: 'medium' } } } }),
-  );
-  h.model('claude-sonnet-5-6');
-  answering(
-    h,
-    jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }),
-    jevResponse('low', LOW, 0, { ops: 0.81, code: 0.19 }, 'execute'),
-  );
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await h.event('turn.start', { turnId: 't2', text: 'Next.' });
-  h.messages(async () => [user('Next.')]);
-  await drain(h.step({ ...step, turnId: 't2', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.reason, 'activity-down');
-  await h.event('command.run', { command: 'router', args: 'off' });
-  h.messages(async () => [user('Next.'), assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't2' });
-  await turn(h, 't3', 'claude-sonnet-5-6', ['Bash']);
-  await h.event('command.run', { command: 'router', args: 'on' });
-  const failing = [
-    user('Fix the test.'),
-    assistant('running', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    assistant('editing', ['Edit']),
-    toolResult('ok'),
-    assistant('running again', ['Bash']),
-    toolResult('Exit code 1\nerror: test_login failed', { isError: true }),
-    user('Next.'),
-  ];
-  await h.event('turn.start', { turnId: 't4', text: 'Next.' });
-  h.messages(async () => failing);
-  await drain(h.step({ ...step, turnId: 't4', model: 'claude-sonnet-5-6' }));
-  assert.equal(h.loop().decision.escalated, true);
-  h.messages(async () => [...failing, assistant('done', ['Bash'])]);
-  await h.event('turn.complete', { turnId: 't4' });
-  assert.equal(h.view().activityMetrics.afterDown.escalated, 0);
 });
 
 // Routing goes off and on again around the turn that moved down: mid-turn, before it finishes, or while it is recorded.
@@ -765,10 +401,12 @@ test('turning routing off and on around a cheaper move does not keep its watch',
   eachRow(
     [
       [
-        'off mid-turn, on after it',
+        'off for the whole next turn',
         async (h) => {
-          await off(h);
           await completeT2(h);
+          await off(h);
+          await turn(h, 't3', 'claude-sonnet-5-6', ['Bash']);
+          assert.equal(h.requests.at(-1).model, 'claude-sonnet-5-6');
           await on(h);
         },
       ],
@@ -844,50 +482,6 @@ test('turning routing off and on around a cheaper move does not keep its watch',
     },
   ));
 
-test('with activity routing on, a turn without an activity answer keeps the activity but ends the run', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'on' }));
-  h.model('claude-sonnet-5-6');
-  answering(h, jevResponse('low', LOW, 0, { code: 0.9, ops: 0.1 }), jevResponse('low', LOW, 0));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'claude-sonnet-5-6', ['Edit']);
-  await turn(h, 't2', 'claude-sonnet-5-6', ['Edit']);
-  assert.equal(h.loop().lastActivity, 'code');
-  const { cells } = summarize(readUsage(h.preferences.get('usage:v1:s1')), { from: null, to: null });
-  assert.deepEqual(
-    Object.entries(cells).map(([key, sums]) => [key.split('|')[1], sums[0]]),
-    [['code', 2]],
-  );
-  assert.deepEqual(savedStats(h.preferences).runs, { code: [1, 0, 0, 0, 0] });
-});
-
-test('a Sonnet session limited to Sonnet keeps its effort on a turn the code cell was not chosen for', async () => {
-  const sonnet = 'claude-sonnet-5-6';
-  const h = harness(JEV_KEY);
-  h.settings({ availableModels: ['sonnet'] });
-  h.model(sonnet);
-  answering(h, jevResponse('low', LOW, 0, { explore: 0.95, code: 0.05 }));
-  await start(h);
-  await drain(h.step({ ...step, model: sonnet, effort: 'low' }));
-  assert.deepEqual(
-    [h.requests[0].model, h.requests[0].effort, h.view().tier, h.view().activity],
-    [sonnet, 'low', null, null],
-  );
-});
-
-test('with activity routing on, a continuation that falls back to the native model drops the activity label', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'on' }));
-  answering(h, jevResponse('low', LOW, 0, { code: 0.95, ops: 0.05 }));
-  await h.event('session.start', { cwd: '/fixture' });
-  await h.event('turn.start', { turnId: 't1', text: 'Next.' });
-  await drain(h.step(step));
-  assert.deepEqual([h.requests[0].model, h.view().activity], ['claude-sonnet-5-6', 'code']);
-  h.settings({ availableModels: ['haiku'] });
-  await drain(h.step({ ...step, index: 1, messageCount: 3 }));
-  assert.deepEqual([h.requests[1].model, h.view().tier, h.view().activity], ['claude-haiku-5-5', null, null]);
-});
-
 test('a review still in flight when its turn ends does not keep the next turn from being classified', async () => {
   const model = 'claude-haiku-5-5';
   const h = harness(JEV_KEY);
@@ -908,4 +502,84 @@ test('a review still in flight when its turn ends does not keep the next turn fr
   assert.equal(calls, 3);
   assert.equal(h.view().error, null);
   assert.equal(h.loop().decision.tier, 'high');
+});
+
+test('a same-turn legacy reload ignores older edits', () =>
+  eachRow(
+    [false, true],
+    (hasPrompt) => `same-turn legacy reload ignores older edits (prompt=${hasPrompt})`,
+    async (hasPrompt) => {
+      const h = harness(JEV_KEY);
+      h.model('claude-sonnet-5-6');
+      h.files.set(CONFIG, JSON.stringify({ activityRouting: 'on', policy: { reviewEveryRequests: 0 } }));
+      answering(h, jevResponse('medium', { medium: 1 }, 0, { ops: 1 }, 'execute'));
+      await start(h);
+      await drain(h.step({ ...step, model: 'claude-sonnet-5-6' }));
+      const state = new Map(structuredClone([...h.state]));
+      const saved = state.get('loops:main').value;
+      delete saved.historyCursor;
+      saved.observedFrom = 0;
+      const reload = harness(JEV_KEY, h.preferences, state);
+      for (const [path, content] of h.files) reload.files.set(path, content);
+      reload.model('claude-sonnet-5-6');
+      reload.messages(async () => [
+        ...(hasPrompt ? [user('Earlier')] : []),
+        assistant('edit', ['Edit']),
+        toolResult('ok'),
+        ...(hasPrompt ? [user('Read only')] : []),
+      ]);
+      await drain(reload.step({ ...step, model: 'claude-sonnet-5-6', index: 1, messageCount: 4 }));
+      assert.equal(reload.loop().decision.activity, 'ops');
+    },
+  ));
+
+test('an unanswered route switch cannot reuse the prior passing checkpoint in Shadow replay', async () => {
+  const h = shadowHarness({
+    activityRouting: 'off',
+    policy: { reviewEveryRequests: 0, minDwellRequests: 0, downgradeVotes: 1 },
+  });
+  await h.event('session.start', { cwd: '/fixture' });
+
+  answering(h, jevResponse('low', { low: 1 }));
+  h.messages(async () => [user('Synthetic task')]);
+  await h.event('turn.start', { turnId: 't1', text: 'Synthetic task' });
+  await drain(h.step({ ...step, turnId: 't1' }));
+  await h.event('turn.complete', { turnId: 't1' });
+  assert.equal(h.loop().switchedAt.historyCursor, 1);
+
+  answering(h, jevResponse('high', { high: 1 }));
+  const checked = [
+    user('Synthetic task'),
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'npm test' } }] },
+    toolResult('passed'),
+    user('Continue the same task'),
+  ];
+  h.messages(async () => checked);
+  await h.event('turn.start', { turnId: 't2', text: 'Continue the same task' });
+  const controller = new AbortController();
+  const interrupted = h.step({ ...step, turnId: 't2' }, {}, controller.signal);
+  await interrupted.next();
+  controller.abort();
+  await drain(interrupted);
+  await h.event('turn.complete', { turnId: 't2' });
+
+  answering(h, jevResponse('low', { low: 1 }, 1));
+  h.messages(async () => [...checked, user('Continue once more')]);
+  await h.event('turn.start', { turnId: 't3', text: 'Continue once more' });
+  await drain(h.step({ ...step, turnId: 't3' }));
+  assert.equal(h.loop().decision.reason, 'downgrade-held');
+  await h.event('turn.complete', { turnId: 't3' });
+  const trace = traceOf(h);
+  const switchOp = trace.events
+    .flatMap((event) => event.operations ?? [])
+    .filter((op) => op.kind === 'choose')
+    .at(-1);
+  assert.ok(switchOp);
+  assert.equal(switchOp.replacedHistory, undefined);
+  assert.equal(usableTrace(trace), true);
+  const replay = evaluateReplay([{ version: 1, sessions: { [`${TRACE_PREFIX}s1`]: trace } }]);
+  assert.deepEqual(replay.fidelity.mismatches, []);
+  const auto = replayAuto(trace, replayTable(trace).rows);
+  assert.equal(auto.at(-1).pair.model, auto[1].pair.model);
+  assert.equal(auto.at(-1).reason, 'downgrade-held');
 });

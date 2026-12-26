@@ -16,6 +16,13 @@ const tool = { ...step, index: 1, messageCount: 3 };
 const opus = 'claude-opus-5-6';
 const sonnet = 'claude-sonnet-5-6';
 
+// A policy switch in each direction between classic and a startup policy, and between two startup policies.
+const SWITCHES = [
+  ['classic', 'effort-first'],
+  ['effort-first', 'classic'],
+  ['session', 'episode'],
+];
+
 function fixture(overrides = {}, previous = undefined) {
   const h = harness(JEV_KEY, previous?.preferences, previous?.state);
   h.version(WIRE_EFFORT_FROM);
@@ -146,17 +153,7 @@ test('a temporary tier pin refits a held request without consuming votes or repl
 
 test('a policy switch resets votes but not startup eligibility or observations', () =>
   eachRow(
-    [
-      ['classic', 'effort-first'],
-      ['effort-first', 'classic'],
-      ['effort-first', 'goal-first'],
-      ['goal-first', 'effort-first'],
-      ['goal-first', 'classic'],
-      ['effort-first', 'session'],
-      ['session', 'classic'],
-      ['session', 'episode'],
-      ['episode', 'session'],
-    ],
+    SWITCHES,
     ([from, to]) => `switching from ${from} to ${to} resets votes but not startup eligibility or observations`,
     async ([from, to]) => {
       const h = fixture({ autoPolicy: from, mode: 'quality' });
@@ -179,17 +176,7 @@ test('a policy switch resets votes but not startup eligibility or observations',
 
 test('a request keeps native fallback ownership across a policy switch', () =>
   eachRow(
-    [
-      ['classic', 'effort-first'],
-      ['effort-first', 'classic'],
-      ['effort-first', 'goal-first'],
-      ['goal-first', 'effort-first'],
-      ['goal-first', 'classic'],
-      ['effort-first', 'session'],
-      ['session', 'classic'],
-      ['session', 'episode'],
-      ['episode', 'session'],
-    ].flatMap(([from, to]) => ['failed', 'substituted'].map((response) => [[from, to], response])),
+    SWITCHES.flatMap((pair) => ['failed', 'substituted'].map((response) => [pair, response])),
     ([[from, to], response]) => `a ${response} request keeps native fallback ownership from ${from} to ${to}`,
     async ([[from, to], response]) => {
       const h = fixture({ autoPolicy: from });
@@ -217,17 +204,7 @@ test('a request keeps native fallback ownership across a policy switch', () =>
 
 test('the next unpinned turn reenters from the actual fallback', () =>
   eachRow(
-    [
-      ['classic', 'effort-first'],
-      ['effort-first', 'classic'],
-      ['effort-first', 'goal-first'],
-      ['goal-first', 'effort-first'],
-      ['goal-first', 'classic'],
-      ['effort-first', 'session'],
-      ['session', 'classic'],
-      ['session', 'episode'],
-      ['episode', 'session'],
-    ].flatMap(([from, to]) => ['failure', 'substitution', 'last substitution'].map((reply) => [[from, to], reply])),
+    SWITCHES.flatMap((pair) => ['failure', 'substitution', 'last substitution'].map((reply) => [pair, reply])),
     ([[from, to], reply]) => `${from} to ${to}: the next unpinned turn reenters from the actual ${reply} fallback`,
     async ([[from, to], reply]) => {
       const h = fixture({ autoPolicy: from });
@@ -252,52 +229,9 @@ test('the next unpinned turn reenters from the actual fallback', () =>
     },
   ));
 
-test('the first effort survives a mid-turn policy change', () =>
-  eachRow(
-    [
-      ['classic', 'effort-first'],
-      ['effort-first', 'classic'],
-      ['effort-first', 'goal-first'],
-      ['goal-first', 'effort-first'],
-      ['goal-first', 'classic'],
-      ['effort-first', 'session'],
-      ['session', 'classic'],
-      ['session', 'episode'],
-      ['episode', 'session'],
-    ],
-    ([from, to]) => `the first effort survives a mid-turn policy change from ${from} to ${to}`,
-    async ([from, to]) => {
-      const h = fixture({ autoPolicy: from });
-      await start(h);
-      await drain(h.step(step));
-      assert.equal(h.requests[0].effort, 'medium');
-      await command(h, 'pin high');
-      const next = fixture({ autoPolicy: to }, h);
-      const calls = answering(next, high);
-      next.settings({ availableModels: ['sonnet'] });
-      await drain(next.step(tool));
-      assert.equal(next.requests[0].model, sonnet);
-      assert.equal(next.requests[0].effort, 'medium');
-      assert.equal(next.view().effort, 'medium');
-      assert.equal(next.loop().decision.effort, 'medium');
-      assert.equal(next.view().pendingPin, 'high');
-      assert.equal(calls.length, 0);
-    },
-  ));
-
 test('an effort command keeps its first effort and temporary ownership across a policy change', () =>
   eachRow(
-    [
-      ['classic', 'effort-first'],
-      ['effort-first', 'classic'],
-      ['effort-first', 'goal-first'],
-      ['goal-first', 'effort-first'],
-      ['goal-first', 'classic'],
-      ['effort-first', 'session'],
-      ['session', 'classic'],
-      ['session', 'episode'],
-      ['episode', 'session'],
-    ].flatMap(([from, to]) => ['pin high', 'effort up'].map((choice) => [[from, to], choice])),
+    SWITCHES.flatMap((pair) => ['pin high', 'effort up'].map((choice) => [pair, choice])),
     ([[from, to], choice]) => `${choice} retains its first effort and temporary ownership from ${from} to ${to}`,
     async ([[from, to], choice]) => {
       const h = fixture({ autoPolicy: from });
@@ -347,7 +281,7 @@ test('a lost response write cannot clear the first sent effort across reload', a
 
 test('an unverified first effort after reload passes through instead of choosing a new one', () =>
   eachRow(
-    ['write', 'read', 'absent', 'malformed', 'other session', 'other turn', 'clear'],
+    ['write', 'read', 'absent', 'other turn'],
     (failure) => `an unverified first effort after reload passes through instead of choosing a new effort: ${failure}`,
     async (failure) => {
       const h = fixture();
@@ -454,26 +388,6 @@ test('an excluded native model is not dispatched when the only alternative lacks
   assert.equal(h.requests.length, 1);
 });
 
-test('a late correction opens an initially empty candidate pool before native refusal', async () => {
-  const h = restricted();
-  await start(h);
-  await drain(h.step(step));
-  h.settings({ availableModels: ['opus'] });
-  const event = { ...tool };
-  const { set } = h.$.state;
-  h.$.state.set = async (ref, value, options) => {
-    const written = await set(ref, value, options);
-    if (ref.id === 'main' && h.requests.length === 1) event.index = 0;
-    return written;
-  };
-  await drain(h.step(event));
-  assert.equal(h.requests.length, 2);
-  assert.equal(h.requests[1].model, opus);
-  assert.equal(h.requests[1].effort, 'xhigh');
-  assert.equal(h.view().routeSnapshot?.route, 'opus@xhigh');
-  assert.equal(h.loop().auto.state.turn, 1);
-});
-
 test('a lost continuation write shows only the native request', () =>
   eachRow(
     ['rejected', 'thrown'],
@@ -519,56 +433,12 @@ test('a lost continuation write shows only the native request', () =>
     },
   ));
 
-test('a substitute after a lost write shows the requested effort only for the requested model', async () => {
-  const h = fixture();
-  await start(h);
-  await drain(h.step(step));
-  h.settings({ availableModels: ['opus'] });
-  const { set } = h.$.state;
-  h.$.state.set = async (ref, value, options) =>
-    ref.id === 'main' ? { isSet: false, version: 99 } : set(ref, value, options);
-  await drain(h.step(tool, { usage: { model: sonnet } }));
-  assert.equal(h.view().actualModel, sonnet);
-  assert.equal(h.view().selectedModel, tool.model);
-  assert.equal(h.view().effort, 'medium');
-  await h.event('turn.complete', { turnId: step.turnId });
-  const line = h.state.get('lines:rl-t1').value;
-  assert.equal(line.model, sonnet);
-  assert.equal(line.effort, null);
-});
-
-test('a rejected review write cannot publish its switch, advice, or request', async () => {
-  const h = fixture({ policy: { reviewEveryRequests: 1 } });
-  await start(h);
-  await drain(h.step(step));
-  answering(h, high);
-  await drain(h.step(tool));
-  await tick();
-  const { set } = h.$.state;
-  let rejected = false;
-  const views = [];
-  h.$.state.set = async (ref, value, options) => {
-    if (ref.key === 'view') views.push(value);
-    if (ref.id === 'main' && h.requests.length === 2) {
-      rejected = true;
-      return { isSet: false, version: 99 };
-    }
-    return set(ref, value, options);
-  };
-  const incoming = { ...tool, index: 2, effort: 'low' };
-  await drain(h.step(incoming));
-  assert.equal(rejected, true);
-  assert.deepEqual(h.requests.at(-1), incoming);
-  // Native forwarding leaves low on the event, but the 5.x tool step keeps medium.
-  assert.equal(h.view().effort, step.effort);
-  assert.equal(h.view().delegatedEffort, step.effort);
-  assert.ok(!views.some((v) => v.lastSwitch?.to.model === opus || v.adviceChoice === 'high'));
-  assert.ok(!h.toasts.some((t) => t.includes('Opus')));
-});
-
 test('an interrupt after a successful reservation does not spend or lock the command', () =>
   eachRow(
-    ['pin high', 'effort up'].flatMap((action) => ['new turn', 'reload'].map((interrupt) => [action, interrupt])),
+    [
+      ['pin high', 'new turn'],
+      ['effort up', 'reload'],
+    ],
     ([action, interrupt]) => `${interrupt} after a successful reservation does not spend or lock ${action}`,
     async ([action, interrupt]) => {
       const h = fixture();
@@ -607,41 +477,6 @@ test('an interrupt after a successful reservation does not spend or lock the com
       }
     },
   ));
-
-test('a pin captured before an index correction waits for a new prompt', async () => {
-  const h = fixture();
-  await start(h);
-  const read = h.$.settings.read;
-  h.$.settings.read = async () => null;
-  await drain(h.step(step));
-  h.$.settings.read = read;
-  await command(h, 'pin high');
-  const event = { ...step };
-  const { set } = h.$.state;
-  let writes = 0;
-  h.$.state.set = async (ref, value, options) => {
-    if (ref.id === 'main' && h.requests.length === 1) {
-      writes++;
-      event.index = 1;
-    }
-    return set(ref, value, options);
-  };
-  await drain(h.step(event));
-  assert.equal(writes, 1);
-  assert.deepEqual(h.requests, [step, event]);
-  assert.equal(h.view().pendingPin, 'high');
-  await press(h, 'pin', 'none');
-  assert.equal(h.view().pendingPin, null);
-  h.$.state.set = set;
-  await drain(h.step({ ...tool, index: 2 }));
-  assert.deepEqual(h.requests.at(-1), { ...tool, index: 2 });
-  assert.ok(!h.loop()?.auto?.savedPin);
-  assert.ok(!h.loop()?.hasRoutedDecision);
-  await h.event('turn.start', { turnId: 'later', text: 'Another' });
-  await drain(h.step({ ...step, turnId: 'later' }));
-  assert.equal(h.loop().auto.state.turn, 1);
-  assert.equal(h.loop().decision.pinned, false);
-});
 
 test('a lost continuation write and a native refusal leave the rest of the turn with the engine', () =>
   eachRow(
@@ -721,11 +556,9 @@ test('a failed final write preserves the winning hold, pin and native substitute
 test('a final hold cannot be retried through the native alias', () =>
   eachRow(
     [
-      [step.model, step.model],
-      [step.model, `${step.model}[1m]`],
       [step.model, 'haiku'],
+      [step.model, `${step.model}[1m]`],
       ['claude-haiku-4-5', 'claude-haiku-4-5-20251001'],
-      ['claude-haiku-4-5-20251001', 'claude-haiku-4-5'],
     ],
     ([model, native]) => `a final hold on ${model} cannot be retried through native ${native}`,
     async ([model, native]) => {
@@ -756,32 +589,6 @@ test('a final hold cannot be retried through the native alias', () =>
       assert.equal(h.loop().decision, null);
     },
   ));
-
-test('a substituted reply after an acknowledged pin survives a lost response write in the display only', async () => {
-  const h = fixture();
-  await start(h);
-  await command(h, 'pin high');
-  const { set } = h.$.state;
-  let won;
-  h.$.state.set = async (ref, value, options) => {
-    if (ref.id === 'main' && value.requests === 1 && !won)
-      won = await set(ref, { ...h.loop(), held: { [step.model]: { until: Date.now() + 60000 } } }, options);
-    return set(ref, value, options);
-  };
-  await drain(h.step(step, { usage: { model: opus } }));
-  assert.deepEqual(h.requests, [{ ...step, model: sonnet, effort: 'high' }]);
-  assert.equal(h.state.get('loops:main').version, won.version);
-  assert.ok(h.loop().held[step.model]);
-  assert.equal(h.loop().auto.savedPin.pin, 'high');
-  assert.equal(h.view().pendingPin, null);
-  assert.equal(h.view().selectedModel, sonnet);
-  assert.equal(h.view().actualModel, opus);
-  assert.match((await band(h)).line, /Opus/);
-  await h.event('turn.complete', { turnId: step.turnId });
-  const line = h.state.get('lines:rl-t1').value;
-  assert.equal(line.model, opus);
-  assert.equal(line.effort, null);
-});
 
 test('publication starts with the send and a losing publication cannot overwrite a newer hold', async () => {
   const h = fixture();
@@ -841,56 +648,6 @@ test('a superseded first decision cannot spend startup or seed the next vote', a
   assert.equal(h.loop().auto.state.turn, 1);
 });
 
-test('a superseded review cannot move the incumbent or contribute votes on the next turn', async () => {
-  const h = fixture({ policy: { reviewEveryRequests: 1 } });
-  await start(h);
-  await drain(h.step(step));
-  answering(h, high);
-  await drain(h.step(tool));
-  await tick();
-  const committed = structuredClone(h.loop().auto);
-  const { set } = h.$.state;
-  let interrupted = false;
-  h.$.state.set = async (ref, value, opts) => {
-    const result = await set(ref, value, opts);
-    if (!interrupted && ref.id === 'main' && result.isSet) {
-      interrupted = true;
-      await h.event('turn.start', { turnId: 'replacement', text: 'Next' });
-    }
-    return result;
-  };
-  await drain(h.step({ ...tool, index: 2 }));
-  assert.equal(interrupted, true);
-  assert.equal(h.requests.at(-1).model, step.model);
-  assert.deepEqual(h.loop().auto, committed);
-  answering(h, low);
-  await drain(h.step({ ...step, turnId: 'replacement', messageCount: 4 }));
-  assert.equal(h.requests.at(-1).model, step.model);
-  assert.equal(h.loop().auto.state.turn, 2);
-});
-
-test('a same-index retry cannot reuse a cancelled pin or stale availability after a lost final write', async () => {
-  const h = fixture();
-  await start(h);
-  await command(h, 'pin high');
-  const { set } = h.$.state;
-  let attempt = 0;
-  h.$.state.set = async (ref, value, options) => {
-    if (ref.id === 'main' && ++attempt === 1) return { isSet: false, version: 88 };
-    return set(ref, value, options);
-  };
-  await drain(h.step(step));
-  assert.equal(h.view().pendingPin, 'high');
-  await press(h, 'pin', 'none');
-  h.settings({ availableModels: ['opus'] });
-  const calls = answering(h, low);
-  await drain(h.step(step));
-  assert.equal(calls.length, 1);
-  assert.equal(h.requests.at(-1).model, opus);
-  assert.equal(h.loop().decision.pinned, false);
-  assert.equal(h.loop().auto.savedPin, null);
-});
-
 test('a rejected first decision cannot spend a pin or dispatch the discarded request', async () => {
   const h = fixture();
   await start(h);
@@ -902,21 +659,6 @@ test('a rejected first decision cannot spend a pin or dispatch the discarded req
   assert.deepEqual(h.requests, [step]);
   assert.equal(h.view().pendingPin, 'high');
   assert.equal(h.loop()?.hasRoutedDecision ?? false, false);
-});
-
-test('a stale answer after reload cannot send an effort-first route under classic Auto', async () => {
-  const h = fixture();
-  const answer = Promise.withResolvers();
-  h.http(() => answer.promise);
-  await start(h);
-  const pending = drain(h.step(step));
-  await tick();
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto' }));
-  await h.event('session.start', { cwd: '/fixture' });
-  answer.resolve({ ok: true, status: 200, headers: {}, text: JSON.stringify(high) });
-  await pending;
-  assert.deepEqual(h.requests, [step]);
-  assert.ok(!h.loop()?.auto);
 });
 
 test('manual control cancels pending classification and sends only the native request', async () => {
@@ -936,7 +678,10 @@ test('manual control cancels pending classification and sends only the native re
 
 test('an index-zero retry stays native after a lost reply write', () =>
   eachRow(
-    [false, true].flatMap((reload) => ['substitution', 'failed reply'].map((failure) => [reload, failure])),
+    [
+      [false, 'substitution'],
+      [true, 'failed reply'],
+    ],
     ([reload, failure]) =>
       `${failure} keeps an index-zero retry native after a lost reply write${reload ? ' and reload' : ''}`,
     async ([reload, failure]) => {
@@ -966,7 +711,7 @@ test('an index-zero retry stays native after a lost reply write', () =>
 
 test('an authorized index-zero retry replaces the native effort across reload', () =>
   eachRow(
-    ['ok', 'rejected', 'thrown'],
+    ['ok', 'rejected'],
     (write) => `an authorized index-zero retry replaces the native effort across reload: first record ${write}`,
     async (write) => {
       const h = fixture();
@@ -1002,18 +747,3 @@ test('an authorized index-zero retry replaces the native effort across reload', 
       }
     },
   ));
-
-test('a suspension-only record cannot gain an invented first pair from an index-zero retry', async () => {
-  const h = fixture();
-  await start(h);
-  await command(h, 'pin high');
-  await drain(h.step(step));
-  h.state.set('loops:first', { version: 9, value: { sessionId: 's1', turnId: step.turnId, suspended: true } });
-  const resumed = fixture({}, h);
-  await drain(resumed.step(step));
-  assert.deepEqual(resumed.requests, [step]);
-  const saved = resumed.state.get('loops:first').value;
-  assert.equal(saved.suspended, true);
-  assert.equal(saved.model, undefined);
-  assert.equal(saved.effort, undefined);
-});

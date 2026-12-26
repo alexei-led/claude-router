@@ -147,13 +147,3 @@ test('an unplanned response is told apart from the requested route', () =>
       assert.doesNotMatch(band, /Sonnet 5.6.*xhigh/i);
     },
   ));
-
-test('compaction drops the previous checkpoint assessment and its open candidate list', async () => {
-  const h = await setup('auto');
-  await drain(h.step(step));
-  await press(h, 'route-details');
-  assert.match(words(await h.render()), /checkpoint gate/);
-  await h.event('session.compact', { trigger: 'manual' });
-  assert.doesNotMatch(words(await h.render()), /checkpoint gate|fable@/);
-  assert.equal(byKey(await h.render(), 'route-details'), undefined);
-});

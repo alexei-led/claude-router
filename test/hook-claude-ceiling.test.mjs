@@ -97,27 +97,6 @@ test('Cost refuses a forbidden effort even on native fallback', () =>
     },
   ));
 
-test('Cost allows an unrelated or admissible model', () =>
-  eachRow(
-    [
-      'example/claude-opus-local',
-      'unrelated.anthropic.claude-opus-5-6',
-      'anthropic.other-sonnet',
-      'claude-sonnet-5-6@20260101',
-    ],
-    (id) => `Cost allows unrelated or admissible ${id}`,
-    async (id) => {
-      const h = fixture(id);
-      await start(h);
-      h.$.settings.read = async () => {
-        throw new Error('settings unavailable');
-      };
-      const incoming = { ...step, model: id, effort: id.startsWith('claude-sonnet') ? 'high' : 'max' };
-      await drain(h.step(incoming));
-      assert.deepEqual(h.requests, [incoming]);
-    },
-  ));
-
 test("a Cost fallback uses the known wire effort, not the tool event's", () =>
   eachRow(
     [

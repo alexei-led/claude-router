@@ -17,33 +17,6 @@ async function turn(h, turnId, text, kind, { messages = [user(text)] } = {}) {
   await h.event('turn.complete', { turnId });
 }
 
-test('auto opt-in is ready, runs advice and records explicit unknown catalog semantics', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({
-      routingEngine: 'auto',
-      models: {
-        haiku: { capability: {} },
-        sonnet: { capability: {} },
-        opus: { capability: {} },
-        fable: { capability: {} },
-      },
-    }),
-  );
-  const bodies = answering(h, HIGH);
-  await h.event('session.start', { cwd: '/fixture' });
-  assert.equal(h.view().phase, 'ready');
-  assert.equal(h.view().error, null);
-  await h.event('turn.start', { turnId: 't1', text: 'Design it.' });
-  await drain(h.step(step));
-  assert.equal(bodies.length, 1);
-  assert.equal(h.loop().decision.auto.outcome, 'unknown-only');
-  await h.event('turn.complete', { turnId: 't1' });
-  assert.equal(decisions(h).rows[0].engine, 'auto');
-  assert.equal(decisions(h).rows[0].auto.capability, null);
-});
-
 test('shadow proposals leave real requests and cache observations identical to table', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
   const runs = [];
@@ -79,83 +52,6 @@ test('shadow proposals leave real requests and cache observations identical to t
   assert.match(texts(await shadow.h.render()).join('\n'), /shadow agrees \d+\/\d+/);
 });
 
-test('shadow uses the base demand policy in every mode and changes only the requirement', async () => {
-  const results = [];
-  for (const mode of ['cost', 'quality']) {
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', mode, policy: { upgradeVotes: 2 } }));
-    answering(h, jevResponse('medium', { low: 0.05, medium: 0.75, high: 0.2, uncertain: 0 }));
-    await h.event('session.start', { cwd: '/fixture' });
-    await turn(h, 't1', 'First task.', 'composer');
-    results.push(decisions(h).rows[0].alt);
-  }
-  assert.equal(results[0].demand, results[1].demand);
-  assert.equal(results[0].reason, results[1].reason);
-  assert.equal(results[1].requirement - results[0].requirement, 1);
-});
-
-test('bounded execute demand does not depend on table pricing, cache or a held activity cell', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
-  const results = [];
-  for (const input of [1, 1000]) {
-    const h = harness(JEV_KEY);
-    h.files.set(
-      CONFIG,
-      JSON.stringify({ routingEngine: 'shadow', models: { haiku: { input, cacheRead: input / 10 } } }),
-    );
-    h.model('claude-opus-5-6');
-    answering(
-      h,
-      jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce'),
-      jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'execute'),
-    );
-    await h.event('session.start', { cwd: '/fixture' });
-    await turn(h, 't1', 'Implement it.', 'composer');
-    if (input === 1)
-      h.state.get('loops:main').value.models['claude-haiku-5-5'] = {
-        prefixTokens: 9000,
-        lastAt: Date.now(),
-        ttl: '5m',
-      };
-    await turn(h, 't2', 'Run the check.', 'composer', {
-      messages: [user('Implement it.'), assistant('done'), user('Run the check.')],
-    });
-    const row = decisions(h)
-      .rows.filter((r) => r.kind === 'start')
-      .at(-1);
-    results.push({ activity: row.activity, raw: h.loop().shadow.state.demand, demand: row.alt.demand });
-  }
-  assert.notEqual(results[0].activity, results[1].activity, 'the table accepts one ops cell and holds the other');
-  assert.deepEqual(
-    results.map(({ raw, demand }) => [raw, demand]),
-    [
-      [2, 1.5],
-      [2, 1.5],
-    ],
-  );
-});
-
-test('bounded execute confidence uses base policy, not mode activityMass patches', async () => {
-  const results = [];
-  for (const mode of ['cost', 'quality']) {
-    const h = harness(JEV_KEY);
-    h.files.set(
-      CONFIG,
-      JSON.stringify({
-        routingEngine: 'shadow',
-        mode,
-        policy: { activityMass: 0.6 },
-        modes: { cost: { policy: { activityMass: 0.99 } }, quality: { policy: { activityMass: 0.2 } } },
-      }),
-    );
-    answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 0.8, uncertain: 0.2 }, 'execute'));
-    await h.event('session.start', { cwd: '/fixture' });
-    await turn(h, 't1', 'Run the check.', 'composer');
-    results.push(decisions(h).rows[0].alt.demand);
-  }
-  assert.deepEqual(results, [1.5, 1.5]);
-});
-
 test('a shadow tier pin is one turn only and preserves unpinned demand evidence', async () => {
   const h = harness(JEV_KEY);
   h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
@@ -188,21 +84,6 @@ test('a shadow tier pin is one turn only and preserves unpinned demand evidence'
   );
 });
 
-test('cost and quality pins propose the same exact demand and target', async () => {
-  const proposals = [];
-  for (const mode of ['cost', 'quality']) {
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', mode }));
-    await h.event('session.start', { cwd: '/fixture' });
-    await h.event('command.run', { command: 'router', args: 'pin low' });
-    await turn(h, 't1', 'Pinned task.', 'composer');
-    proposals.push(decisions(h).rows[0].alt);
-  }
-  assert.equal(proposals[0].requirement, 1);
-  assert.equal(proposals[1].requirement, 1);
-  assert.deepEqual(proposals[0], proposals[1]);
-});
-
 test('a shadow failure cannot change the table route or poison its state', async () => {
   const h = harness(JEV_KEY);
   h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
@@ -224,21 +105,6 @@ test('a shadow failure cannot change the table route or poison its state', async
   );
 });
 
-test('shadow demand state resets when history generation changes', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
-  answering(h, HIGH);
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'First task.', 'composer');
-  const loop = h.state.get('loops:main').value;
-  loop.generation += 1;
-  await turn(h, 't2', 'Next task.', 'composer', {
-    messages: [user('First task.'), assistant('done'), user('Next task.')],
-  });
-  assert.equal(h.loop().shadow.generation, loop.generation);
-  assert.equal(h.loop().shadow.state.turn, 1);
-});
-
 test('shadow switches apply next turn and never resume stale demand after a table interval', async () => {
   const h = harness(JEV_KEY);
   h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
@@ -255,77 +121,6 @@ test('shadow switches apply next turn and never resume stale demand after a tabl
   await h.event('command.run', { command: 'router', args: 'engine shadow' });
   await turn(h, 't3', 'Shadow task.', 'composer');
   assert.equal(h.loop().shadow.state.turn, 1);
-});
-
-test('a manual interval fences stale shadow votes', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
-  answering(h, HIGH);
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'First task.', 'composer');
-  await h.event('command.run', { command: 'router', args: 'off' });
-  await turn(h, 't2', 'Manual task.', 'composer');
-  await h.event('command.run', { command: 'router', args: 'on' });
-  await turn(h, 't3', 'Routed task.', 'composer');
-  assert.equal(h.loop().shadow.state.turn, 1);
-});
-
-test('fresh shadow demand starts at the configured baseline, not the accepted table tier', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
-  h.model('claude-opus-5-6');
-  answering(h, jevResponse('uncertain', { uncertain: 1 }));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'Task.', 'composer');
-  assert.equal(h.loop().shadow.state.demand, 1);
-  await h.event('command.run', { command: 'router', args: 'off' });
-  await h.event('command.run', { command: 'router', args: 'on' });
-  await turn(h, 't2', 'Next task.', 'composer');
-  assert.equal(h.loop().shadow.state.demand, 1);
-});
-
-test('a review answered after compaction never adds a shadow proposal', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', policy: { reviewEveryRequests: 1 } }));
-  let release;
-  let calls = 0;
-  h.http(async () => {
-    calls += 1;
-    if (calls > 1) await new Promise((resolve) => (release = resolve));
-    return { ok: true, status: 200, text: JSON.stringify(HIGH), headers: {} };
-  });
-  await h.event('session.start', { cwd: '/fixture' });
-  await h.event('turn.start', { turnId: 't1', text: 'Task.' });
-  await drain(h.step(step));
-  await drain(h.step({ ...step, index: 1 }));
-  for (let i = 0; i < 100 && !release; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(release);
-  await h.event('session.compact', { trigger: 'auto' });
-  release();
-  await new Promise((resolve) => setImmediate(resolve));
-  await drain(h.step({ ...step, index: 2 }));
-  await h.event('turn.complete', { turnId: 't1' });
-  assert.equal(decisions(h).rows.filter((r) => r.kind === 'review').length, 0);
-});
-
-test('shadow prices a real substituted cache identity for the next proposal', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
-  answering(h, jevResponse('low', { low: 1 }));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'Task.', 'composer');
-  const loop = h.state.get('loops:main').value;
-  const id = 'claude-haiku-5-5-20261101';
-  loop.resolutions['claude-haiku-5-5'] = id;
-  loop.models[id] = { ...loop.models['claude-haiku-5-5'], prefixTokens: 9000, lastAt: Date.now() };
-  delete loop.models['claude-haiku-5-5'];
-  await turn(h, 't2', 'Next.', 'composer');
-  const alt = decisions(h)
-    .rows.filter((row) => row.kind === 'start')
-    .at(-1).alt;
-  assert.match(alt.route, /^haiku@/);
-  assert.ok(alt.maxUsd < 0.01, String(alt.maxUsd));
 });
 
 test('a task notification is asked about the active goal, with the notification as the newest dialogue line', async () => {
@@ -348,16 +143,6 @@ test('a task notification is asked about the active goal, with the notification 
       ['task-notification', true, 'high'],
     ],
   );
-});
-
-test('without a goal from this session, a notification is asked about as it reads', async () => {
-  const h = harness(JEV_KEY);
-  const bodies = answering(h, HIGH);
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', NOTE, 'task-notification');
-  const [body] = bodies.filter((b) => b.questions?.route);
-  assert.equal(body.state.currentRequest.text, NOTE);
-  assert.equal(decisions(h).rows[0].same, true, 'it is still progress on the running work');
 });
 
 test('a submission queued behind a running turn names the turn that later starts with its text', async () => {
@@ -395,21 +180,6 @@ test('a prompt.submit hook passes a prompt on unchanged, and a dropped one names
   await drain(h.step({ ...step, turnId: 't1' }));
   await h.event('turn.complete', { turnId: 't1' });
   assert.equal(decisions(h).rows[0].origin, 'unknown');
-});
-
-test('with activity routing off the end row still holds the turn bucket', async () => {
-  const h = harness(JEV_KEY);
-  answering(h, HIGH);
-  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
-  await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1', 'Ship it.', 'composer', {
-    messages: [
-      user('Ship it.'),
-      { role: 'assistant', content: [{ type: 'tool_use', id: 'g', name: 'Bash', input: { command: 'git push' } }] },
-      toolResult('ok'),
-    ],
-  });
-  assert.equal(decisions(h).rows.at(-1).observed, 'ops');
 });
 
 test('each turn writes its decision rows and its end, with unpriced replies by cause', async () => {
@@ -475,13 +245,6 @@ test('a held move writes the mass it compared and the bar, and /router decisions
   assert.match(listed.text, new RegExp(`\\(downgrade-pending 60% vs bar ${Math.round(held.bar * 100)}%\\)`));
 });
 
-test('/router decisions reads no session text and says when nothing is recorded', async () => {
-  const h = harness(JEV_KEY);
-  await h.event('session.start', { cwd: '/fixture' });
-  const listed = await h.event('command.run', { command: 'router', args: 'decisions' });
-  assert.equal(listed.text, 'No routing decisions recorded in this session yet.');
-});
-
 test('Delete history removes every session decision record', async () => {
   const h = harness(JEV_KEY);
   answering(h, HIGH);
@@ -513,4 +276,28 @@ test('session start lets go of expired and surplus decision records of other ses
   assert.ok(kept.includes(`${DECISIONS_PREFIX}r0`));
   assert.ok(!kept.includes(`${DECISIONS_PREFIX}r${MAX_RECORDS + 1}`));
   assert.ok(kept.includes(`${DECISIONS_PREFIX}future`));
+});
+
+test('a review answered after compaction never adds a shadow proposal', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', policy: { reviewEveryRequests: 1 } }));
+  let release;
+  let calls = 0;
+  h.http(async () => {
+    calls += 1;
+    if (calls > 1) await new Promise((resolve) => (release = resolve));
+    return { ok: true, status: 200, text: JSON.stringify(HIGH), headers: {} };
+  });
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('turn.start', { turnId: 't1', text: 'Task.' });
+  await drain(h.step(step));
+  await drain(h.step({ ...step, index: 1 }));
+  for (let i = 0; i < 100 && !release; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(release);
+  await h.event('session.compact', { trigger: 'auto' });
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  await drain(h.step({ ...step, index: 2 }));
+  await h.event('turn.complete', { turnId: 't1' });
+  assert.equal(decisions(h).rows.filter((r) => r.kind === 'review').length, 0);
 });

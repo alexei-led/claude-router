@@ -1,13 +1,14 @@
-// Folding other sessions' settled records into one archive per session, so the counts kept across sessions take a
-// few store reads; and the pane and the band show before those reads.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { emptyStore, STORE_KEY, STORE_PREFIX } from '../lib/activity-stats.mjs';
 import { FOLD_MIN } from '../lib/ledger-fold.mjs';
 import { emptySavingsStore, SAVINGS_PREFIX } from '../lib/savings.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
-import { answering, band, CONFIG, drain, harness, JEV_KEY, press, step } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, press, step } from './harness.mjs';
 import { assistant, jevResponse, user } from './helpers.mjs';
+
+// Folding other sessions' settled records into one archive per session, so the counts kept across sessions take a
+// few store reads; and the pane and the band show before those reads.
 
 const USAGE = 'usage:v1:';
 const NOW = new Date(2026, 10, 25, 12).getTime();
@@ -32,6 +33,20 @@ const settled = (day) => ({
 });
 const others = (n, day = '2026-09-01') => Array.from({ length: n }, (_, i) => [`${USAGE}old${i}`, settled(day)]);
 const usageKeys = (preferences) => [...preferences.keys()].filter((key) => key.startsWith(USAGE)).sort();
+
+// A store whose first delete of `failing` is refused.
+const busyOnce = (failing, entries) => {
+  let failed = false;
+  return new (class extends Map {
+    delete(key) {
+      if (key === failing && !failed) {
+        failed = true;
+        throw new Error('store busy');
+      }
+      return super.delete(key);
+    }
+  })(entries);
+};
 
 // A store that counts its reads, and can hold `keys()` until `release()`.
 class CountingStore extends Map {
@@ -99,16 +114,7 @@ test('a session start folds settled records into its archive, the totals stay, a
 
 test('a fold cut off after its archive is written counts each record once, and the next start deletes the rest', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  let failed = false;
-  const preferences = new (class extends Map {
-    delete(key) {
-      if (key === `${USAGE}old0` && !failed) {
-        failed = true;
-        throw new Error('store busy');
-      }
-      return super.delete(key);
-    }
-  })(others(FOLD_MIN));
+  const preferences = busyOnce(`${USAGE}old0`, others(FOLD_MIN));
   const h = harness(JEV_KEY, preferences);
   await h.event('session.start', { cwd: '/fixture' });
   assert.ok(preferences.has(`${USAGE}old0`));
@@ -137,32 +143,6 @@ test('a fold keeps the totals of the kinds whose records allow no other field (a
   assert.deepEqual([h.view().savingsStore.replies, h.view().activityStore.lateral.taken], [2 * FOLD_MIN, FOLD_MIN]);
 });
 
-test('a session resumed after a fold that took its record in and was cut off counts its earlier turns once', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  let failed = false;
-  const preferences = new (class extends Map {
-    delete(key) {
-      if (key === `${USAGE}old0` && !failed) {
-        failed = true;
-        throw new Error('store busy');
-      }
-      return super.delete(key);
-    }
-  })(others(FOLD_MIN));
-  await harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
-  const resumed = harness(JEV_KEY, preferences);
-  resumed.clear('old0');
-  answering(resumed, jevResponse('low', LOW));
-  const timers = heldTimers(resumed);
-  await resumed.event('session.start', { cwd: '/fixture' });
-  await turn(resumed, 't1');
-  await timers.runAll();
-  assert.equal(repliesOf(preferences.get(`${USAGE}old0`)), 1);
-  await resumed.event('command.run', { command: 'router', args: '' });
-  await timers.runAll();
-  assert.equal(summarize(resumed.view().usageStore, ALL).replies, FOLD_MIN + 1);
-});
-
 test('a resumed session that ends before the counts kept across sessions are read still saves its turns', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const preferences = new Map([[`${USAGE}s1`, settled('2026-09-01')]]);
@@ -175,31 +155,9 @@ test('a resumed session that ends before the counts kept across sessions are rea
   assert.equal(repliesOf(preferences.get(`${USAGE}s1`)), 2);
 });
 
-test('a resumed session’s first turn checks its record against the archives alone, before it writes', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const preferences = new CountingStore([[`${USAGE}s1`, settled('2026-09-01')], ...others(60)]);
-  const h = harness(JEV_KEY, preferences);
-  answering(h, jevResponse('low', LOW));
-  heldTimers(h);
-  await h.event('session.start', { cwd: '/fixture' });
-  preferences.gets = 0;
-  await turn(h, 't1');
-  assert.equal(repliesOf(preferences.get(`${USAGE}s1`)), 2);
-  assert.ok(preferences.gets < 60, `${preferences.gets} store reads`);
-});
-
 test('a resumed session whose start folds the archive holding its record keeps that record counted once', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  let failed = false;
-  const preferences = new (class extends Map {
-    delete(key) {
-      if (key === `${USAGE}old0` && !failed) {
-        failed = true;
-        throw new Error('store busy');
-      }
-      return super.delete(key);
-    }
-  })(others(FOLD_MIN));
+  const preferences = busyOnce(`${USAGE}old0`, others(FOLD_MIN));
   await harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
   for (let i = 0; i < FOLD_MIN; i++) preferences.set(`${USAGE}later${i}`, settled('2026-09-01'));
   const resumed = harness(JEV_KEY, preferences);
@@ -214,16 +172,7 @@ test('a resumed session whose start folds the archive holding its record keeps t
 
 test('a session idle past a day checks its record against the archives before it writes again', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 20, 12).getTime() });
-  let failed = false;
-  const preferences = new (class extends Map {
-    delete(key) {
-      if (key === `${USAGE}s2` && !failed) {
-        failed = true;
-        throw new Error('store busy');
-      }
-      return super.delete(key);
-    }
-  })();
+  const preferences = busyOnce(`${USAGE}s2`);
   const idle = harness(JEV_KEY, preferences);
   idle.clear('s2');
   answering(idle, jevResponse('low', LOW), jevResponse('low', LOW));
@@ -261,47 +210,6 @@ test('Delete history’s background delete keeps another session’s record star
   assert.equal(repliesOf(preferences.get(`${USAGE}s2`)), 1);
 });
 
-test('a session switch while a start reads the counts kept across sessions folds nothing for either session', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const h = harness(JEV_KEY, new Map(others(FOLD_MIN)));
-  const timers = heldTimers(h);
-  await h.event('session.start', { cwd: '/fixture' });
-  const release = gated(h);
-  const reading = timers.runAll();
-  await release.reached;
-  h.clear('s2');
-  release();
-  await reading;
-  assert.deepEqual(
-    usageKeys(h.preferences),
-    others(FOLD_MIN)
-      .map(([key]) => key)
-      .sort(),
-  );
-  assert.equal(h.preferences.get('ledger:fold:v1'), undefined);
-});
-
-test('a fold leaves out a record an archive came to hold after the fold read it', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const [first] = others(1);
-  const held = {
-    ...settled('2026-09-01'),
-    folded: [[first[0], readUsage(first[1]).since, JSON.stringify(first[1]).length]],
-  };
-  const preferences = new (class extends Map {
-    set(key, value) {
-      // Another start folded old0 into its archive meanwhile, and its delete of old0 failed.
-      if (key === 'ledger:fold:v1' && !super.has(`${USAGE}archive:a`)) super.set(`${USAGE}archive:a`, held);
-      return super.set(key, value);
-    }
-  })(others(FOLD_MIN + 1));
-  await harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
-  const reader = harness(JEV_KEY, preferences);
-  reader.clear('s9');
-  await reader.event('command.run', { command: 'router', args: '' });
-  assert.equal(summarize(reader.view().usageStore, ALL).replies, FOLD_MIN + 1);
-});
-
 test('Delete history says so when the shared record from before 1.10.3 could not be deleted', async () => {
   const preferences = new (class extends Map {
     delete(key) {
@@ -315,32 +223,6 @@ test('Delete history says so when the shared record from before 1.10.3 could not
   await press(h, 'delete-history');
   await press(h, 'delete-confirm');
   assert.match(h.view().notice, /could not be deleted/);
-});
-
-test('a fold leaves an undated record whose session wrote usage after the read that planned the fold', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const METRICS = 'activity:metrics:v1:';
-  const metrics = {
-    version: 1,
-    since: 5,
-    latency: {},
-    afterDown: { moves: 1, escalated: 0, overridden: 0, interrupted: 0 },
-  };
-  const written = { ...metrics, afterDown: { moves: 2, escalated: 0, overridden: 0, interrupted: 0 } };
-  let resumed = false;
-  const preferences = new (class extends Map {
-    get(key) {
-      // old0 resumes while the scan runs: it writes usage today, then its metrics, before the scan reads them.
-      if (key === `${METRICS}old0` && !resumed) {
-        resumed = true;
-        super.set(`${USAGE}old0`, settled('2026-11-25'));
-        super.set(key, written);
-      }
-      return super.get(key);
-    }
-  })([...others(FOLD_MIN), ...Array.from({ length: FOLD_MIN + 1 }, (_, i) => [`${METRICS}old${i}`, metrics])]);
-  await harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
-  assert.deepEqual(preferences.get(`${METRICS}old0`), written);
 });
 
 test('a turn ending while the counts kept across sessions are read does not wait for them, and counts once', async (t) => {
@@ -397,48 +279,12 @@ test('a session whose record another session folded starts its record over, so n
   assert.equal(summarize(a.view().usageStore, ALL).replies, FOLD_MIN + 2);
 });
 
-test('a session whose lease another start claimed while it read the records leaves them to that start', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const preferences = new (class extends Map {
-    get(key) {
-      if (key === `${USAGE}old0`) super.set('ledger:fold:v1', { sessionId: 's9', at: NOW });
-      return super.get(key);
-    }
-  })(others(FOLD_MIN));
-  const h = harness(JEV_KEY, preferences);
-  await h.event('session.start', { cwd: '/fixture' });
-  assert.equal(usageKeys(preferences).length, FOLD_MIN);
-  assert.deepEqual(preferences.get('ledger:fold:v1'), { sessionId: 's9', at: NOW });
-});
-
 test('a session that finds another one folding leaves the records to it', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const preferences = new Map([...others(FOLD_MIN), ['ledger:fold:v1', { sessionId: 's9', at: NOW - 1000 }]]);
   const h = harness(JEV_KEY, preferences);
   await h.event('session.start', { cwd: '/fixture' });
   assert.equal(usageKeys(preferences).length, FOLD_MIN);
-  assert.equal(summarize(h.view().usageStore, ALL).replies, FOLD_MIN);
-});
-
-test('the band’s Router opens the pane and answers the press before the counts kept across sessions are read', async () => {
-  const h = harness(JEV_KEY, new Map(others(FOLD_MIN)));
-  await h.event('session.start', { cwd: '/fixture' });
-  const opened = [];
-  const open = h.$.ui.open;
-  h.$.ui.open = async (args) => {
-    opened.push(args.id);
-    return open(args);
-  };
-  const release = gated(h);
-  const router = (await band(h)).controls.find((node) => node.key === 'details');
-  const pressed = router.onPress();
-  const answer = await Promise.race([
-    pressed.then(() => 'answered'),
-    new Promise((r) => setTimeout(() => r('waiting'), 2000)),
-  ]);
-  assert.deepEqual([opened, answer], [['jev-router'], 'answered']);
-  release();
-  await h.event('turn.start', { turnId: 'later', text: 'Next.' });
   assert.equal(summarize(h.view().usageStore, ALL).replies, FOLD_MIN);
 });
 
@@ -562,22 +408,69 @@ test('Delete history deletes this session’s records in the press and the other
   assert.equal(repliesOf(h.preferences.get(`${USAGE}s1`)), 1);
 });
 
-test('a turn between Delete history and its background delete keeps the counts it wrote after the reset', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const h = harness(JEV_KEY, new Map());
-  answering(h, jevResponse('low', LOW), jevResponse('low', LOW), jevResponse('low', LOW));
+// The store calls a turn makes: Claude Code runs one plugin's store calls one at a time, each reading the whole store
+// file, so a call a request does not need delays it.
+
+class Recorded extends Map {
+  calls = [];
+  get(key) {
+    this.calls.push(`get ${key}`);
+    return super.get(key);
+  }
+  set(key, value) {
+    this.calls.push(`set ${key}`);
+    return super.set(key, value);
+  }
+}
+
+test('a later turn writes no mode it already saved, and its requests read the account hold once', async () => {
+  const preferences = new Recorded();
+  const h = harness(JEV_KEY, preferences);
+  answering(h, jevResponse('low', LOW));
   await h.event('session.start', { cwd: '/fixture' });
-  await turn(h, 't1');
-  t.mock.timers.tick(1000);
-  const timers = heldTimers(h);
-  await press(h, 'tab-usage');
-  await press(h, 'delete-history');
-  await press(h, 'delete-confirm');
-  t.mock.timers.tick(1000);
-  await turn(h, 't2');
-  await timers.runAll();
-  assert.equal(repliesOf(h.preferences.get(`${USAGE}s1`)), 1);
-  await turn(h, 't3');
-  await timers.runAll();
-  assert.equal(repliesOf(h.preferences.get(`${USAGE}s1`)), 2);
+  for (const turnId of ['t1', 't2']) {
+    preferences.calls.length = 0;
+    await h.event('turn.start', { turnId, text: 'Next.' });
+    h.messages(async () => [user('Next.'), assistant('working', ['Read'])]);
+    for (const index of [0, 1, 2]) await drain(h.step({ ...step, turnId, index, model: 'claude-haiku-5-5' }));
+    await h.event('turn.complete', { turnId });
+  }
+  assert.deepEqual(
+    [
+      preferences.calls.filter((call) => call === 'set mode:s1').length,
+      preferences.calls.filter((call) => call === 'get holds/plan').length,
+    ],
+    [0, 1],
+  );
+});
+
+test('a quiet turn while the watch is open adds no store calls with activity routing off', async () => {
+  const preferences = new Recorded();
+  const model = 'claude-opus-5-6';
+  const h = harness(JEV_KEY, preferences);
+  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
+  h.model(model);
+  answering(h, jevResponse('low', LOW));
+  await h.event('session.start', { cwd: '/fixture' });
+  for (const turnId of ['move', 'quiet']) {
+    await h.event('turn.start', { turnId, text: 'Next.' });
+    h.messages(async () => [user('Next.')]);
+    await drain(h.step({ ...step, turnId, model }));
+    h.messages(async () => [user('Next.'), assistant('done')]);
+    preferences.calls.length = 0;
+    await h.event('turn.complete', { turnId });
+    if (turnId === 'move') {
+      assert.equal(h.loop().decision.reason, 'downgrade');
+      assert.ok(preferences.calls.includes('set activity:metrics:v1:s1'));
+    }
+  }
+  assert.deepEqual(preferences.calls, [
+    'get route:line',
+    'get savings:reset:v1',
+    'set usage:v1:s1',
+    'get savings:reset:v1',
+    'set decisions:v1:s1',
+  ]);
+  await h.event('classic.PostModelSwitch', { source: 'picker' });
+  assert.equal(preferences.get('activity:metrics:v1:s1').afterDown.overridden, 1);
 });

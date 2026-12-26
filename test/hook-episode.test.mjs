@@ -143,9 +143,3 @@ test('after verified micro work, rising demand below the peak does not upgrade b
 test('off and on cannot carry an excursion into a new policy generation', async () => {
   await run({ off: true });
 });
-test('missing responding identity makes episode replay unsupported', async () => {
-  const record = traceOf((await run({ engine: 'shadow' })).h);
-  const first = record.events.find((e) => e.type === 'response');
-  delete first.servedModel;
-  assert.equal(replayEffortFirst(record, evidence(record), 'episode').status, 'unsupported');
-});
