@@ -92,6 +92,21 @@ test('a rebound below the episode peak cannot send a cheaper return through the 
   assert.equal(proposal.move.route.model, 'opus');
 });
 
+// The return filters the whole catalog itself, so it has its own `max` and Fable guard.
+for (const [name, routes, expected] of [
+  ['is not taken into a max nobody wrote', {}, 'opus'],
+  ['is taken into a written max route', { low: { model: 'sonnet', effort: 'max' } }, 'sonnet'],
+])
+  test(`an episode return ${name}`, () => {
+    const input = fixture();
+    const models = {
+      ...input.config.models,
+      sonnet: { ...input.config.models.sonnet, capability: { low: 0, max: 1 } },
+    };
+    const cfg = { ...input.config, models, routes: { ...input.config.routes, ...routes } };
+    assert.equal(proposeAutoRoute({ ...input, config: cfg }).move.route.model, expected);
+  });
+
 for (const [testCase, patch] of Object.entries({
   'no fresh checkpoint': { downAllowed: false },
   'activity shortcut only': { verified: false },

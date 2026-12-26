@@ -134,7 +134,11 @@ test('classic Auto can escalate from unrated Sonnet high to stronger Opus at a l
 
 for (const [name, autoPolicy, options] of [
   ['classic', 'classic', {}],
-  ['classic, with a stronger model', 'classic', { models: ratedMax, available: ['opus', 'fable'] }],
+  [
+    'classic, with a stronger model',
+    'classic',
+    { models: ratedMax, available: ['opus', 'fable'], routes: wrote('xhigh') },
+  ],
   ['episode', 'episode', {}],
 ])
   test(`replay makes the same choice as live Auto after a repeated failure: ${name}`, async () => {
