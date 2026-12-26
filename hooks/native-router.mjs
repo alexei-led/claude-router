@@ -148,6 +148,7 @@ import {
   holdCause,
   holdModel,
   isActive,
+  localFailure,
   planAccountsOf,
   probeFailed,
   readHold,
@@ -335,7 +336,7 @@ async function getMany($, keys) {
  * @property {{ record: TraceRecord, bytes: number } | null} [measuredRecord] `record`'s stored bytes
  */
 
-/** A main turn an API error ended, with the count of re-runs it belongs to. @typedef {{ turnId: string, model: string, cause: string, reruns: { count: number } }} FailedTurn */
+/** A main turn an API error ended, with the count of re-runs it belongs to. @typedef {{ turnId: string, model: string, cause: string, interrupted?: boolean, reruns: { count: number } }} FailedTurn */
 
 // Everything the hooks change between events, in one object `register()` creates and passes to its helpers. Module
 // variables, not $.state: a reload starts them over, and the view is written through to $.state as it changes.
@@ -6990,7 +6991,8 @@ async function settleFailedConsult($, router, failed) {
 // retry-after. The failure goes into the turn's decision rows with what Claude Code gave and the plan's readings, then
 // classifies (classifyFailure) and holds: an error that is the model's holds the model the last request ran, which can
 // be a stand-in, out of routing for a while in the loop; a used-up quota holds its account in $.store, where every
-// session and restart sees it (lib/failover.mjs). Every engine holds: table and shadow stand a stand-in in for the held
+// session and restart sees it (lib/failover.mjs). A failure of this machine or its network holds nothing (localFailure).
+// Every engine holds: table and shadow stand a stand-in in for the held
 // route, auto excludes the held model from its candidates. `failedRequest` names the model and the main turn as the
 // failure found them (failedRequestOf). An agent's failure holds its model too, but belongs to the agent's turn: the
 // main turn's decision rows are not where its evidence goes.
@@ -7007,16 +7009,19 @@ async function holdFailedModel($, router, e, failedRequest) {
     const account = accountOfModel(config, model);
     // Some failures, a spend cap among them, carry no error_details: only the synthetic message names the cause.
     const details = [e.error_details, e.last_assistant_message].find((text) => typeof text === 'string' && text !== '');
-    const failure = classifyFailure({
-      error: e.error,
-      details,
-      limits,
-      billing: billingOf(config, usage),
-      planAccounts: planAccountsOf(config),
-      account,
-      accounts: config.accounts,
-      now,
-    });
+    const local = localFailure(e.error, [e.error_details, e.last_assistant_message]);
+    const failure = local
+      ? /** @type {const} */ ({ kind: null, scope: 'model', until: null })
+      : classifyFailure({
+          error: e.error,
+          details,
+          limits,
+          billing: billingOf(config, usage),
+          planAccounts: planAccountsOf(config),
+          account,
+          accounts: config.accounts,
+          now,
+        });
     const held =
       failure.kind === null
         ? null
@@ -7025,8 +7030,9 @@ async function holdFailedModel($, router, e, failedRequest) {
           );
     if (held) await updateView($, router, { holds: await holdsAfter($, router, held.models) });
     if (agent || turnId === null) return;
-    if (held?.hold) {
-      const failed = { turnId, model, cause: holdCause(held.hold), reruns: router.reruns };
+    if (held?.hold || local === 'interrupted') {
+      const cause = held?.hold ? holdCause(held.hold) : 'connection interrupted';
+      const failed = { turnId, model, cause, interrupted: local === 'interrupted', reruns: router.reruns };
       // turn.complete came first. A StopFailure hook may not submit a prompt (it would wait on the turn), so a timer does.
       if (router.erroredTurn === turnId) {
         router.erroredTurn = null;
@@ -7302,8 +7308,8 @@ async function completeFailedTurn($, router, e) {
   router.erroredTurn = e.turnId;
 }
 
-// A main turn that an API error ended, after the router held its cause, is run again as a new prompt, so the work goes on
-// without the person; at most MAX_RERUNS in a row, as a task that fails on every model would never stop.
+// A main turn that an API error ended, after the router held its cause or a sleep or dropped connection cut it off, is
+// run again as a new prompt, so the work goes on without the person; at most MAX_RERUNS in a row, as a task that fails on every model would never stop.
 /** @param {FailedTurn} failed */
 async function rerunTurn($, router, failed) {
   const { reruns } = failed;
@@ -7313,8 +7319,10 @@ async function rerunTurn($, router, failed) {
     return;
   }
   reruns.count += 1;
-  $.ui.toast(`Retrying on another model: ${failed.cause}`);
-  const text = `The last request failed on ${modelName(failed.model)} (${failed.cause}), so the router held it out of routing. Continue the task from where it stopped.`;
+  $.ui.toast(failed.interrupted ? `Retrying: ${failed.cause}` : `Retrying on another model: ${failed.cause}`);
+  const text = failed.interrupted
+    ? 'The last request was cut off: the computer slept or the connection dropped. Continue the task from where it stopped.'
+    : `The last request failed on ${modelName(failed.model)} (${failed.cause}), so the router held it out of routing. Continue the task from where it stopped.`;
   // Not awaited: it resolves when the queued turn starts, which waits for this turn.complete to return.
   $.prompt.submit({ text }).catch((error) => {
     // Nothing was queued, so it does not count.

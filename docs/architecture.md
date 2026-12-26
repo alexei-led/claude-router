@@ -578,7 +578,7 @@ The next advised turn starts from the session model.
 | `availability` | `model_not_found` | Model | 60 minutes |
 
 - An `availability` hold doubles with each failed retry, up to 60 minutes. A reply from the model ends the streak.
-- Other errors hold nothing, because another model does not help.
+- Other errors hold nothing, because another model does not help. So does a `server_error` whose text shows a sleep, a lost or refused connection, DNS or TLS (`localFailure` in `lib/failover.mjs`).
 - A text that names a plan window is never read as a spend limit.
 - A model hold lives in `loop.held`. An account hold lives in `$.store`, so every session sees it from its next turn.
 - A reply from a held account ends its hold.
@@ -591,7 +591,7 @@ Every engine writes holds. `table` and `shadow` replace a held route with the fi
 
 **Second request.** With `table` and `shadow`, a step is sent once more if its model was on probation and no reply came. Probation means that a probe was due or an `availability` hold ended with no reply since. The second request goes to a stand-in that fits. A step does not see why a request failed, so any other failure ends the turn.
 
-**Re-run.** If an API error ended a main turn and something is held, Router submits a new prompt that continues the task. It needs an unheld, compatible model. It stops after two in a row. `StopFailure` and `turn.complete` arrive in either order, so the second one starts the re-run.
+**Re-run.** If an API error ended a main turn and something is held, or a sleep or lost connection cut it off, Router submits a new prompt that continues the task. It needs an unheld, compatible model. It stops after two in a row. `StopFailure` and `turn.complete` arrive in either order, so the second one starts the re-run.
 
 [When a model fails](user-guide.md#when-a-model-fails) describes what the user sees. [Accounts and fallback chains](configuration.md#accounts-and-fallback-chains) has the settings.
 
