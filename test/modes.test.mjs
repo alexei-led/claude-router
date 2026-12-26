@@ -11,8 +11,7 @@ test('the built-in routes in every mode, tier and activity', () => {
   const config = loadConfig();
   const cases = [
     // [tier, activities, balanced, cost, quality]
-    ['high', [...PLAIN, ...ENGINEERING], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'max')],
-    ['high', ['ops'], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'max')],
+    ['high', [...PLAIN, ...ENGINEERING, 'ops'], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'xhigh')],
     ['medium', PLAIN, r('opus', 'medium'), r('haiku', 'high'), r('opus', 'high')],
     ['medium', ENGINEERING, r('opus', 'medium'), r('sonnet', 'high'), r('opus', 'high')],
     ['medium', ['ops'], r('haiku', 'high'), r('haiku', 'medium'), r('haiku', 'xhigh')],

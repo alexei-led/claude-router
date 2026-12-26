@@ -11,6 +11,7 @@ import {
 } from '../lib/auto-engine.mjs';
 import { loadConfig, TIERS } from '../lib/config.mjs';
 import * as costs from '../lib/cost.mjs';
+import { modeRoute } from '../lib/modes.mjs';
 import { advice, T0 } from './helpers.mjs';
 
 const route = (model, effort = null) => ({ model, effort });
@@ -1199,12 +1200,12 @@ test('escalation searches stronger requests NOW, never a cheaper weaker adequate
 });
 
 for (const [name, strength, effort, expected] of [
-  ['a weaker model is not tried, even at a higher effort', 1, 'max', 'escalation-exhausted'],
+  ['a weaker model is not tried, even at a higher effort', 1, 'xhigh', 'escalation-exhausted'],
   ['an equal model is not tried at a lower effort', 2, 'low', 'escalation-exhausted'],
-  ['an equal model is tried at a higher effort', 2, 'max', 'escalation-unknown'],
+  ['an equal model is tried at a higher effort', 2, 'xhigh', 'escalation-unknown'],
   ['a stronger model is not tried at a lower effort', 3, 'low', 'escalation-exhausted'],
   ['a stronger model is tried at the same effort', 3, 'high', 'escalation-unknown'],
-  ['a stronger model is tried at a higher effort', 3, 'max', 'escalation-unknown'],
+  ['a stronger model is tried at a higher effort', 3, 'xhigh', 'escalation-unknown'],
   ['a model without a strength is not tried at a lower effort', undefined, 'low', 'escalation-exhausted'],
   ['a model without a strength is tried at the same effort', undefined, 'high', 'escalation-unknown'],
 ])
@@ -1906,3 +1907,44 @@ test('the return rule holds a downgrade from a warm explicit cache; shadow moves
   // A move both would make leaves nothing to record.
   assert.equal(decided('shadow', 0.95).evidence.returnRule, undefined);
 });
+
+// [model id, Auto's effort at demand 3, the effort `quality` moves an xhigh route to]. GLM, Kimi and DeepSeek offer only
+// low, high and max, so their max is an ordinary level; the id says so, not the alias.
+for (const [id, auto, quality] of [
+  ['claude-opus-5-6', 'xhigh', 'xhigh'],
+  ['gpt-6.2-sol', 'xhigh', 'xhigh'],
+  ['MiniMax-M4[1m]', 'xhigh', 'xhigh'],
+  ['deepseek-flash[1m]', 'max', 'max'],
+  ['glm-5.4[1m]', 'max', 'max'],
+  ['hf:zai-org/GLM-5.3', 'max', 'max'],
+  ['moonshotai/Kimi-K3.1-Pro', 'max', 'max'],
+])
+  test(`${id} at demand 3 runs ${auto} in Auto and ${quality} in quality mode`, () => {
+    const cfg = config(
+      { a: model(null, 1, { efforts: ['xhigh', 'max'], capability: { xhigh: 2.5, max: 3 } }) },
+      { activities: {}, routes: Object.fromEntries(TIERS.map((tier) => [tier, route('a', 'xhigh')])) },
+    );
+    cfg.models.a.id = id;
+    assert.equal(targetFor(cfg, 3, 'balanced', { incumbent: route('a', 'xhigh') }).target.route.effort, auto);
+    assert.equal(modeRoute(cfg, 'quality', 'high').effort, quality);
+  });
+
+const FABLE = 'claude-fable-5-2';
+for (const [name, ids, incumbent, routes, expected] of [
+  ['passes over a better-rated Fable', ['claude-opus-5-6', FABLE], 'a', {}, 'a'],
+  ['takes a Fable route the person wrote', ['claude-opus-5-6', FABLE], 'a', { high: route('b', 'high') }, 'b'],
+  ['keeps the session’s own Fable route', ['claude-opus-5-6', FABLE], 'b', {}, 'b'],
+  ['still routes a profile that lists only Fable', [FABLE, FABLE], 'a', {}, 'b'],
+])
+  test(`Auto ${name}`, () => {
+    const cfg = config(
+      {
+        a: model(null, 1, { efforts: ['high'], capability: { high: 2 } }),
+        b: model(null, 2, { efforts: ['high'], capability: { high: 3 } }),
+      },
+      { routes, activities: {} },
+    );
+    [cfg.models.a.id, cfg.models.b.id] = ids;
+    const { target } = targetFor(cfg, 3, 'balanced', { incumbent: route(incumbent, 'high') });
+    assert.equal(target.route.model, expected);
+  });

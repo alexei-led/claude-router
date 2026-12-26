@@ -41,7 +41,7 @@ test('maxthink runs the top tier’s route although the classifier answered micr
 
 for (const [mode, expected] of [
   ['cost', 'claude-opus-5-6@high'],
-  ['quality', 'claude-opus-5-6@max'],
+  ['quality', 'claude-opus-5-6@xhigh'],
 ])
   test(`maxthink in ${mode} mode runs the top tier’s ${mode} route, unlike a pin`, async () => {
     const h = await routeOf('maxthink fix the flaky test', { config: { mode } });

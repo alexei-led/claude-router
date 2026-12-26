@@ -25,13 +25,21 @@ async function play({
   repeat = false,
   tier = 'high',
   baselineTier,
+  routes,
 }) {
   const h = harness(JEV_KEY);
   h.model(nativeModel);
   h.settings({ availableModels: available });
   h.files.set(
     CONFIG,
-    JSON.stringify({ routingEngine: engine, autoPolicy, baselineTier, models, policy: { reviewEveryRequests: 0 } }),
+    JSON.stringify({
+      routingEngine: engine,
+      autoPolicy,
+      baselineTier,
+      models,
+      routes,
+      policy: { reviewEveryRequests: 0 },
+    }),
   );
   answering(h, jevResponse(tier, { [tier]: 1 }, 0, { code: 1 }, 'produce'));
   const history = [];
@@ -50,8 +58,10 @@ async function play({
 }
 const pairs = (h) => h.requests.map((r) => `${r.model}@${r.effort}`);
 
-// `models` gives Opus max a rating, so that the only unrated routes left are on other models.
+// `ratedMax` gives Opus max a rating, so that the only unrated routes left are on other models. Auto picks Fable only
+// for a route the person wrote.
 const ratedMax = { opus: { capability: { xhigh: 3, max: 3 } } };
+const wrote = (effort) => ({ low: { model: 'fable', effort } });
 for (const [name, options, after] of [
   ['Auto stays with the default model list', { autoPolicy: 'episode' }, `${model}@xhigh`],
   [
@@ -59,15 +69,20 @@ for (const [name, options, after] of [
     { autoPolicy: 'episode', available: ['opus'] },
     `${model}@xhigh`,
   ],
-  ['classic Auto tries a higher effort, not haiku@low', { autoPolicy: 'classic' }, `${model}@max`],
+  ['classic Auto raises neither to max nor to haiku@low', { autoPolicy: 'classic' }, `${model}@xhigh`],
   [
     'classic Auto stays when every unrated route is weaker',
     { autoPolicy: 'classic', models: ratedMax, available: ['opus', 'haiku'] },
     `${model}@xhigh`,
   ],
   [
-    'classic Auto tries a stronger model at the same effort, not at a lower one',
+    'classic Auto does not escalate to a Fable nobody asked for',
     { autoPolicy: 'classic', models: ratedMax, available: ['opus', 'fable'] },
+    `${model}@xhigh`,
+  ],
+  [
+    'classic Auto tries a stronger model at the same effort, not at a lower one',
+    { autoPolicy: 'classic', models: ratedMax, available: ['opus', 'fable'], routes: wrote('xhigh') },
     'claude-fable-5-2@xhigh',
   ],
   [
@@ -76,6 +91,7 @@ for (const [name, options, after] of [
       autoPolicy: 'classic',
       models: { ...ratedMax, fable: { efforts: ['low', 'max'] } },
       available: ['opus', 'fable'],
+      routes: wrote('max'),
     },
     'claude-fable-5-2@max',
   ],
@@ -85,8 +101,9 @@ for (const [name, options, after] of [
     assert.deepEqual(pairs(h), [`${model}@xhigh`, `${model}@xhigh`, after, after]);
   });
 
-test('classic Auto does not drop from unrated Opus max to xhigh on another failure', async () => {
-  const h = await play({ autoPolicy: 'classic', available: ['opus'], repeat: true });
+test('classic Auto does not drop from a max route the person wrote on another failure', async () => {
+  const routes = { low: { model: 'opus', effort: 'max' } };
+  const h = await play({ autoPolicy: 'classic', available: ['opus'], routes, repeat: true });
   assert.deepEqual(pairs(h), [`${model}@xhigh`, `${model}@xhigh`, `${model}@max`, `${model}@max`]);
 });
 

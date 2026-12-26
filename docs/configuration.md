@@ -136,7 +136,7 @@ This runs `low` on Sonnet at the session's effort:
 { "routes": { "low": { "model": "sonnet", "effort": null } } }
 ```
 
-No default route runs Claude Fable 5.2. Its input and output prices are twice those of Opus 5.6. It [requires 30-day data retention](https://platform.claude.com/docs/en/models/fable-5-2/overview). To use it for the hardest work:
+No default route runs Claude Fable 5.2. Its input and output prices are twice those of Opus 5.6. It [requires 30-day data retention](https://platform.claude.com/docs/en/models/fable-5-2/overview). Router [never picks it by itself](routing.md#what-router-never-picks-by-itself). To use it for the hardest work:
 
 ```json
 { "routes": { "high": { "model": "fable", "effort": "high" } } }

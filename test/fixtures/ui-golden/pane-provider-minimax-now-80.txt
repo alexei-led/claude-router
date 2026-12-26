@@ -75,7 +75,7 @@ Box flexDirection="column"
     Box
       Text dimColor=true
         "  Pin tier  "
-      Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ MiniMax·low —"},{"value":"low","label":"▂▄ MiniMax·medium 3%"},{"value":"medium","label":"▂▄▆ MiniMax·high 7%"},{"value":"high","label":"▶ ▂▄▆█ MiniMax·max 88%"}] value="none"
+      Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ MiniMax·low —"},{"value":"low","label":"▂▄ MiniMax·medium 3%"},{"value":"medium","label":"▂▄▆ MiniMax·high 7%"},{"value":"high","label":"▶ ▂▄▆█ MiniMax·high 88%"}] value="none"
     Text dimColor=true
       "    other models: /model, with routing off"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1

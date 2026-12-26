@@ -12,6 +12,9 @@ compares demand to the last accepted demand, not the current route's rating for 
 Smallest deterministic reproduction, using `proposeAutoRoute` in balanced mode with `autoPolicy: "effort-first"`,
 `activityRouting: "on"` and only Opus and Sonnet available:
 
+Since 2.2.0 Auto leaves a Claude `max` out unless a written route names it, so repeat this with `sonnet@xhigh` in place
+of `sonnet@max`.
+
 - Rate `opus@xhigh` as 3 for code and 2 for ops; rate `sonnet@max` as 1 for code and 3 for ops.
 - Start with `opus@xhigh`, demand 3 and accepted demand 3. Give a confident high answer for ops, with history known
   and dwell and downgrade checks allowed.

@@ -44,7 +44,10 @@ test('provider presets replace the Claude catalog, routes and subagent defaults'
     }
     assert.ok(Object.hasOwn(config.models, config.subagents.light));
     assert.ok(Object.hasOwn(config.models, config.subagents.heavy));
-    assert.equal(resolveRoute(config, 'high').effort, provider === 'mimo' ? null : 'max');
+    assert.equal(
+      resolveRoute(config, 'high').effort,
+      provider === 'mimo' ? null : provider === 'minimax' ? 'high' : 'max',
+    );
   }
   assert.equal(Object.keys(loadConfig({ provider: 'deepseek' }).models).length, 1);
 });

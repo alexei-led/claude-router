@@ -407,7 +407,7 @@ Start a prompt with a keyword to move that turn and its tool continuations, with
 - Only the first word counts, in any case, followed by a space, punctuation or nothing. `maxthink: fix the race` works. `please maxthink` and `maxthinking` do nothing.
 - The classifier still answers. The mode and the activity choose the route of the tier the keyword lands on.
 - A keyword skips the switching checks. Context and availability checks still apply, so a held model or a conversation too large for the tier's model sends the turn elsewhere.
-- An effort keyword moves to the next level the model lists. At the top or bottom it stays.
+- An effort keyword moves to the next level the model lists. At the top or bottom it stays. It is your choice, so `morethink` can reach `max`.
 - The next turn routes as if the keyword turn had not run. On a long conversation the switch and the switch back each write the cache again.
 - The router reads a keyword only from a prompt a person or another agent sent. A pin outranks a keyword. The keyword stays in the prompt.
 - The band and the toast name it as the reason: `↑ maxthink`, `↓ nothink`.

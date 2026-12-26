@@ -83,7 +83,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Button key="cell-tier-medium" label=" flash·high" plain=true
     Box flexShrink=0 width=16
-      Button key="cell-tier-high" label=" flash·max" plain=true
+      Button key="cell-tier-high" label=" flash·high" plain=true
   Box
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
@@ -93,7 +93,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-code-low" label=" ·" plain=true
     Box flexShrink=0 width=16
-      Button key="cell-code-medium" label=" flash·max°" plain=true
+      Button dimColor=true key="cell-code-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-code-high" label=" ·" plain=true
   Box
@@ -105,7 +105,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-debug-low" label=" ·" plain=true
     Box flexShrink=0 width=16
-      Button key="cell-debug-medium" label=" flash·max°" plain=true
+      Button dimColor=true key="cell-debug-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-debug-high" label=" ·" plain=true
   Box
@@ -129,7 +129,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-plan-low" label=" ·" plain=true
     Box flexShrink=0 width=16
-      Button key="cell-plan-medium" label=" flash·max°" plain=true
+      Button dimColor=true key="cell-plan-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-plan-high" label=" ·" plain=true
   Box
@@ -141,7 +141,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-review-low" label=" ·" plain=true
     Box flexShrink=0 width=16
-      Button key="cell-review-medium" label=" flash·max°" plain=true
+      Button dimColor=true key="cell-review-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-review-high" label=" ·" plain=true
   Box
@@ -192,6 +192,8 @@ Box flexDirection="column"
     " "
   Text dimColor=true
     "Automatic prefix cache: Router learns its hits from the replies; sharing across efforts is unknown. No cache-write premium."
+  Text color="warning"
+    "! medium and high run the same model and effort: that step changes nothing"
   Button hotkey="r" key="reset-routes" label="Inherit tiers"
   Text dimColor=true
     "A new model ID needs the active file → models: price, window, efforts."

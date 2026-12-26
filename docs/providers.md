@@ -67,7 +67,7 @@ Every built-in profile starts at tier `low`. Each cell is `model alias · effort
 | Anthropic | haiku · medium | haiku · high | opus · medium | opus · xhigh | haiku, sonnet, opus |
 | DeepSeek | flash · low | flash · high | flash · high | flash · max | flash, flash, flash |
 | z.ai | flash · low | flash · high | glm · high | glm · max | flash, glm, glm |
-| MiniMax | flash · low | flash · medium | flash · high | flash · max | flash, flash, flash |
+| MiniMax | flash · low | flash · medium | flash · high | flash · high | flash, flash, flash |
 | MiMo | flash · none | flash · none | pro · none | pro · none | flash, pro, pro |
 | Kimi | k3 · low | k3 · high | k3 · high | k3 · max | k3, k3, k3 |
 
@@ -79,7 +79,7 @@ With activity routing on, these cells replace the base route. Other cells keep i
 | --- | --- | --- | --- |
 | Anthropic | `code`, `debug`, `plan`, `review` | `low` | sonnet · high |
 | Anthropic | `ops` | `medium` | haiku · high |
-| DeepSeek, MiniMax | `code`, `debug`, `plan`, `review` | `medium` | flash · max |
+| DeepSeek | `code`, `debug`, `plan`, `review` | `medium` | flash · max |
 | Kimi | `code`, `debug`, `plan`, `review` | `medium` | k3 · max |
 | z.ai | `code`, `debug`, `plan`, `review` | `medium` | glm · max |
 | z.ai | `ops`, `explore`, `docs` | `medium` | flash · high |
@@ -106,7 +106,7 @@ These routes are starting policies. They are not measured quality or savings. Se
 | MiMo | `pro` | `mimo-v2.6-pro[1m]` | none |
 | Kimi | `k3` | `kimi-k3.1-pro[1m]` | low, high, max |
 
-No default route runs `fable`. MiniMax omits `xhigh` because some Claude Code builds send it as `high`. Use `max` for the deepest setting.
+No default route runs `fable`. MiniMax omits `xhigh` because some Claude Code builds send it as `high`. Its built-in routes stop at `high`: Router [does not pick `max`](routing.md#what-router-never-picks-by-itself) for it. Write a route with `max` to get it. GLM, Kimi and DeepSeek routes use `max`, their deepest setting.
 
 Claude Code's model-slot variables do not change these IDs. To use other models, set their IDs and prices in the profile file. For prices and cache settings, see [Models and prices](configuration.md#models-and-prices) and [Cache behavior](configuration.md#cache-behavior).
 
@@ -147,9 +147,8 @@ Regenerate the tables with `node scripts/provider-matrix.mjs`.
 | --- | --- | --- | --- | --- |
 | micro | base/uncertain, code, debug, explore, plan, review, ops, docs | flash · low | flash · low | flash · low |
 | low | base/uncertain, code, debug, explore, plan, review, ops, docs | flash · low | flash · medium | flash · high |
-| medium | base/uncertain, explore, ops, docs | flash · medium | flash · high | flash · max |
-| medium | code, debug, plan, review | flash · high | flash · max | flash · max |
-| high | base/uncertain, code, debug, explore, plan, review, ops, docs | flash · high | flash · max | flash · max |
+| medium | base/uncertain, code, debug, explore, plan, review, ops, docs | flash · medium | flash · high | flash · high |
+| high | base/uncertain, code, debug, explore, plan, review, ops, docs | flash · medium | flash · high | flash · high |
 
 **mimo**
 

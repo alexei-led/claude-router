@@ -79,7 +79,7 @@ The default is `balanced`. In Auto, the mode changes [capability requirements an
 | --- | --- |
 | `cost` | The tier below, if that model is cheaper per turn: by its cache-read price, or by its input price when its cache is `disabled`. Else one effort level lower. `high` keeps its model and drops one effort level. Never below `low`. |
 | `balanced` | The configured route, unchanged. |
-| `quality` | One effort level higher on the same model. Else the route of the tier above. |
+| `quality` | One effort level higher on the same model. Else the route of the tier above. Never into [`max` that Router may not pick](#what-router-never-picks-by-itself). |
 
 - `micro` turns keep their route in every mode. Only the classifier makes a turn `micro`.
 - An effort moves only to a level the model lists in `models.<alias>.efforts`. A route with a `null` effort has no effort step.
@@ -109,7 +109,7 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 | medium | code, debug, plan, review | Sonnet · high | Opus · medium | Opus · high |
 | medium | explore, docs, uncertain | Haiku · high | Opus · medium | Opus · high |
 | medium | ops | Haiku · medium | Haiku · high | Haiku · xhigh |
-| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · high | Opus · xhigh | Opus · max |
+| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · high | Opus · xhigh | Opus · xhigh |
 | uncertain | code, debug, plan, review | Haiku · high | Sonnet · high | Sonnet · xhigh |
 | uncertain | explore, ops, docs, uncertain | Haiku · medium | Haiku · high | Haiku · high |
 
@@ -130,6 +130,13 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 
 </details>
 <!-- mode-matrix:end -->
+
+## What Router never picks by itself
+
+- **Effort `max`** on Claude, GPT and other models. On Opus 5.6 and Sonnet 5.6 it costs about three times as much as `xhigh` and takes two to three times as long, for 2 to 3 benchmark index points. GLM, Kimi and DeepSeek models are exempt: they offer only `low`, `high` and `max`, so their `max` is an ordinary level, in the built-in routes too. Router reads the family from the model `id`, not from the alias.
+- **Claude Fable**, in `auto` and `shadow`. `table` runs Fable only where a route names it.
+
+Your own choice still wins: a route you wrote that differs from the built-in one, `morethink` or `/router effort up` from `xhigh`, and the route the session already runs. In `auto`, a written route lets Router use that model at that effort. If nothing else could run the turn, for example in a profile that lists only Fable, Router does not apply the rule.
 
 ## Engines
 

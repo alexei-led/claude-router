@@ -111,7 +111,7 @@ test('an uncertain turn after a mode change stays on its tier and moves only thr
   const held = turn(inMode('cost'), loop, { answer: uncertain, at: T0 + 10 });
   assert.deepEqual([ran_(held), held.decision.reason], [`${OPUS}@xhigh`, 'downgrade-held']);
   const quality = turn(inMode('quality'), loop, { answer: uncertain, at: T0 + 10 });
-  assert.equal(ran_(quality), `${OPUS}@max`);
+  assert.equal(ran_(quality), `${OPUS}@xhigh`);
 });
 
 test('where effort splits the cache, the switch tax holds the effort lever after the dwell', () => {

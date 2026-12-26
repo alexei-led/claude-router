@@ -108,7 +108,7 @@ A Now tab row reads `model@effort · capability · billing · labels`. The label
 
 ### Target
 
-`selectTarget` picks from the routes that pass. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
+`selectTarget` picks from the routes that pass, less [what Router never picks by itself](routing.md#what-router-never-picks-by-itself): first Fable, then `max` outside GLM, Kimi and DeepSeek. A pair that a written route names, and the current route, stay. A filter that would leave nothing but what it removes is not applied. These are not hard constraints, so **Candidates** still lists such a route as `eligible`. The requirement is the effective demand plus the mode margin, kept between 0 and 3. The margin is `-costDiscount` in `cost`, 0 in `balanced` and +0.5 in `quality`. A tier pin has no margin.
 
 | Outcome | Selected route |
 | --- | --- |
@@ -177,7 +177,7 @@ The experimental `session` policy builds on effort-first, not goal-first. Table 
 | --- | --- | --- | --- |
 | Cost | Haiku 5.5 high | Demand minus `costDiscount` (0.5 by default) | No Opus or Fable. Haiku and Sonnet through xhigh only |
 | Balanced | Sonnet 5.6 low | Demand | No extra limit |
-| Quality | Sonnet 5.6 high | Demand plus 0.5, then the quality headroom preference | No extra limit |
+| Quality | Sonnet 5.6 high | Demand plus 0.5, then the quality headroom preference | No limit beyond [the ones for every mode](routing.md#what-router-never-picks-by-itself) |
 
 The start is a preference inside the already qualified pool. It applies only to the first routed request in a fresh, Claude-only catalog with an accepted `micro` or `low` answer at or above `upgradeBase`. Hard tasks skip it. A manual prefix, progress report, wire hold, explicit change, pin, recovery, payment preference or missing rating cannot force a discovery choice. Other catalogs use their own eligible routes and prices.
 

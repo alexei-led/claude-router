@@ -53,13 +53,13 @@ test('lazy turn.start loads validated profile and project mode before freezing a
 for (const [mode, effort] of [
   ['cost', 'low'],
   ['balanced', 'high'],
-  ['quality', 'max'],
+  ['quality', 'xhigh'],
 ]) {
   test(`${mode} can start on a rated plan route from an unrated credit effort`, async () => {
     const h = setup({
       mode,
       models: {
-        haiku: { capability: { low: 0.5, high: 1, max: 1.5 } },
+        haiku: { capability: { low: 0.5, high: 1, xhigh: 1.5 } },
         flash: {
           id: 'deepseek-flash[1m]',
           input: 0.3,
@@ -933,7 +933,8 @@ test('failure occurrences escalate strictly stronger and do not repeat for the s
 });
 
 test('exhausted headroom counts only a fresh failure or a later actual escalation', async () => {
-  const h = setup({ baselineTier: 'high' });
+  // Auto picks Fable only for a route the person wrote.
+  const h = setup({ baselineTier: 'high', routes: { low: { model: 'fable', effort: 'xhigh' } } });
   patch(h, (c) => {
     c.models.opus.capability.xhigh = 2.5;
     c.models.opus.capability.max = 2.5;
@@ -1097,6 +1098,7 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
       opus: { billing: 'credits', input: 1, capability: { medium: 2.5 } },
       fable: { billing: 'credits', input: 3000, capability: { medium: 3 } },
     },
+    routes: { micro: { model: 'fable', effort: 'medium' } },
     policy: { cashCapUsd: 2, reviewEveryRequests: 0 },
   });
   h.settings({ availableModels: ['sonnet', 'opus', 'fable'] });
