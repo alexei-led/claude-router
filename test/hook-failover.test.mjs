@@ -188,6 +188,29 @@ test('after a hold auto takes the model back at once and raises its effort on tw
   assert.deepEqual(await sent('t4'), [OPUS, 'xhigh', 'upgrade']);
 });
 
+for (const [name, interrupt] of [
+  ['a compaction', (h) => h.event('session.compact', { trigger: 'auto' })],
+  [
+    'an answer from a Claude Code fallback',
+    async (h) => {
+      await h.event('turn.start', { turnId: 'fallback', text: 'One edit.' });
+      await drain(h.step({ ...step, turnId: 'fallback', model: OPUS }, { usage: { model: 'claude-haiku-5-5' } }));
+      await h.event('turn.complete', { turnId: 'fallback', isAborted: false });
+    },
+  ],
+])
+  test(`auto still takes a held model back after ${name} during the hold`, async (t) => {
+    const h = await started(t, { routingEngine: 'auto' });
+    answering(h, jevResponse('high', { micro: 0, low: 0, medium: 0.03, high: 0.97, uncertain: 0 }));
+    assert.equal((await turn(h, 't1', { error: 'overloaded' })).model, OPUS);
+    const standIn = (await turn(h, 't2')).model;
+    assert.notEqual(standIn, OPUS);
+    await interrupt(h);
+    assert.equal((await turn(h, 't3')).model, standIn);
+    t.mock.timers.tick(5 * 60_000);
+    assert.equal((await turn(h, 't4')).model, OPUS);
+  });
+
 test('a shadow proposal never names the model the table just held out, and the trace records the hold', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'shadow', models: { opus: { capability } } });
