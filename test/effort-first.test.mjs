@@ -131,6 +131,22 @@ test('a wire hold cannot weaken the capability requirement on a model that takes
   assert.deepEqual(proposeAutoRoute(input).move.route, cheap);
 });
 
+for (const [name, update, accepted] of [
+  ['waits while only the hold keeps out a lower adequate effort', () => {}, 3],
+  ['is accepted when no lower effort is rated', ({ config }) => delete config.models.opus.capability.medium, 2],
+  ['is accepted when the lower effort is too weak', ({ config }) => (config.models.opus.capability.medium = 1), 2],
+  ['is accepted in classic Auto', ({ config }) => (config.autoPolicy = 'classic'), 2],
+])
+  test(`a lower demand at a held effort ${name}`, () => {
+    const input = { ...downgrade(), wireHold: { model: 'claude-opus-5-5', effort: 'xhigh' } };
+    input.config.models = { opus: input.config.models.opus };
+    update(input);
+    const result = proposeAutoRoute(input);
+    assert.deepEqual(result.move.route, high);
+    assert.equal(result.demand.level, 2);
+    assert.equal(result.state.routedDemand, accepted);
+  });
+
 test('a second alias cannot qualify the incumbent with a conflicting rating for the same request', () => {
   const input = fixture();
   const { models } = input.config;
@@ -201,3 +217,63 @@ test('a numeric native effort remains retainable even without named efforts', ()
   assert.deepEqual(result.move.route, incumbent);
   assert.equal(result.move.reason, 'same-route');
 });
+
+// A voted drop that waits stays through a decision without evidence for it, unless that decision lowers the effort.
+for (const [name, update, move, accepted] of [
+  ['without advice', (input) => (input.advice = null), 'same-route', 3],
+  ['with an uncertain answer', (input) => (input.advice = advice('uncertain', { uncertain: 1 })), 'same-route', 3],
+  [
+    'during a recovery hold',
+    ({ config, state }) => {
+      config.models.opus.capability = { xhigh: 3 };
+      Object.assign(state, { turn: 2, holdUntilTurn: 5 });
+    },
+    'same-route',
+    3,
+  ],
+  [
+    'that no vote asked for',
+    (input) => {
+      delete input.state.dropWaits;
+      input.advice = null;
+    },
+    'same-route',
+    2,
+  ],
+  [
+    'on a route rated below it',
+    (input) => {
+      input.config.models.opus.capability.xhigh = 2.5;
+      input.advice = null;
+    },
+    'same-route',
+    2.5,
+  ],
+  [
+    'on a reentry at the same effort',
+    (input) => {
+      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['xhigh'], capability: { xhigh: 3 } };
+      Object.assign(input, { advice: null, incumbentOrigin: 'external-fallback' });
+    },
+    'reentry',
+    3,
+  ],
+  [
+    'on a reentry at a lower effort',
+    (input) => {
+      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['high'], capability: { high: 3 } };
+      Object.assign(input, { advice: null, incumbentOrigin: 'external-fallback' });
+    },
+    'reentry',
+    2,
+  ],
+])
+  test(`a waiting drop ${name}`, () => {
+    const input = downgrade();
+    if (move === 'same-route') input.config.models = { opus: input.config.models.opus };
+    input.state = { ...initialAutoState({ demand: 2, routedDemand: 3 }), dropWaits: true };
+    update(input);
+    const result = proposeAutoRoute(input);
+    assert.equal(result.move.reason, move);
+    assert.equal(result.state.routedDemand, accepted);
+  });

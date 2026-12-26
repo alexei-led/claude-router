@@ -15,6 +15,10 @@
 - The transcript shows the whole command again, such as `/router pin high` instead of `/router`.
 - An activity route that changes only the effort no longer counts as a second model: a profile with one model shows its effort mix instead of a savings comparison.
 - A replay of a recorded session no longer picks a stronger route than the session did where an activity is set to **Use tier model**.
+- In `auto` as you pick it in the pane, or with `autoPolicy` set to `effort-first`, `goal-first`, `session` or `episode` (`classic` does not change):
+  - Several hard requests in a row now move to the stronger model even in a long conversation. One hard answer alone still has to justify the cost of the switch.
+  - When the kind of work changes, such as from code to docs, and the running model is rated too low for it, two hard requests in a row now move to a stronger one. Before, Router stayed because the difficulty had not changed.
+  - The effort comes down again after hard work. A tool step, or one failed or unsure classifier answer, could leave it high for the rest of the session.
 - When a text-only model is held out and the conversation has images, Router now uses the `fallbacks` you set for that model and respects `cashCapUsd`, instead of going straight to the strongest model that reads images.
 - Router no longer hands a turn with images to your session's model when that model cannot read them and another one can. This could happen in the middle of a turn and while the classifier was out.
 - In `table`, when the same check fails again and no tier above has a stronger route, Router no longer moves to a cheaper model on the next turns. While the failure is recent, that move waits for a few replies on the model and a checkpoint, such as a passed check.

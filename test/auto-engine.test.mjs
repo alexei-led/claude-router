@@ -14,6 +14,7 @@ import * as costs from '../lib/cost.mjs';
 import { applyEvidenceOverlay } from '../lib/evidence-apply.mjs';
 import { modeRoute } from '../lib/modes.mjs';
 import { advice, T0 } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const route = (model, effort = null) => ({ model, effort });
 function model(capability = 2, input = 1, extra = {}) {
@@ -1049,6 +1050,51 @@ test('same-route accepts zero, rising and falling effective demand without chang
       assert.deepEqual(state, before);
     }
   }
+});
+
+test('new work that the running route is rated too low for moves up on the votes of an ordinary upgrade', async () => {
+  const cfg = config({
+    a: model(3, 1, { capability: { default: { code: 3, docs: 2, default: 3 } } }),
+    b: model(3, 2, { contextWindow: 1_000_000 }),
+  });
+  const hard = (extra) => ({ activity: 'docs', advice: advice('high', { high: 0.99 }), ...extra });
+  await eachRow(
+    [
+      { name: 'two hard answers', turns: [hard(), hard()], moved: 1 },
+      { name: 'one hard answer', turns: [hard(), hard({ advice: null })], moved: -1 },
+      { name: 'an easier answer', turns: [hard(), hard({ advice: advice('medium', { medium: 0.99 }) })], moved: -1 },
+      { name: 'the same work', turns: [hard({ activity: 'code' }), hard({ activity: 'code' })], moved: -1 },
+      { name: 'an unknown kind of work', turns: [hard({ activity: null }), hard({ activity: null })], moved: -1 },
+      { name: 'tool steps', turns: [hard({ continuation: true }), hard({ continuation: true })], moved: -1 },
+      {
+        name: 'a switch that costs more than the answers carry',
+        turns: [
+          hard({ advice: advice('high', { high: 0.85, medium: 0.15 }) }),
+          hard({ advice: advice('high', { high: 0.85, medium: 0.15 }) }),
+        ],
+        price: 400,
+        moved: -1,
+      },
+    ],
+    ({ name }) => name,
+    ({ turns, moved, price = 2 }) => {
+      const models = { ...cfg.models, b: { ...cfg.models.b, input: price, cacheRead: price / 10, output: price * 2 } };
+      for (const autoPolicy of ['classic', 'episode']) {
+        const base = {
+          config: { ...cfg, models, routingEngine: 'auto', autoPolicy },
+          facts: facts({ contextTokens: 80_000 }),
+        };
+        let { state } = run({ ...base, state: initialAutoState({ demand: 3 }), ...hard({ activity: 'code' }) });
+        state = { ...state, votes: [] };
+        const at = turns.findIndex((turn) => {
+          const result = run({ ...base, state, ...turn });
+          ({ state } = result);
+          return result.move.move;
+        });
+        assert.equal(at, autoPolicy === 'classic' ? -1 : moved, autoPolicy);
+      }
+    },
+  );
 });
 
 test('no-route, exhausted escalation and blocked moves never adopt pending demand', () => {

@@ -621,6 +621,8 @@ async function scenario({
   toolContext = null,
   failedChecks = false,
   forced = false,
+  context = null,
+  later = null,
 } = {}) {
   const history = [];
   const create = (prior) => {
@@ -646,13 +648,15 @@ async function scenario({
   };
   let h = create();
   await h.event('session.start', { cwd: '/fixture' });
-  const calls = answering(h, ...(first ? [easy] : []), hard(goal, phase), hard());
+  if (context) h.usage({ context: { tokens: context, breakdown: { totalTokens: context } }, rateLimits: [] });
+  const calls = answering(h, ...(first ? [easy] : []), hard(goal, phase), ...(later ?? [hard()]));
   const snapshots = [];
   const send = async (turnId, index = 0, response) => {
     await drain(h.step({ ...incoming, turnId, index, messageCount: history.length }, response));
     snapshots.push(structuredClone(h.loop()));
   };
-  for (const turnId of [...(first ? ['easy'] : []), 'hard', ...(repeat ? ['repeat'] : [])]) {
+  const repeats = later ? later.map((_, n) => `repeat-${n}`) : repeat ? ['repeat'] : [];
+  for (const turnId of [...(first ? ['easy'] : []), 'hard', ...repeats]) {
     if (turnId === 'hard' && pin) await h.event('command.run', { command: 'router', args: 'pin high' });
     if (turnId === 'hard' && held) h.settings({ availableModels: ['opus'] });
     history.push(user(turnId));
@@ -672,6 +676,11 @@ async function scenario({
       history.push(assistant('edit', ['Edit']), toolResult('ok'));
       if (failedChecks)
         history.push(assistant('testing', ['Bash']), toolResult('Exit code 1\nFAIL ledger', { isError: true }));
+      await send(turnId, 1);
+    }
+    // A tool step reads its turn's answer again, which must not count twice.
+    if (later && turnId.startsWith('repeat')) {
+      history.push(assistant('edit', ['Edit']), toolResult('ok'));
       await send(turnId, 1);
     }
     history.push(assistant('done'));
@@ -703,6 +712,60 @@ test('Auto tries xhigh on the confirmed worker for one coding turn, including to
       }
     },
   ));
+test('after the effort step, hard answers below the bar add up and one alone does not', async () => {
+  const likely = jevResponse('high', { high: 0.84, medium: 0.16 }, 1, { code: 1 }, 'produce');
+  const unusable = jevResponse('uncertain', { uncertain: 1 }, 1, { code: 1 }, 'produce');
+  const simpler = jevResponse('medium', { medium: 1 }, 1, { code: 1 }, 'produce');
+  for (const [later, expected] of [
+    [[likely, likely], opus],
+    [[likely, unusable, likely], opus],
+    [[likely, simpler, likely], sonnet],
+  ]) {
+    const { pairs, snapshots } = await scenario({ context: 350_000, later });
+    assert.deepEqual(pairs.at(-1), [expected, 'xhigh'], `${later.length} answers`);
+    // The first answer below the bar never moves, nor does the tool step that reads it again.
+    assert.deepEqual(pairs.slice(3, 5), [
+      [sonnet, 'xhigh'],
+      [sonnet, 'xhigh'],
+    ]);
+    assert.equal(snapshots[3].decision.reason, 'upgrade-pending');
+  }
+});
+test('only a voted drop waits through an uncertain answer', async () => {
+  const uncertain = jevResponse('uncertain', { uncertain: 1 }, 1, { code: 1 }, 'produce');
+  const run = async (answers, { effort = incoming.effort, models } = {}) => {
+    const h = harness(JEV_KEY);
+    h.model(sonnet);
+    h.files.set(
+      CONFIG,
+      JSON.stringify({ routingEngine: 'auto', autoPolicy: 'episode', models, policy: { reviewEveryRequests: 0 } }),
+    );
+    answering(h, ...answers);
+    await h.event('session.start', { cwd: '/fixture' });
+    for (const [n] of answers.entries()) {
+      await h.event('turn.start', { turnId: `t${n}`, text: `work ${n}` });
+      await drain(h.step({ ...incoming, effort, turnId: `t${n}` }));
+      await h.event('turn.complete', { turnId: `t${n}` });
+    }
+    return h.requests;
+  };
+  // A voted drop that dwell holds still lowers the effort after the unusable answer.
+  const waited = await run([hard(), easy, easy, uncertain, ...Array(8).fill(easy)]);
+  assert.equal(waited[0].effort, 'xhigh');
+  assert.notEqual(waited.at(-1).effort, 'xhigh');
+  // A failed start voted for nothing, so the baseline demand stands and even weak hard work is a step up.
+  const weak = jevResponse('high', { high: 0.72, medium: 0.28 }, 1, { code: 1 }, 'produce');
+  const failedStart = await run([uncertain, weak, weak, weak], {
+    effort: 'high',
+    models: {
+      haiku: { capability: {} },
+      fable: { capability: {} },
+      sonnet: { capability: { low: 1, high: 2, xhigh: 2.5 } },
+      opus: { capability: { xhigh: 3 } },
+    },
+  });
+  assert.equal(failedStart.at(-1).model, opus);
+});
 test('nothing tentative is tried when the turn does not qualify', () =>
   eachRow(
     Object.entries({
@@ -966,6 +1029,8 @@ test('only a model Claude Code states per message keeps the first effort', () =>
   const first = { turnId: 't', model: 'claude-sonnet-5-6', effort: 'low' };
   const step = { index: 1, turnId: 't', first };
   assert.deepEqual(wireHoldOf(config, step), { model: 'claude-sonnet-5-6', effort: 'low' });
+  const fable = { ...first, model: 'claude-fable-5-2' };
+  assert.deepEqual(wireHoldOf(config, { ...step, first: fable }), { model: fable.model, effort: 'low' });
   // The first step, another turn, a first request on another kind of model, and the betas off take any effort.
   assert.equal(wireHoldOf(config, { ...step, index: 0 }), null);
   assert.equal(wireHoldOf(config, { ...step, turnId: 'u' }), null);
