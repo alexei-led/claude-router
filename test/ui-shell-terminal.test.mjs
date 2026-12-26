@@ -33,6 +33,24 @@ test('on every tab a header over the classifier warning says see below instead o
   assert.deepEqual(wrong, []);
 });
 
+test('the version in the header never makes the line wider than the pane', () => {
+  // As drawn: a Button is its label in `[ ` and ` ]`.
+  const drawn = (tree) =>
+    kids(headerOf(tree)).reduce(
+      (n, node) => n + (node.type === 'Button' ? node.props.label.length + 4 : textOf(node).length),
+      0,
+    );
+  const shown = { credentials: KEYS_SET, adviceMs: 347, pluginVersion: '2.2.0' };
+  const wrong = [];
+  for (let columns = 40; columns <= 100; columns += 1)
+    for (const view of [shown, { ...shown, phase: 'unavailable', error: 'unsupported' }]) {
+      const tree = pane(view, columns);
+      const has = hasText(headerOf(tree), ' 2.2.0');
+      if (has ? drawn(tree) > columns : columns >= 63) wrong.push([columns, view.phase ?? 'routed', drawn(tree)]);
+    }
+  assert.deepEqual(wrong, []);
+});
+
 test('a header without a notice keeps its classifier status', () => {
   for (const [view, status] of [
     [{ credentials: KEYS_SET, adviceMs: 347 }, 'Jev ready · 347 ms'],

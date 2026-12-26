@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changes
+
+- The Router pane shows the version this session runs, next to `ROUTER`. **?** also shows links to the GitHub repository, its releases and issues.
+- When a newer Router was installed while a session is open, the pane says so. Run `/reload-plugins` to load it: a restart is not needed.
+
 ### Fixes
 
 - When a subagent's model failed and Claude Code's own fallback model failed too, Router held the fallback out and kept the failed model in routing, so every next subagent failed on it. Router now holds the model that failed first.

@@ -2,6 +2,8 @@ Box flexDirection="column"
   Box
     Text color="suggestion" weight="semibold"
       "ROUTER"
+    Text dimColor=true
+      " 2.2.0"
     Text
       "  "
     Button hotkey="o" key="auto" label="◉ on" variant="primary"
@@ -36,6 +38,31 @@ Box flexDirection="column"
     Text
       " "
     Button key="help" label="?" variant="primary"
+  Text
+    " "
+  Text color="suggestion" weight="semibold"
+    "ABOUT ROUTER"
+  Box
+    Box flexShrink=0 width=9
+      Text dimColor=true
+        "Version"
+    Text
+      "2.2.0"
+  Box
+    Box flexShrink=0 width=9
+      Text dimColor=true
+        "GitHub"
+    Link href="https://github.com/alexei-led/claude-router"
+  Box
+    Box flexShrink=0 width=9
+      Text dimColor=true
+        "Releases"
+    Link href="https://github.com/alexei-led/claude-router/releases"
+  Box
+    Box flexShrink=0 width=9
+      Text dimColor=true
+        "Issues"
+    Link href="https://github.com/alexei-led/claude-router/issues"
   Text
     " "
   Text color="suggestion" weight="semibold"

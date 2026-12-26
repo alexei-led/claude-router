@@ -125,7 +125,9 @@ function install(version) {
   }
   const old = outdated(installed(), version);
   if (old.length > 0) throw new Error(`still not at ${version}: ${old.join(', ')}.`);
-  console.log(`release: every installed copy of ${PLUGIN} is ${version}. Restart Claude Code sessions to load it.`);
+  console.log(
+    `release: every installed copy of ${PLUGIN} is ${version}. Run /reload-plugins in open Claude Code sessions to load it.`,
+  );
 }
 
 export async function main([step, version]) {

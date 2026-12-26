@@ -182,6 +182,7 @@ The arrows show the main imports. Every function that takes `$` stays in the hoo
 | `view.mjs` | The view state that the band and pane draw |
 | `panel.mjs`, `band.mjs`, `route-line.mjs` | Entry points for the pane, band and route line |
 | `display.mjs` | Words for reasons, errors and models |
+| `plugin-version.mjs` | Whether a newer installed version waits for a reload |
 | `subcommands.mjs` | The one table of `/router` words |
 | `probe-results.mjs` | Classifier probe figures, generated |
 | **Offline** | |
