@@ -6052,6 +6052,7 @@ async function standInStep($, router, e, { cfg, loop, failed, probation, nativeM
       // An unreadable transcript cannot establish that a stand-in without image input is safe.
       hasImages: messages === null || hasImages(messages),
       accountHolds,
+      learned: router.learned,
       now,
     };
     const renewed = { ...loop, held };
@@ -6695,7 +6696,7 @@ async function continueWithConsult($, router, cfg, loop, e, { context, nativeMod
       ? consultationCandidates(cfg, loop, kept, input, loop.auto?.incumbent ?? kept.decision.route, input.held)
       : null;
   if (!canRetainConsult(cfg, loop, pair, kept.decision.effort, input, candidates)) return null;
-  const routed = continueRoute(cfg, kept, input);
+  const routed = continueRoute(cfg, kept, { ...input, learned: router.learned });
   if (wire) wire.reassess = undefined;
   await choiceView($, router, wire, { phase: 'routed', ...continuationView(cfg, routed.decision, context) });
   return routed;
@@ -6783,7 +6784,7 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
               assessment.evidence = value;
             },
           })
-        : continueRoute(cfg, loop, traceInput),
+        : continueRoute(cfg, loop, { ...traceInput, learned: router.learned }),
     );
   await traceContinuation($, router, cfg, loop, e, traceInput, effortMessages);
   await choiceView($, router, wire, {

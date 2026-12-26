@@ -755,6 +755,7 @@ This adds GLM to the Anthropic profile as a stand-in:
 Your endpoint must serve both models, for example [through model-proxy](providers.md#mix-anthropic-and-deepseek-with-model-proxy).
 
 - Router takes the first target that is allowed, not held, and fits the context and images. It does not follow the target's own list. If no target fits, the nearest tier on another model runs.
+- `cashCapUsd` applies to every stand-in, on a pinned or keyword turn too: a `credits` model whose cache is cold is skipped when the write is over the cap. If the cap leaves no stand-in, the request goes out on Claude Code's own model, even a held one, and the decision log says `cash-gate`. To use the target anyway, raise the cap or switch with `/model`.
 - A target without `@effort` uses the source's effort, or the nearest lower one the target supports. It does not take a GLM, Kimi, DeepSeek or MiniMax `max` onto another family: that target runs its highest level below `max`. Write `alias@max` to get `max`. A target does not need to be in `routes`.
 - `auto` and subagents do not use `fallbacks`.
 - Without `reset`, a spend-limit hold ends after 24 hours. With it, the hold ends at midnight in `tz` on that day. [Router tries the account earlier](user-guide.md#when-a-model-fails) in both cases.

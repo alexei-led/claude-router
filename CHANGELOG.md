@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- When a model is held out after an error, the model that stands in for it now respects your credits cap (`cashCapUsd`). A large first cache write on a `credits` model could go through above the cap. If the cap leaves no stand-in, your request goes out on Claude Code's own model, and `/router decisions` says `cash-gate`.
+
 ## 2.2.0 (2026-12-26)
 
 ### Changes

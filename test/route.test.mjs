@@ -1020,6 +1020,43 @@ test('with no chain, or every target skipped, a held model falls to the nearest 
   }
 });
 
+test('a stand-in passes the cold-write cap, at the turn’s start and in the middle of it', () => {
+  const sonnet = 'claude-sonnet-5-6';
+  const haiku = 'claude-haiku-5-5';
+  const credits = { billing: 'credits' };
+  // 600,000 tokens write cold for about $2.40 on Sonnet, over the default $2 cap, and for less on Haiku.
+  const dear = (userFile) => loadConfig({ userFile: { models: { sonnet: credits }, ...userFile } });
+  const none = { models: { sonnet: credits, haiku: credits }, policy: { cashCapUsd: 0 } };
+  const big = { ...context, contextTokens: 600_000 };
+  const warm = { prefixTokens: 600_000, lastAt: now - 1000, ttl: '1h', requests: 0 };
+  return eachRow(
+    [
+      ['the next chain entry', dear({ fallbacks: { opus: ['sonnet', 'haiku'] } }), {}, [haiku, 'model-held']],
+      ['the nearest tier', dear({ fallbacks: { opus: ['sonnet'] } }), {}, [haiku, 'model-held']],
+      ['every stand-in over the cap', loadConfig({ userFile: none }), {}, [OPUS, 'cash-gate']],
+      ['a warm cache', dear({ fallbacks: { opus: ['sonnet'] } }), { [sonnet]: warm }, [sonnet, 'model-held']],
+    ],
+    ([name]) => name,
+    ([, config, models, expected]) => {
+      const loop = { ...heldOpus(), models };
+      const start = standInDecision(config, loop, { facts: nativeFacts(config, loop, big) });
+      assert.deepEqual([start.decision.model, start.decision.reason], expected, 'at the start');
+      const running = {
+        ...loop,
+        decision: { tier: 'medium', activity: null, route: { model: 'opus', effort: 'medium' }, model: OPUS },
+      };
+      const { decision } = continueRoute(config, running, {
+        nativeModel: OPUS,
+        contextTokens: 600_000,
+        contextKnown: true,
+        effort: 'medium',
+        now,
+      });
+      assert.deepEqual([decision.model, decision.reason], expected, 'mid-turn');
+    },
+  );
+});
+
 test('the nearest tier never switches into a model that reads only its own history', () => {
   const config = loadConfig({
     userFile: { models: { kimi: KIMI }, routes: { low: { model: 'kimi', effort: 'high' } } },
