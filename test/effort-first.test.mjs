@@ -302,18 +302,7 @@ const on = (activity, level, p = 0.99, extra = {}) => {
 const closed = { facts: { dwellAllowed: false } };
 const review = { facts: { midTurn: true }, wireHold: true };
 const by = (code, docs) => ({ code, docs, default: code });
-for (const {
-  name,
-  models,
-  from,
-  to,
-  turns,
-  mode = 'balanced',
-  contextTokens = 1000,
-  state,
-  votes = 1,
-  autoPolicy = 'effort-first',
-} of [
+for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1000, state, votes = 1 } of [
   {
     name: 'a drop held by a gate still lowers the effort of a route rated no higher than it',
     models: { opus: { medium: 2, xhigh: by(3, 2) } },
@@ -445,13 +434,8 @@ for (const {
     votes: 2,
     turns: [on('docs', 'high', 0.84), on('docs', 'high', 0.84, review), on('docs', 'high', 0.84)],
   },
-  ...[
-    { votes: 1, autoPolicy: 'effort-first' },
-    { votes: 2, autoPolicy: 'effort-first' },
-    { votes: 2, autoPolicy: 'classic' },
-  ].map(({ votes, autoPolicy }) => ({
-    name: `a review on a held tool step leaves a move that needs a lower effort to the next turn: ${autoPolicy}, ${votes} votes`,
-    autoPolicy,
+  ...[1, 2].map((votes) => ({
+    name: `a review on a held tool step leaves a move that needs a lower effort to the next turn, at ${votes} votes`,
     models: { sonnet: { xhigh: by(3, 1) }, opus: { medium: 2, xhigh: 3 } },
     from: { model: 'sonnet', effort: 'xhigh' },
     to: low,
@@ -483,7 +467,6 @@ for (const {
 ])
   test(name, () => {
     const base = fixture({ mode });
-    base.config.autoPolicy = autoPolicy;
     base.config.policy = { ...base.config.policy, upgradeVotes: votes, downgradeVotes: votes };
     const spec = (alias) => {
       const known = {
