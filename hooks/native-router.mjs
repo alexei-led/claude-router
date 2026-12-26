@@ -5339,9 +5339,12 @@ async function* stepAgent($, router, e, next) {
   const sentAt = Date.now();
   const sentHolds = router.accountHolds?.value;
   const response = reportedResponse(router.config, yield* next(e));
-  if (response?.usage) {
+  // A reply can carry no usage; only a request that got none has no stop reason either.
+  if (response?.usage || response?.stopReason) {
     request.answered = true;
     request.model = e.model;
+  }
+  if (response?.usage) {
     await endAnsweredHold($, router, router.config, e.model, response.usage, { at: sentAt, holds: sentHolds });
   }
   if (router.agents.has(e.agentId) && response?.usage) {
@@ -7192,8 +7195,10 @@ async function holdFailedModel($, router, e, failedRequest) {
     const usage = await $.session.usage().catch(() => null);
     const limits = planLimits(usage);
     const now = Date.now();
-    // A used-up quota is the account's of the request that reported it.
-    const account = accountOfModel(config, failedRequest.last ?? model);
+    // A used-up quota is the account's of the request that reported it. Claude Code's own fallback can be a model the
+    // router does not know: after a model on the Claude plan it is on the plan too.
+    const first = accountOfModel(config, model);
+    const account = accountOfModel(config, failedRequest.last ?? model) ?? (first === PLAN_ACCOUNT ? first : null);
     // Some failures, a spend cap among them, carry no error_details: only the synthetic message names the cause.
     const details = [e.error_details, e.last_assistant_message].find((text) => typeof text === 'string' && text !== '');
     const local = localFailure(e.error, [e.error_details, e.last_assistant_message]);

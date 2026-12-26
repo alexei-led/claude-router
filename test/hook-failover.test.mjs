@@ -77,6 +77,7 @@ test('a subagent’s failure holds the model whose request failed first', (t) =>
         [NO_REPLY, {}, NO_REPLY],
         [OPUS_5],
       ],
+      ['also when that answer had no usage', { error: 'overloaded' }, [NO_REPLY, NO_USAGE, NO_REPLY], [OPUS_5]],
       ['of the turn that failed, not of the one before', { error: 'overloaded' }, [NO_REPLY, 'new turn'], [OPUS_5]],
       [
         'and nothing when the network is down',
@@ -105,18 +106,28 @@ test('a subagent’s failure holds the model whose request failed first', (t) =>
 // The error a failed turn reports is its last request's.
 test('a quota error of a subagent’s fallback model holds that model’s account, not the first model’s', async (t) => {
   const accounts = { opus: { account: 'first' }, sonnet: { account: 'second' } };
-  const h = await started(t, { models: accounts });
-  await turn(h, 't1');
-  for (const [index, model] of [OPUS, 'claude-sonnet-5-6'].entries())
-    await drain(h.step({ ...step, turnId: 'a1-t', index, agentId: 'a1', model }, NO_REPLY));
-  await h.event('classic.StopFailure', {
-    hook_event_name: 'StopFailure',
-    agent_id: 'a1',
-    error: 'billing_error',
-    last_assistant_message: 'Your credit balance is too low',
-  });
-  const holds = [...h.preferences.keys()].filter((key) => key.startsWith('holds/'));
-  assert.deepEqual([holds, Object.keys(h.loop().held ?? {})], [['holds/second'], []]);
+  await eachRow(
+    [
+      ['a configured fallback', { models: accounts }, 'claude-sonnet-5-6', ['holds/second']],
+      ['a fallback Router does not know, on the plan', {}, OPUS_5, ['holds/plan']],
+      ['a fallback Router does not know, after another account', { models: accounts }, OPUS_5, []],
+    ],
+    ([name]) => name,
+    async ([, router, fallback, expected]) => {
+      const h = await started(t, router);
+      await turn(h, 't1');
+      for (const [index, model] of [OPUS, fallback].entries())
+        await drain(h.step({ ...step, turnId: 'a1-t', index, agentId: 'a1', model }, NO_REPLY));
+      await h.event('classic.StopFailure', {
+        hook_event_name: 'StopFailure',
+        agent_id: 'a1',
+        error: 'billing_error',
+        last_assistant_message: 'Your credit balance is too low',
+      });
+      const holds = [...h.preferences.keys()].filter((key) => key.startsWith('holds/'));
+      assert.deepEqual([holds, Object.keys(h.loop().held ?? {})], [expected, []]);
+    },
+  );
 });
 
 test('a request routing passed on unchanged is the one a failure holds', async (t) => {
