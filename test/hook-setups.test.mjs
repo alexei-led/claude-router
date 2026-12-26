@@ -25,9 +25,9 @@ const SETUPS = {
 };
 const savedRecord = (h) => [...h.preferences].find(([key]) => key.startsWith('setups:v1:'));
 
-async function started(preferences, setups = SETUPS, state) {
+async function started(preferences, setups = SETUPS, state, profile = {}) {
   const h = harness(JEV_KEY, preferences, state);
-  h.files.set(CONFIG, JSON.stringify({ setups }));
+  h.files.set(CONFIG, JSON.stringify({ ...profile, setups }));
   answering(h, jevResponse('high', { high: 0.99, medium: 0.01 }));
   await start(h);
   return h;
@@ -60,6 +60,7 @@ test('a setup runs from the next turn, under the session mode and a pin, and a r
   assert.equal(
     await command(h, 'use'),
     [
+      'Setups (● in use):',
       '  profile  as the file says',
       '● cheap    mode cost, high runs Sonnet 5.6 · xhigh',
       '  plain    high runs Opus 5.6 · low',
@@ -68,12 +69,14 @@ test('a setup runs from the next turn, under the session mode and a pin, and a r
     ].join('\n'),
   );
 
-  const resumed = await started(h.preferences, SETUPS, h.state);
+  const resumed = await started(h.preferences, SETUPS, h.state, { mode: 'quality' });
   assert.equal(resumed.view().setup, 'cheap');
   assert.equal(await pinnedHigh(resumed, 't4'), 'claude-sonnet-5-6@xhigh');
   // Another session of the same folder starts on the profile, as this one does after /clear.
   resumed.clear('s2');
   await resumed.event('session.end', { reason: 'clear', sessionId: 's1' });
+  // Before any turn, the next session shows the profile's mode, not the ended session's setup or `/router mode`.
+  assert.match((await band(resumed)).line, / quality /);
   assert.equal(await pinnedHigh(resumed, 't5'), 'claude-opus-5-6@xhigh');
   assert.equal(resumed.view().setup, null);
   assert.match(await command(resumed, 'use nope'), /^Unknown setup nope\. Setups: profile, cheap, plain, tabled\.$/);
@@ -101,6 +104,14 @@ test('save keeps what the session changed for other sessions, and forget removes
   await start(other);
   assert.match(await command(other, 'use mine'), /^Setup mine for this session: mode cost, activity routing off\./);
   assert.match(await command(other, 'forget cheap'), /^Unknown setup cheap/);
+  // Two names are no name: nothing is removed or saved.
+  assert.match(await command(other, 'forget mine cheap'), /^Unknown setup mine cheap/);
+  assert.match(await command(other, 'save mine cheap'), /^Not saved: a setup name is/);
+  // Saved again elsewhere, what the list says is what this session runs from the next turn.
+  await command(h, 'mode quality');
+  await command(h, 'save mine');
+  assert.match(await command(other, 'use'), /● mine +mode quality/);
+  assert.deepEqual(other.view().routingMode, { mode: 'quality', source: 'setup', setup: 'mine' });
   assert.equal(await command(other, 'forget mine'), 'Removed mine. Back to the profile, from the next turn.');
   assert.equal(other.view().setup, null);
   assert.equal(savedRecord(h), undefined);
@@ -165,6 +176,14 @@ test('while a setup is in use the pane edits nothing, keeps the unsaved draft an
   assert.deepEqual(h.view().routeDraft?.routes, draft.routes);
   await press(h, 'save-routing');
   assert.equal(projectPatch(h).routes.low.model, 'sonnet');
+
+  // A resume in this process ends the session and starts none: the next command still reads its setup.
+  await command(h, 'use tabled');
+  await h.event('session.end', { reason: 'resume', sessionId: 's1' });
+  assert.match(await command(h, 'engine auto'), /^Not saved: tabled is in use/);
+  await h.event('session.end', { reason: 'resume', sessionId: 's1' });
+  await command(h, '');
+  assert.equal(h.view().setup, 'tabled');
 });
 
 test('the header row wraps in a narrow pane, and the pane, band and footer name the setup in use', async () => {
@@ -204,7 +223,7 @@ test('the header row wraps in a narrow pane, and the pane, band and footer name 
   assert.deepEqual(await footer(), ['setup cheap, quality mode (session)']);
 });
 
-test('a switch waits for a project write in progress and both take effect', async () => {
+test('a switch waits for a project write, in the order given and only in its own session', async () => {
   const h = await started();
   await command(h, '');
   await press(h, 'tab-policy');
@@ -221,12 +240,39 @@ test('a switch waits for a project write in progress and both take effect', asyn
   const saving = press(h, 'routing-mode', 'quality');
   await entered.promise;
   const switching = command(h, 'use plain');
+  const moding = command(h, 'mode cost');
   assert.equal(h.view().setup, null);
   ack.resolve();
-  await Promise.all([saving, switching]);
+  await Promise.all([saving, switching, moding]);
   assert.equal(h.view().setup, 'plain');
-  assert.deepEqual(h.view().routingMode, { mode: 'quality', source: 'project preference' });
+  // The mode given after the switch stays.
+  assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'session' });
   assert.deepEqual(projectPatch(h), { mode: 'quality' });
+
+  // A write the store does not confirm asks for a Reload, which a switch of setup does not answer.
+  h.$.store.set = async (key, value) => {
+    if (key.startsWith('project-routing:v1:')) throw new Error('store');
+    return set(key, value);
+  };
+  await command(h, 'activities off');
+  await command(h, 'use cheap');
+  assert.equal(h.view().projectReloadNeeded, true);
+
+  // /clear while a switch waits: the next session keeps its own setup and mode.
+  const held = Promise.withResolvers();
+  h.$.store.set = async (key, value) => {
+    if (key.startsWith('project-routing:v1:')) await held.promise;
+    return set(key, value);
+  };
+  const write = command(h, 'activities off');
+  await h.settle();
+  const late = command(h, 'use plain');
+  await new Promise(setImmediate);
+  h.$.session.id = async () => 's2';
+  held.resolve();
+  await write;
+  assert.match(await late, /^Not applied: the session changed/);
+  assert.equal(h.preferences.has('setup-use:s2'), false);
 });
 
 test('with no setup, use says how to make one and the header has no row', async () => {

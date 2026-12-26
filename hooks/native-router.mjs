@@ -501,6 +501,8 @@ function createRouter(options) {
     setupUse: /** @type {{ sessionId: string, name: string | null, retry?: boolean } | null} */ (null),
     project: null,
     projectWrite: /** @type {Promise<unknown> | null} */ (null),
+    // The last of the session's routing commands (inSession), which the next one waits for.
+    sessionChanges: /** @type {Promise<unknown>} */ (Promise.resolve()),
     projectUndo: null,
     // Each routed turn's activity record until turn.complete adds it to the stats, and the session's open run of
     // one activity, flushed to the store when it ends.
@@ -1132,17 +1134,19 @@ async function rememberMode($, mode) {
   }
 }
 
+// The mode each of the project's and profile's layers sets.
+const projectModes = (project) => ({
+  preference: project?.preference.record?.patch.mode,
+  local: project?.localMode,
+  project: project?.sharedMode,
+  profile: project?.profileMode,
+});
+
 // The routing mode a turn starts with and where it comes from. A store that cannot be read counts as no override.
 async function routingModeOf($, router) {
   const { project, setup } = router;
   // Read with the config it goes with, before the first await: a switch meanwhile gives the next turn both.
-  const active = {
-    setup: setup?.patch.mode,
-    preference: project?.preference.record?.patch.mode,
-    local: project?.localMode,
-    project: project?.sharedMode,
-    profile: project?.profileMode,
-  };
+  const active = { setup: setup?.patch.mode, ...projectModes(project) };
   const sessionId = await $.session.id();
   if (!router.routingModes.has(sessionId)) {
     const saved = await $.store.get(`${ROUTING_MODE_PREFIX}${sessionId}`).catch(() => null);
@@ -1189,8 +1193,7 @@ async function fixTurnConfig($, router, turnId, sessionEpoch) {
 
 // `/router mode <mode|default>`: the session's override, kept for a resume of this session only. It changes the
 // preferred route from the next turn; the route in use moves through the gates. No turn is aborted.
-async function setRoutingMode($, router, value) {
-  const sessionId = await $.session.id();
+async function setRoutingMode($, router, value, sessionId) {
   const key = `${ROUTING_MODE_PREFIX}${sessionId}`;
   let saved = true;
   try {
@@ -1818,6 +1821,7 @@ async function refreshAfterStart($, router) {
 // status bar. The pane shows from what the router holds, and the press returns: the holds, the decision record and
 // the counts kept across sessions are read again from a timer (refreshPane), as they take a store read per record.
 async function openPane($, router) {
+  await syncSetup($, router);
   await updateView($, router, {
     notice: (await consultantStrengthNotice($, router))?.text ?? null,
     confirmDelete: false,
@@ -2070,7 +2074,7 @@ async function runSubcommand($, router, action, value) {
     case 'mode':
       return {
         text: [...ROUTING_MODES, 'default'].includes(value)
-          ? await setRoutingMode($, router, value)
+          ? await inSession($, router, (sessionId) => setRoutingMode($, router, value, sessionId))
           : `Choose mode ${[...ROUTING_MODES, 'default'].join(', ')}.`,
       };
     case 'use':
@@ -2113,7 +2117,11 @@ async function switchRouting($, router, mode) {
 
 // `/router [word [value]]`, the words of SUBCOMMANDS; with none, the pane, or the status text without a surface.
 async function routerCommand($, router, args) {
-  const [action, value] = args.trim().split(/\s+/);
+  const [action, ...words] = args.trim().split(/\s+/);
+  // A setup is one name: more words make it no name, and nothing is saved, removed or switched.
+  const value = ['use', 'save', 'forget'].includes(action) ? words.join(' ') : words[0];
+  // A resume in this process starts no session: what a command says and changes must be this session's setup.
+  await syncSetup($, router);
   const answer = await runSubcommand($, router, action, value);
   if (answer) return answer;
   const storedView = await readView($, router);
@@ -5652,6 +5660,8 @@ async function adoptProjectPreference($, router, project, preference, patch) {
   const composed = await composeRouting($, router, project, preference);
   const loaded = composed.config;
   const switched = loaded.classifier !== router.config.classifier;
+  // Only overrides read or written anew answer a "Reload needed"; the held ones composed again do not.
+  const projectReloadNeeded = preference === project.preference && router.view?.projectReloadNeeded;
   if (switched) clientOf(router, loaded.classifier).restore(null);
   traceConfigAdopted(router, loaded);
   Object.assign(project, { preference });
@@ -5671,7 +5681,7 @@ async function adoptProjectPreference($, router, project, preference, patch) {
       : {}),
     ...projectRoutingView(project),
     ...setupView(router, project),
-    projectReloadNeeded: false,
+    projectReloadNeeded: Boolean(projectReloadNeeded),
     routingMode,
     confirmProjectClear: false,
     ...patch,
@@ -5709,6 +5719,8 @@ function intendedProjectPatch(intent, held, current, before) {
 // Each intent checks the record it reads; only acknowledged writes are adopted. With no store CAS, overlapping
 // writes from other Mod instances are last-write-wins, even when their intents touch different fields.
 async function changeProjectPreference($, router, intent) {
+  // A pane left open over a resume writes under the setup of the session it is in.
+  await syncSetup($, router);
   const project = router.project;
   const scope = project?.scope;
   const notice = (message, extra = {}) => updateView($, router, { notice: message, ...extra });
@@ -5807,17 +5819,31 @@ async function withRoutingLock(router, change) {
   }
 }
 
+// The commands that change this session's routing (`mode`, `use`, `save`, `forget`) apply in the order given, one at a
+// time with every other change of routing, and only in the session they were given in. `prepare` runs first, outside the
+// lock; its answer, when it has one, ends the command.
+function inSession($, router, change, prepare = async () => /** @type {string | null} */ (null)) {
+  const given = $.session.id();
+  const run = router.sessionChanges.then(async () => {
+    const refusal = await prepare();
+    if (refusal) return refusal;
+    return withRoutingLock(router, async () => {
+      const sessionId = await $.session.id();
+      if (sessionId !== (await given)) return 'Not applied: the session changed while this waited. Run it again.';
+      return change(sessionId);
+    });
+  });
+  router.sessionChanges = run.catch(() => {});
+  return run;
+}
+
 // A session other than the one the config was composed for, as after /clear or a resume in this process.
 async function syncSetup($, router) {
   const { project } = router;
   if (!router.initialized || !project) return;
   if (!(await chosenSetup($, router)).name && !router.setup) return;
   if (router.setupUse?.name === router.setup?.name) return;
-  await withRoutingLock(router, () =>
-    adoptProjectPreference($, router, router.project, router.project.preference, {
-      projectReloadNeeded: router.view?.projectReloadNeeded,
-    }),
-  );
+  await withRoutingLock(router, () => adoptProjectPreference($, router, router.project, router.project.preference, {}));
 }
 
 // Why no setup can be used or saved now, or null. Initialization first: a switch before it would be overwritten.
@@ -5833,11 +5859,8 @@ const unknownSetup = (name, setups) =>
   `Unknown setup ${name}. Setups: ${[NO_SETUP, ...Object.keys(setups)].join(', ')}.`;
 
 // `/router use <name>` and the header row: the session's setup from the next turn, over which its mode starts again.
-async function useSetup($, router, name) {
-  const refusal = await setupRefusal($, router);
-  if (refusal) return refusal;
-  const { sessionEpoch } = router;
-  return withRoutingLock(router, async () => {
+function useSetup($, router, name) {
+  const change = async (sessionId) => {
     const { project } = router;
     await rereadSetups($, project);
     const setups = setupsOf(project);
@@ -5852,8 +5875,6 @@ async function useSetup($, router, name) {
       return say(
         maskProblem(`Not switched: setup ${name} ${result.problem}. ${router.setup?.name ?? NO_SETUP} stays in use.`),
       );
-    const sessionId = await $.session.id();
-    if (router.sessionEpoch !== sessionEpoch) return say('Not switched: the session restarted. Try again.');
     let stored = true;
     try {
       const key = `${SETUP_USE_PREFIX}${sessionId}`;
@@ -5874,7 +5895,8 @@ async function useSetup($, router, name) {
     await adoptProjectPreference($, router, project, project.preference, { notice });
     if (router.config.routingEngine === 'shadow') traceControl(router);
     return notice;
-  });
+  };
+  return inSession($, router, change, () => setupRefusal($, router));
 }
 
 // `/router use`: the profile and every setup, one line each, the one in use marked.
@@ -5882,8 +5904,15 @@ async function listSetups($, router) {
   const refusal = await setupRefusal($, router);
   if (refusal) return refusal;
   const { project } = router;
-  await rereadSetups($, project);
-  await updateView($, router, setupView(router, project));
+  await withRoutingLock(router, async () => {
+    await rereadSetups($, project);
+    // Another session may have saved the setup in use again, or removed it: what the list says is then what runs.
+    const held = router.setup;
+    const now = held && setupsOf(project)[held.name];
+    if (held && JSON.stringify(now?.patch) !== JSON.stringify(held.patch))
+      await adoptProjectPreference($, router, project, project.preference, {});
+    else await updateView($, router, setupView(router, project));
+  });
   const setups = setupsOf(project);
   const ignored = project.setups.error ? [`Ignored: ${project.setups.error}.`] : [];
   const names = Object.keys(setups);
@@ -5893,6 +5922,7 @@ async function listSetups($, router) {
   const width = Math.max(...[NO_SETUP, ...names].map((name) => name.length)) + 2;
   const row = (name, words) => `${name === inUse ? '●' : ' '} ${name.padEnd(width)}${words}`;
   return [
+    'Setups (● in use):',
     row(NO_SETUP, 'as the file says'),
     ...names.map((name) => {
       const result = withSetup(project, setups, name);
@@ -5910,9 +5940,7 @@ async function listSetups($, router) {
 async function saveSetup($, router, name) {
   if (!name) return 'Name the setup: /router save <name>.';
   if (!isSetupName(name)) return `Not saved: a setup name is ${SETUP_NAME_RULE}.`;
-  const refusal = await setupRefusal($, router);
-  if (refusal) return refusal;
-  return withRoutingLock(router, async () => {
+  const change = async () => {
     const { project } = router;
     if (Object.hasOwn(project.base.setups, name))
       return `Not saved: ${name} is defined in ${router.config.nativePath}. Choose another name.`;
@@ -5926,6 +5954,7 @@ async function saveSetup($, router, name) {
       changed: draftPatch(project.preference.record?.patch ?? {}, view, under),
       setup: router.setup?.patch,
       mode: mode.source === 'session' ? mode.mode : null,
+      config: router.config,
     });
     const left =
       leftOut || routingChanges(under, { ...view, setup: null }).consult.length
@@ -5948,15 +5977,14 @@ async function saveSetup($, router, name) {
     const count = `${names.length} setting${names.length === 1 ? '' : 's'}`;
     const replaced = error ? ' The unreadable record of saved setups was replaced.' : '';
     return `Saved ${name}: ${count} (${names.join(', ')}). For every project of this profile. Use it: /router use ${name}${left}${replaced}`;
-  });
+  };
+  return inSession($, router, change, () => setupRefusal($, router));
 }
 
 // `/router forget <name>`: removes a saved setup; one in router.json is the person's to remove.
 async function forgetSetup($, router, name) {
   if (!name) return 'Name the setup: /router forget <name>.';
-  const refusal = await setupRefusal($, router);
-  if (refusal) return refusal;
-  return withRoutingLock(router, async () => {
+  const change = async (sessionId) => {
     const { project } = router;
     if (Object.hasOwn(project.base.setups, name))
       return `Not removed: ${name} is defined in ${router.config.nativePath}. Remove it there.`;
@@ -5975,12 +6003,12 @@ async function forgetSetup($, router, name) {
       await updateView($, router, setupView(router, project));
       return `Removed ${name}.`;
     }
-    const sessionId = await $.session.id();
     Object.assign(router, { setupUse: { sessionId, name: null } });
     await $.store.delete(`${SETUP_USE_PREFIX}${sessionId}`).catch(() => {});
     await adoptProjectPreference($, router, project, project.preference, {});
     return `Removed ${name}. Back to the profile, from the next turn.`;
-  });
+  };
+  return inSession($, router, change, () => setupRefusal($, router));
 }
 
 // The pane's controls that edit this project's routes and policy, off while a setup is in use.
@@ -6007,7 +6035,7 @@ const SETUP_LOCKED = [
 // The pane's handlers. `view` is the view the pane was drawn from; a handler reads `router.view` first, which holds
 // any press since.
 function paneActions($, router, view) {
-  // While a setup is in use, Routes and Policy show what runs: an edit or a save would go under it, and the unsaved
+  // While a setup is in use, Routes and Policy show what it configures: an edit or a save would go under it, and the unsaved
   // draft made before stays as it is.
   const unlocked =
     (action) =>
@@ -6264,7 +6292,6 @@ function dropSetup(router) {
 
 // The session's turns, open run and running agents end with it; the view starts the next session from the counts kept
 // across sessions.
-
 async function endSession($, router) {
   router.speed = null;
   router.intentWrites++;
@@ -6307,6 +6334,8 @@ async function endSession($, router) {
     // The effort carries over /clear until the next turn reads it again, so "your model" keeps its effort.
     nativeEffort: router.view?.nativeEffort ?? null,
     mode: 'auto',
+    // The next session's mode until its first turn: its project's and profile's, without this one's mode or setup.
+    ...(router.project ? { routingMode: resolveRoutingMode(projectModes(router.project)) } : {}),
     credentials: router.view?.credentials ?? null,
     pluginVersion: router.view?.pluginVersion ?? null,
     newerVersion: router.view?.newerVersion ?? null,

@@ -108,7 +108,7 @@ The local file accepts `mode`, `routingEngine`, `activityRouting`, `baselineTier
 }
 ```
 
-- An activity cell of `null` uses the tier's route, even when that route changes later. Only project settings accept it.
+- An activity cell of `null` uses the tier's route, even when that route changes later. Only project settings and [setups](#setups) accept it.
 - `timeoutMs` can be at most 5000 here. A repository cannot make each turn wait longer.
 - Router never writes these files. Add the local file to `.gitignore` to keep it private.
 - If a file is invalid, Router ignores it, warns, and applies the other layers.
@@ -497,7 +497,7 @@ This raises the built-in `code` override at `low` to Sonnet at `xhigh`, and adds
 ```
 
 - `effort: null` keeps the session's effort.
-- A cell in the profile file cannot be `null`. To cancel a built-in override, write the tier's own model and effort, or use a [project setting](#project-routing-settings).
+- A cell in the profile file's own `activities` cannot be `null`. To cancel a built-in override, write the tier's own model and effort, or use a [project setting](#project-routing-settings) or a [setup](#setups).
 - An override stays when you change the tier's route. If you move `routes.low` to Opus, `code` at `low` still runs Sonnet.
 
 To switch it for one project, run `/router activities off`.

@@ -392,7 +392,7 @@ A setup is a name for a few routing changes on top of your profile, such as “c
 
 `/router use` also drops a `/router mode` setting, so the last command wins. A later `/router mode` changes only the mode, and the band shows it beside the setup's name.
 
-While a setup is in use, **Routes** and **Policy** show what runs and cannot be edited, because a save would go under the setup. Edits you had not saved wait for `profile`. A change from elsewhere, such as `/router engine`, is refused when the setup sets that same setting.
+While a setup is in use, **Routes** and **Policy** show the routes and policy it configures and cannot be edited, because a save would go under the setup. The mode then moves them as [Modes](routing.md#modes) describes. Edits you had not saved wait for `profile`. A change from elsewhere, such as `/router engine`, is refused when the setup sets that same setting.
 
 ### Consultant
 

@@ -111,13 +111,25 @@ test('save keeps the overrides, unsaved edits, setup and session mode, later ove
   };
   const overrides = { mode: 'quality', classifier: 'clef', routes: { low: { effort: 'max' } } };
   const changed = draftPatch(overrides, view, profile);
-  const { patch, leftOut } = sessionSetup({ changed, setup: profile.setups.cheap, mode: 'balanced' });
+  const { patch, leftOut } = sessionSetup({
+    changed,
+    setup: profile.setups.cheap,
+    mode: 'balanced',
+    config: profile,
+  });
   assert.deepEqual(patch, {
     mode: 'balanced',
     routes: { low: { model: 'sonnet', effort: 'low' }, high: { model: 'sonnet', effort: 'xhigh' } },
     policy: { downgradeVotes: 3 },
   });
   assert.equal(leftOut, true);
+  // A setup that sets one field of a "use the tier's model" cell saves the whole cell, for other projects too.
+  const cell = sessionSetup({
+    changed: { activities: { code: { low: null } } },
+    setup: { activities: { code: { low: { effort: 'low' } } } },
+    config: profile,
+  });
+  assert.deepEqual(cell.patch.activities.code.low, { model: 'haiku', effort: 'low' });
   assert.equal(
     describeSetup(patch, withSetup(projectOf(), allSetups({}, { a: patch }), 'a').config),
     'mode balanced, low runs Sonnet 5.6 · low, high runs Sonnet 5.6 · xhigh, policy.downgradeVotes',

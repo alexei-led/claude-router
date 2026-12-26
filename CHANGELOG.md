@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+### Changes
+
+- Setups: name a few routing changes under `setups` in your router file, and switch a session between them with `/router use <name>`, or with the new `setup` row in the pane. `/router use profile` goes back.
+- `/router save <name>` keeps what you changed in this session's routing as a setup for every project of the profile; `/router forget <name>` removes it.
+- While a setup is in use, the Routes and Policy tabs show the routes and policy it configures and cannot be edited; the band and prompt footer name the setup.
+
 ### Fixes
+
+- After `/clear`, the band shows your project's or profile's routing mode at once, not `balanced` until the first turn.
 
 - Opus, or any model from another family, no longer runs at `max` because you put it into a DeepSeek, z.ai, Kimi or MiniMax profile without an `effort`. It runs at the highest level it has below `max`, and the Routes tab shows that level. A `max` you write or pick yourself still runs. If you picked `max` for such a route in the pane before this version, pick it again: the pane had saved only the model.
 - The transcript shows the whole command again, such as `/router pin high` instead of `/router`.
