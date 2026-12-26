@@ -340,12 +340,14 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
     [
       { name: 'untouched', file: swapped(), shown: 'xhigh', saves: false },
       { name: 'its own level', file: swapped(), picks: [['route-high-effort', 'xhigh']], shown: 'xhigh', saves: false },
-      { name: "max on the preset's own model", file: {}, picks: [routeMax], shown: 'max', saves: false },
+      { name: "max on the preset's own model", file: {}, picks: [routeMax], shown: 'max', before: 'max (default)' },
       { name: 'max', file: swapped(), picks: [routeMax], shown: 'max' },
       { name: 'model', file: withOther(), picks: [routeModel], shown: 'xhigh' },
       { name: 'model, then max', file: withOther(), picks: [routeModel, routeMax], shown: 'max' },
+      { name: 'max, then model', file: withOther(), picks: [routeMax, routeModel], shown: 'max' },
       { name: 'model in a cell', file: withOther(), at: 'code-medium', picks: [cellModel], shown: 'xhigh' },
       { name: 'model, max in a cell', file: withOther(), at: 'code-medium', picks: [cellModel, cellMax], shown: 'max' },
+      { name: 'max, model in a cell', file: withOther(), at: 'code-medium', picks: [cellMax, cellModel], shown: 'max' },
       {
         name: 'Restore default',
         file: { ...swapped(), ...own('medium') },
@@ -369,7 +371,7 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
       },
     ],
     (row) => row.name,
-    async ({ file, at = 'tier-high', picks = [], shown, saves = true }) => {
+    async ({ file, at = 'tier-high', picks = [], shown, before, saves = true }) => {
       const h = harness();
       h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
       h.model('deepseek-flash[1m]');
@@ -385,6 +387,11 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
       assert.equal(await value(), shown, 'shown');
       assert.equal(Boolean(await find('save-routing')), saves, 'offers Save');
       if (!saves) return;
+      if (before)
+        assert.ok(
+          texts(await h.render()).some((text) => text.includes(before)),
+          'says what it replaces',
+        );
       await press(h, 'save-routing');
       const saved = loadConfig({ provider: 'deepseek', userFile: file });
       const route = resolveRoute(applyRoutingPatch(saved, projectPatch(h), true), tier, onTier ? null : row);
