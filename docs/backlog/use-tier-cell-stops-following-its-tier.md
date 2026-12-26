@@ -1,6 +1,6 @@
 ---
 worth: later
-where: lib/config.mjs:535
+where: lib/config.mjs:528
 added: 2026-12-26
 ---
 # A model picked in a cell that uses its tier copies the tier's effort

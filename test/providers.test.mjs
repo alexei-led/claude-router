@@ -326,7 +326,7 @@ test("a preset's top effort is stored by the pane and refused in a file a person
 });
 
 test('the Routes tab shows, saves and runs one effort on a built-in top route', async () => {
-  const own = (tier) => ({ activities: { code: { [tier]: { effort: 'low' } } } });
+  const own = (tier, effort = 'low') => ({ activities: { code: { [tier]: { effort } } } });
   const docs = { activities: { docs: { high: { model: 'other' } } } };
   const [routeModel, routeMax] = [
     ['route-high-model', 'other'],
@@ -339,8 +339,14 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
   await eachRow(
     [
       { name: 'untouched', file: swapped(), shown: 'xhigh', saves: false },
-      { name: 'its own level', file: swapped(), picks: [['route-high-effort', 'xhigh']], shown: 'xhigh', saves: false },
-      { name: "max on the preset's own model", file: {}, picks: [routeMax], shown: 'max', before: 'max (default)' },
+      {
+        name: 'the level it runs',
+        file: swapped(),
+        picks: [['route-high-effort', 'xhigh']],
+        shown: 'xhigh',
+        bar: 'xhigh (default)',
+      },
+      { name: "max on the preset's own model", file: {}, picks: [routeMax], shown: 'max', bar: 'max (default)' },
       { name: 'max', file: swapped(), picks: [routeMax], shown: 'max' },
       { name: 'model', file: withOther(), picks: [routeModel], shown: 'xhigh' },
       { name: 'model, then max', file: withOther(), picks: [routeModel, routeMax], shown: 'max' },
@@ -353,6 +359,21 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
         file: { ...swapped(), ...own('medium') },
         at: 'code-medium',
         picks: [['activity-default-code-medium']],
+        shown: 'xhigh',
+      },
+      {
+        name: 'Restore default over a saved max',
+        file: withOther(own('medium', 'max')),
+        at: 'code-medium',
+        picks: [['activity-default-code-medium']],
+        shown: 'max',
+        bar: 'max (default)',
+      },
+      {
+        name: 'Restore default over a saved max, then model',
+        file: withOther(own('medium', 'max')),
+        at: 'code-medium',
+        picks: [['activity-default-code-medium'], cellModel],
         shown: 'xhigh',
       },
       {
@@ -371,7 +392,7 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
       },
     ],
     (row) => row.name,
-    async ({ file, at = 'tier-high', picks = [], shown, before, saves = true }) => {
+    async ({ file, at = 'tier-high', picks = [], shown, bar, saves = true }) => {
       const h = harness();
       h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
       h.model('deepseek-flash[1m]');
@@ -387,10 +408,10 @@ test('the Routes tab shows, saves and runs one effort on a built-in top route', 
       assert.equal(await value(), shown, 'shown');
       assert.equal(Boolean(await find('save-routing')), saves, 'offers Save');
       if (!saves) return;
-      if (before)
+      if (bar)
         assert.ok(
-          texts(await h.render()).some((text) => text.includes(before)),
-          'says what it replaces',
+          texts(await h.render()).some((text) => text.includes(bar)),
+          'names the default',
         );
       await press(h, 'save-routing');
       const saved = loadConfig({ provider: 'deepseek', userFile: file });
