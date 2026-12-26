@@ -3,6 +3,7 @@ import test from 'node:test';
 import { compareRoutes } from '../lib/activity.mjs';
 import { ACTIVITIES, loadConfig, ROUTING_MODES, resolveRoute, TIERS } from '../lib/config.mjs';
 import { applyMode, modeRoute } from '../lib/modes.mjs';
+import { traceConfig } from '../lib/replay-trace.mjs';
 import { chooseRoute, continueRoute, emptyLoop, nativeFacts, resetHistory } from '../lib/route.mjs';
 import { advice, user } from './helpers.mjs';
 
@@ -165,6 +166,13 @@ test('an inherited weaker generic cell is not an ops floor, but explicit use-tie
       const chosen = select(explicit, 'medium', name).decision;
       assert.deepEqual(chosen.route, resolveRoute(explicit, 'medium', activity));
       assert.equal(chosen.activity, activity);
+      configured.activities[activity].medium = null;
+      const useTier = applyMode(configured, { mode });
+      assert.deepEqual(
+        select(traceConfig(useTier), 'medium', name).decision.route,
+        select(useTier, 'medium', name).decision.route,
+        `${mode} ${name} replay`,
+      );
       const nonOps = select(config, 'medium', name, {
         advice: { ...answer('medium', name), activity: { choice: activity, probabilities: { [activity]: 1 } } },
       }).decision;
