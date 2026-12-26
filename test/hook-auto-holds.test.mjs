@@ -201,11 +201,14 @@ test('Auto outage accounts for resolved IDs, account holds, ineligible IDs and b
   const table = { ...config, routingEngine: 'table' };
   assert.notEqual(onOwnModel(table, { ...loop, held: { haiku: { until: 2000 } } }, chosen, input), chosen);
   const blind = { ...table, models: { ...table.models, haiku: { ...table.models.haiku, imageInput: false } } };
-  for (const [hasImages, stays] of [
-    [true, true],
-    [false, false],
-  ])
-    assert.equal(onOwnModel(blind, loop, chosen, { ...input, facts: { ...input.facts, hasImages } }) === chosen, stays);
+  for (const [hasImages, nativeModel, stays] of [
+    [true, id, true],
+    [true, 'claude-sonnet-5-6', true],
+    [false, id, false],
+  ]) {
+    const facts = { ...input.facts, hasImages };
+    assert.equal(onOwnModel(blind, loop, chosen, { ...input, nativeModel, facts }) === chosen, stays);
+  }
 });
 
 const rule = (id, value) => ({ id, autoUse: { balanced: value } });
