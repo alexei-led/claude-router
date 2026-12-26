@@ -25,7 +25,7 @@ What crosses each boundary:
 - **Claude Code and Router.** Events go in. A changed `model` and `effort`, or an unchanged request, comes out. Router does not use Claude's credentials.
 - **Router and the classifier.** Clipped prompt and dialogue text goes out, with the classifier's own key. Tier, activity, phase and continuation come back. [Text sent to a classifier](#text-sent-to-a-classifier) has the limits.
 - **Router and the model provider.** Nothing when the [consultant](#consultant) is off. There is no gateway, port or helper process. With the consultant on, Router asks Claude Code for one tool-less completion per consultation: the masked packet goes out, the advice comes back.
-- **Router and files.** Router reads the profile, project settings, agent definitions and the optional evidence overlay. With the consultant on, it also reads project files the session read or changed, for the packet. The only file it writes is a trace export.
+- **Router and files.** Router reads the profile, project settings, agent definitions and the optional evidence overlay. With [`context.sendNamedFile`](configuration.md#send-a-named-file-to-the-classifier) on, it also reads a file that a typed prompt names. With the consultant on, it also reads project files the session read or changed, for the packet. The only file it writes is a trace export.
 - **Router and `$.store`.** Counts, labels, routes, holds and preferences. The exception to "no text" is the first 300 characters of an API error message in a `failure` row.
 
 ## Request flow
@@ -86,6 +86,7 @@ Only the active classifier receives text. The hook reads the transcript, and `st
 | `recentDialogue` | The newest user and assistant text before it, with roles | Main turns and reviews |
 | `activeGoal` | The last prompt that set a goal in this session | Activity routing is on, and a goal exists |
 | `currentStep` | The prompt. On a progress turn, the report. In a review, the newest assistant text of the turn | Activity routing is on |
+| `namedFileContent` | Up to 4,000 characters of a file the typed prompt names | [`context.sendNamedFile`](configuration.md#send-a-named-file-to-the-classifier) is on and the file passes its checks |
 
 - `context.recentTurns` limits the dialogue (default 6 entries). `context.maxTextChars` limits each text (default 1,200 characters). A longer text keeps its head and its tail.
 - System messages, system reminders, tool inputs, tool results and images are never sent.

@@ -69,7 +69,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `cache` | 5 keys | `explicit` mode | [Cache behavior](#cache-behavior) |
 | `classifier` | An id in `classifiers` | `jev` | [Classifiers](#classifiers) |
 | `classifiers` | One entry per id | 8 entries | [Classifiers](#classifiers) |
-| `context` | 3 keys | See section | [Classifiers](#classifiers) |
+| `context` | 4 keys | See section | [Classifiers](#classifiers) |
 | `subagentRouting` | `on`, `off` | `on` | [Subagent routing](#subagent-routing) |
 | `subagents` | 5 keys | See section | [Subagent routing](#subagent-routing) |
 | `fallbacks` | One list per alias | `{}` | [Accounts and fallback chains](#accounts-and-fallback-chains) |
@@ -497,6 +497,7 @@ The classifier reads the prompt and rates the work. `classifier` selects one ent
 | `recentTurns` | 6 | Earlier user and assistant messages sent with the prompt |
 | `maxTextChars` | 1200 | Characters kept per text. The middle of a longer text is cut |
 | `redactSecrets` | `true` | Masks secrets before sending ([below](#classifier-secret-redaction)) |
+| `sendNamedFile` | `false` | Sends the start of a file your prompt names ([below](#send-a-named-file-to-the-classifier)) |
 
 [Request flow](architecture.md#request-flow) shows when Router sends it. [Choose the classifier](user-guide.md#choose-the-classifier) has the pane steps.
 
@@ -560,6 +561,45 @@ To turn it off, set this in your profile. Project settings cannot change it:
 ```json
 { "context": { "redactSecrets": false } }
 ```
+
+### Send a named file to the classifier
+
+A prompt such as `read docs/plan.md and do it` says little about the task. With this setting on, the classifier also reads the start of that file.
+
+```json
+{ "context": { "sendNamedFile": true } }
+```
+
+It is off by default. Set it in your profile `router.json`, then run `/reload-plugins`. Project settings cannot turn it on: a local project file that names it is ignored with a warning. To turn it off, remove the line or set it to `false`.
+
+| | |
+| --- | --- |
+| What is sent | The first 4,000 characters of one file, marked as file content, beside the prompt. Not the file's path, unless your prompt has it |
+| To whom | The classifier you selected ([hosts](#classifiers)), and no one else |
+| When | A prompt you type in the composer names a file. Not for slash commands, subagents, hooks, notifications or other sessions. A review during that turn sends the same excerpt again |
+
+**What names a file.** A word that ends in a common text, code or configuration extension, such as `.md`, `.txt`, `.json` or `.py`, or starts with `.env`. A name with a space in it is not seen. Router takes the first of up to four names that exists, relative to the directory where you started Claude Code.
+
+**What is refused.** Then nothing from any file is sent and the turn is classified as before:
+
+| Reason in `/router decisions` | Meaning |
+| --- | --- |
+| `path` | Outside the project directory, or a credential name such as `.env`, `*.pem`, `id_rsa` or `secrets.yaml` |
+| `link` | A symlink, or reached through one |
+| `content` | A binary file, or text that looks like a [secret](#classifier-secret-redaction) anywhere in the file |
+| `too-large` | Over 128 KiB |
+| `not-found`, `not-file`, `empty`, `changed`, `unreadable` | No regular, readable text file that stayed the same while Router read it |
+| `timeout` | The read took over 500 ms, or half the classifier's deadline. The read counts against that deadline |
+| `no-project` | You started Claude Code in your home or profile directory |
+| `not-asked` | The classifier was busy, paused or cancelled, so no request went out |
+
+**An unusual secret can get through.** Both checks match known patterns in names and text. A secret in another format, in a file with an ordinary name, is sent. Do not turn this on where your documents hold secrets.
+
+With the excerpt, Router also asks Jev, Clef, Valar and OpenAI whether the given context is enough to judge the task. The answer is recorded and never changes the route. Ollama is not asked.
+
+The decision record keeps whether an excerpt was sent, its length, a refusal reason and that answer. It never keeps the file's text or path.
+
+**An unread file is not `micro`.** With the setting on or off: when a prompt names a file that the classifier did not read, or names more than one, a `micro` answer counts as `low`.
 
 ### OpenAI
 

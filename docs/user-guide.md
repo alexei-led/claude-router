@@ -437,7 +437,7 @@ No row appears for an interrupted turn, a subagent turn or a turn with routing o
 
 The main estimate covers priced main replies in completed turns. It excludes pending replies, unpriced replies, subagents and classifier calls. The report lists [consultant counts and costs](evaluation.md#consultant-in-the-session-report) separately. Without priced main replies, the main estimate is unknown. The pricing fraction covers only completed turns in the newest 60 decision rows, so it can describe fewer replies than the cost estimate. Cheaper moves and their recorded escalations, overrides and interruptions do not measure task success.
 
-`/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares when available, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. It holds no prompt, tool or file text. Rows based on tool activity do not show `asked`, because they did not ask the classifier.
+`/router decisions [n]` prints the routed turns' decision rows. A row holds the prompt's origin, the classifier's tier and activity with shares when available, the tier, activity, route and reason chosen, and at the turn's end how many replies were priced. With [a named file](#let-the-classifier-read-a-named-file) turned on, it also shows whether an excerpt went out. It holds no prompt, tool or file text. Rows based on tool activity do not show `asked`, because they did not ask the classifier.
 
 For a held tier or activity move the row shows the mass and the bar it compared: `(upgrade-pending 52% vs bar 79%)`. A held move waits for a second vote or a checkpoint. A review that changes nothing joins the row before it: `3 checks until 19:18:12`.
 
@@ -462,6 +462,14 @@ To switch, select a row on the **Classifier** tab. It saves a project override a
 The deadline choices are 500, 1,000, 1,500, 3,000 and 5,000 ms. It covers the whole advice attempt including a retry. Each classifier keeps its own.
 
 Give a Cloudflare token Workers AI permissions only. The policy thresholds are starting values, not tuned on data, and classifiers can place the same prompt differently. After a switch, watch **Classifier support** on the band for a few sessions before you rely on it. For what is sent, see [Request flow](architecture.md#request-flow).
+
+### Let the classifier read a named file
+
+For prompts such as `read docs/plan.md and do it`, add `{ "context": { "sendNamedFile": true } }` to your profile `router.json` and run `/reload-plugins`. It is off by default. A project cannot turn it on.
+
+When a prompt you type names a file in the project, the start of that file (up to 4,000 characters) goes to the classifier you selected. Router sends nothing for credential names, files outside the project, symlinks, binary files or text that looks like a secret. These checks match patterns, so an unusual secret can get through. `/router decisions` shows `file sent …` or why not. To turn it off, set it to `false`. See [every check](configuration.md#send-a-named-file-to-the-classifier).
+
+A `micro` answer for a prompt whose named file the classifier did not read counts as `low`, with the setting on or off.
 
 ### When the classifier gives no advice
 
