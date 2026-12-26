@@ -1,6 +1,6 @@
 ---
 worth: later
-where: lib/config.mjs:9
+where: lib/config.mjs:10
 added: 2026-12-14
 ---
 # classify the operation, not only the activity

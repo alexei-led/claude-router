@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: hooks/native-router.mjs:676
+where: hooks/native-router.mjs:791
 added: 2026-12-15
 ---
 # no hook test covers a trace flush that merges a foreign record

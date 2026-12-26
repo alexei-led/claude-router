@@ -1,6 +1,6 @@
 ---
 worth: no
-where: lib/auto-engine.mjs:390
+where: lib/auto-engine.mjs:590
 added: 2026-12-15
 ---
 # Auto picks the weaker of two equally priced routes that both meet demand
