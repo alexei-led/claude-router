@@ -2055,13 +2055,13 @@ for (const [name, autoPolicy, start, turns, models = {}] of [
     ],
   ],
   [
-    'forgets the hold after a pin',
+    'still returns after a pinned turn',
     'classic',
     'opus@xhigh',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus'], 'pin', 'sonnet@xhigh', 'pinned'],
-      [[], 'high', 'sonnet@xhigh', 'no-evidence'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
     ],
   ],
   [

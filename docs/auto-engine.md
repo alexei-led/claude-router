@@ -140,7 +140,7 @@ A hold can leave no rated route that meets the requirement, and unrated efforts 
 
 A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore lists the models holds took away (`displaced`, model ids). At the first turn start that can run one of them again, the classic target decides, not effort-first. If that target is one of them, the move is `reentry`, without demand votes, and its id leaves the list. A model that is still held stays listed. Later steps of a turn never make this return.
 
-The list is dropped when any other move than `forced` or this return is accepted, on a tier pin and on a mode change. A model that is running again leaves it, so a later effort change goes through the usual gates.
+The list is dropped when any other move than `forced` or this return is accepted, and on a mode change. A tier pin or a keyword lasts one turn and keeps it. A model that is running again leaves it, so a later effort change goes through the usual gates.
 
 #### Unrated routes on an escalation
 
