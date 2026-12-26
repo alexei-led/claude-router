@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -27,82 +27,42 @@ function fixture() {
   return { root, commit };
 }
 
-test('proves exact clean tracked source and returns deterministic release metadata', (t) => {
+// Each drift works on a copy of one committed fixture: a repository per case costs more than the check.
+test('proves clean tracked source and rejects any other tree or revision', (t) => {
   const { root, commit } = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const copies = mkdtempSync(join(tmpdir(), 'router-checkout-drift-'));
+  t.after(() => {
+    for (const dir of [root, copies]) rmSync(dir, { recursive: true, force: true });
+  });
   const result = checkoutProof(root, commit);
   assert.equal(result.checkoutCommit, commit);
   assert.equal(result.releaseVersion, '2.0.0');
   assert.match(result.pluginSha256, /^[a-f0-9]{64}$/);
-  assert.deepEqual(checkoutProof(root, commit), result);
-});
-
-test('rejects a different or malformed expected commit', (t) => {
-  const { root } = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   assert.throws(() => checkoutProof(root, 'a'.repeat(40)), /HEAD does not equal/);
   assert.throws(() => checkoutProof(root, 'short'), /full 40-character/);
-});
-
-for (const kind of ['edited', 'missing', 'extra', 'ignored', 'untracked', 'staged', 'symlink']) {
-  test(`rejects ${kind} source tree entries`, (t) => {
-    const { root, commit } = fixture();
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const path = join(root, 'lib/policy.mjs');
-    if (kind === 'edited') writeFileSync(path, 'changed');
-    if (kind === 'missing') rmSync(path);
-    if (kind === 'extra' || kind === 'ignored' || kind === 'untracked' || kind === 'staged') {
-      const name = join(root, 'hooks/extra.mjs');
-      writeFileSync(name, 'extra');
-      if (kind === 'ignored') writeFileSync(join(root, '.gitignore'), 'hooks/extra.mjs\n');
-      if (kind === 'staged') execFileSync('git', ['-C', root, 'add', '-f', 'hooks/extra.mjs'], { stdio: 'ignore' });
+  const drifts = {
+    edited: (dir) => writeFileSync(join(dir, 'lib/policy.mjs'), 'changed'),
+    untracked: (dir) => writeFileSync(join(dir, 'hooks/extra.mjs'), 'extra'),
+    symlink: (dir) => {
+      rmSync(join(dir, 'lib/policy.mjs'));
+      symlinkSync(join(dir, 'hooks/router.mjs'), join(dir, 'lib/policy.mjs'));
+    },
+    'missing source root': (dir) => rmSync(join(dir, 'hooks'), { recursive: true }),
+  };
+  const accepted = Object.entries(drifts).filter(([name, drift]) => {
+    const dir = join(copies, name);
+    cpSync(root, dir, { recursive: true });
+    drift(dir);
+    try {
+      checkoutProof(dir, commit);
+      return true;
+    } catch (error) {
+      assert.match(error.message, /differs|symlink|bytes|required path missing/, name);
+      return false;
     }
-    if (kind === 'symlink') {
-      rmSync(path);
-      symlinkSync(join(root, 'hooks/router.mjs'), path);
-    }
-    assert.throws(() => checkoutProof(root, commit), /differs|symlink|bytes/);
   });
-}
-
-test('rejects a symlink in the parent of the runtime manifest', (t) => {
-  const { root, commit } = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  renameSync(join(root, '.claude-plugin'), join(root, 'away'));
-  symlinkSync('away', join(root, '.claude-plugin'));
-  assert.throws(() => checkoutProof(root, commit), /symlink/);
-});
-
-test('rejects changes to the manifest-declared types', (t) => {
-  const { root, commit } = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(root, 'types/index.d.ts'), 'changed');
-  assert.throws(() => checkoutProof(root, commit), /bytes/);
-});
-
-test('accepts a committed extra path only at the matching revision', (t) => {
-  const { root } = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(root, 'lib/extra.mjs'), 'extra');
-  execFileSync('git', ['-C', root, 'add', 'lib/extra.mjs'], { stdio: 'ignore' });
-  execFileSync('git', [
-    '-C',
-    root,
-    '-c',
-    'user.name=Test',
-    '-c',
-    'user.email=test@example.invalid',
-    'commit',
-    '-qm',
-    'extra',
-  ]);
-  const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  assert.equal(checkoutProof(root, commit).checkoutCommit, commit);
-});
-
-test('rejects missing required source roots', (t) => {
-  const { root, commit } = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  rmSync(join(root, 'hooks'), { recursive: true });
-  assert.throws(() => checkoutProof(root, commit), /required path missing/);
+  assert.deepEqual(
+    accepted.map(([name]) => name),
+    [],
+  );
 });

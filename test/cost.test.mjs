@@ -7,6 +7,7 @@ import * as native from '../lib/cost.mjs';
 import { cashGate, decide, initialState } from '../lib/policy.mjs';
 import { emptyLoop, learnFromReply, observeResponse } from '../lib/route.mjs';
 import { advice as adviceOf } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const now = 1_000_000;
 const facts = {
@@ -89,21 +90,25 @@ test('every default model is checked against the shared-cache list', () => {
     assert.equal(native.effortSharesCache(DEFAULTS, id), true, `${alias} ${id}`);
 });
 
-for (const [name, cache, id, shares] of [
-  ['shared scope shares a model the list does not know', { effortScope: 'shared' }, 'claude-haiku-4-5', true],
-  ['separate scope splits a model the list shares', { effortScope: 'separate' }, 'claude-opus-5-6', false],
-  ['unknown scope splits a model the list shares', { effortScope: 'unknown' }, 'claude-opus-5-6', false],
-  [
-    'a disabled cache shares nothing, whatever the scope',
-    { mode: 'disabled', effortScope: 'shared' },
-    'claude-opus-5-6',
-    false,
-  ],
-])
-  test(`${name}`, () => {
-    const config = { ...DEFAULTS, cache: { ...DEFAULTS.cache, ...cache } };
-    assert.equal(native.effortSharesCache(config, id), shares);
-  });
+test('the effort scope setting decides whether efforts share one cache', async () =>
+  eachRow(
+    [
+      ['shared scope shares a model the list does not know', { effortScope: 'shared' }, 'claude-haiku-4-5', true],
+      ['separate scope splits a model the list shares', { effortScope: 'separate' }, 'claude-opus-5-6', false],
+      ['unknown scope splits a model the list shares', { effortScope: 'unknown' }, 'claude-opus-5-6', false],
+      [
+        'a disabled cache shares nothing, whatever the scope',
+        { mode: 'disabled', effortScope: 'shared' },
+        'claude-opus-5-6',
+        false,
+      ],
+    ],
+    ([name]) => `${name}`,
+    async ([, cache, id, shares]) => {
+      const config = { ...DEFAULTS, cache: { ...DEFAULTS.cache, ...cache } };
+      assert.equal(native.effortSharesCache(config, id), shares);
+    },
+  ));
 
 test('bounds distinguish observed cached prefix from generated and uncached tokens', () => {
   const bounds = native.inputBounds(SONNET_MEDIUM, resolveRoute(SONNET_MEDIUM, 'medium'), 151_500, facts, now);

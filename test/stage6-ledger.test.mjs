@@ -19,7 +19,7 @@ function verify(rows, summary) {
     close(price(r, r.requestedPair?.includes('opus') ? 4 : 2), r.usd);
   }
 }
-test('native contributes only the verified 54 turns; no partial grade is transferred', () => {
+test('the Stage 6 ledger reconciles its turns, grades, cold re-entry and headline changes', () => {
   assert.equal(controls.interrupted.length, 3);
   assert.deepEqual(
     controls.interrupted.map((r) => r.stopTurn),
@@ -32,10 +32,8 @@ test('native contributes only the verified 54 turns; no partial grade is transfe
     [45, 10, 10],
   ]);
   verify(decode(controls.verifiedPrefix, controls.fields), prefixes.native);
-});
-for (const { arm, turns } of data.arms) {
-  const rows = decode(turns, data.fields);
-  test(`${arm} totals and checkpoint scores reconcile without a mixed-model turn`, () => {
+  for (const { arm, turns } of data.arms) {
+    const rows = decode(turns, data.fields);
     const summary = full[arm];
     verify(rows, summary);
     verify(rows.slice(0, 54), prefixes[arm]);
@@ -60,8 +58,6 @@ for (const { arm, turns } of data.arms) {
         ),
         count,
       );
-  });
-  test(`${arm} cold re-entry reverses the modeled benefit of returning at turn 16`, () => {
     const [entry, back] = [16, 30].map((n) =>
       data.returnInputs.find((x) => x.arm === arm).first.find((r) => r.turn === n),
     );
@@ -72,9 +68,7 @@ for (const { arm, turns } of data.arms) {
     assert.ok(rows[14].requests > 6 && sum(middle, 'requests') > 6);
     assert.ok(switchCost < stay && withReentry > stay);
     close(withReentry - stay, arm === 'session' ? 0.2143048 : 0.2865747);
-  });
-}
-test('headline changes use like-for-like horizons and all incurred spend stays in the ledger', () => {
+  }
   for (const [a, b, delta] of [
     [prefixes.native, prefixes['effort-first'], comparisons['effort-firstVsNative54']],
     [prefixes.native, prefixes.session, comparisons.sessionVsNative54],

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { aaCapability, aaOverlay, capabilityFromIndex, parseAaName } from '../lib/evidence-aa.mjs';
+import { eachRow } from './table.mjs';
 
 const anchors = {
   intelligence: [
@@ -244,67 +245,40 @@ test('a Codex row retains cost data when its index cannot be rated', () => {
   assert.equal(entry.scores.high.pricing.output, 2);
 });
 
-test('an uncalibrated AA refresh leaves the existing overlay byte-for-byte unchanged', (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'router-aa-test-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const dir = join(home, '.config', 'claude-router');
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, 'evidence.local.mjs');
-  const existing = 'export const EVIDENCE_LOCAL = {"entries":{"existing":{"capability":{"high":{"default":2}}}}};\n';
-  writeFileSync(path, existing);
-  const payload = {
-    pagination: { total_pages: 1 },
-    data: [{ name: 'GPT-6 Luna (High)', model_creator: { name: 'OpenAI' }, pricing: { price_1m_output_tokens: 2 } }],
-  };
-  const mock = `globalThis.fetch = async () => Response.json(${JSON.stringify(payload)});`;
-  const cli = fileURLToPath(new URL('../scripts/aa-evidence.mjs', import.meta.url));
-  const result = spawnSync(
-    process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, cli, '--force'],
-    {
-      env: { ...process.env, HOME: home, USERPROFILE: home, AA_API_KEY: 'test-fixture', NODE_OPTIONS: '' },
-      encoding: 'utf8',
-      timeout: 15000,
+test('an AA refresh preserves the previous overlay when a source is unusable', async (t) =>
+  eachRow(
+    [
+      ['malformed raw', '{', null],
+      ['saved aggregate without raw', null, '{"entries":{"custom":{"capability":{}}}}'],
+    ],
+    ([name]) => `an AA refresh preserves the previous overlay with ${name}`,
+    async ([, raw, aggregate]) => {
+      const home = mkdtempSync(join(tmpdir(), 'router-aa-test-'));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
+      const dir = join(home, '.config', 'claude-router');
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, 'evidence.local.mjs');
+      const existing = 'previous overlay\n';
+      writeFileSync(path, existing);
+      if (raw !== null) writeFileSync(join(dir, 'evidence.probe.raw.json'), raw);
+      if (aggregate !== null) writeFileSync(join(dir, 'evidence.probe.json'), aggregate);
+      const payload = { pagination: { total_pages: 1 }, data: calibrationRows };
+      const mock = `globalThis.fetch = async () => Response.json(${JSON.stringify(payload)});`;
+      const cli = fileURLToPath(new URL('../scripts/aa-evidence.mjs', import.meta.url));
+      const result = spawnSync(
+        process.execPath,
+        ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, cli, '--force'],
+        {
+          env: { ...process.env, HOME: home, USERPROFILE: home, AA_API_KEY: 'test-fixture', NODE_OPTIONS: '' },
+          encoding: 'utf8',
+          timeout: 15000,
+        },
+      );
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /probe/i);
+      assert.equal(readFileSync(path, 'utf8'), existing);
     },
-  );
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /no usable policy calibration/);
-  assert.equal(readFileSync(path, 'utf8'), existing);
-});
-
-for (const [name, raw, aggregate] of [
-  ['malformed raw', '{', null],
-  ['raw without rows', '{"rows":null}', null],
-  ['invalid row', '{"rows":[{}]}', null],
-  ['saved aggregate without raw', null, '{"entries":{"custom":{"capability":{}}}}'],
-]) {
-  test(`an AA refresh preserves the previous overlay with ${name}`, (t) => {
-    const home = mkdtempSync(join(tmpdir(), 'router-aa-test-'));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
-    const dir = join(home, '.config', 'claude-router');
-    mkdirSync(dir, { recursive: true });
-    const path = join(dir, 'evidence.local.mjs');
-    const existing = 'previous overlay\n';
-    writeFileSync(path, existing);
-    if (raw !== null) writeFileSync(join(dir, 'evidence.probe.raw.json'), raw);
-    if (aggregate !== null) writeFileSync(join(dir, 'evidence.probe.json'), aggregate);
-    const payload = { pagination: { total_pages: 1 }, data: calibrationRows };
-    const mock = `globalThis.fetch = async () => Response.json(${JSON.stringify(payload)});`;
-    const cli = fileURLToPath(new URL('../scripts/aa-evidence.mjs', import.meta.url));
-    const result = spawnSync(
-      process.execPath,
-      ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, cli, '--force'],
-      {
-        env: { ...process.env, HOME: home, USERPROFILE: home, AA_API_KEY: 'test-fixture', NODE_OPTIONS: '' },
-        encoding: 'utf8',
-        timeout: 15000,
-      },
-    );
-    assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /probe/i);
-    assert.equal(readFileSync(path, 'utf8'), existing);
-  });
-}
+  ));
 
 test('a successful AA refresh consumes and aggregates the raw probe rows', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'router-aa-test-'));

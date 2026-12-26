@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { loadConfig, resolveRoute } from '../lib/config.mjs';
 import { modeRoute } from '../lib/modes.mjs';
 import { applyRoutingEdits, applyRoutingPatch, routingEdits } from '../lib/project-routing.mjs';
+import { eachRow } from './table.mjs';
 
 test('neither local nor stored project settings can change the Auto policy', () => {
   const base = loadConfig();
@@ -138,23 +139,26 @@ test('a sparse project patch inherits route, activity and mode-policy fields fro
   assert.throws(() => loadConfig({ userFile: { activities: { code: { low: null } } } }), /must be an object/);
 });
 
-for (const [field, patch] of [
-  ['classifier identity', { classifier: 'ollama' }],
-  ['model catalogue', { models: { anything: { id: 'untrusted' } } }],
-  ['provider', { provider: 'custom' }],
-  ['key binding', { classifiers: { jev: { keyOption: null } } }],
-  ['network endpoint', { classifiers: { jev: { endpoint: 'https://untrusted.invalid' } } }],
-  ['protocol', { classifiers: { jev: { api: 'ollama' } } }],
-  ['new classifier', { classifiers: { untrusted: { timeoutMs: 100 } } }],
-  ['invalid deadline', { classifiers: { jev: { timeoutMs: 0 } } }],
-  ['untrusted model alias', { routes: { low: { model: 'untrusted' } } }],
-  ['invalid effort on a custom provider', { routes: { low: { effort: 'xhigh' } } }],
-  ['prototype property', JSON.parse('{"routes":{"__proto__":{"model":"untrusted"}}}')],
-]) {
-  test(`manual routing patches refuse ${field}`, () => {
-    assert.throws(() => applyRoutingPatch(loadConfig({ provider: 'deepseek' }), patch));
-  });
-}
+test('manual routing patches refuse every identity and security field', async () =>
+  eachRow(
+    [
+      ['classifier identity', { classifier: 'ollama' }],
+      ['model catalogue', { models: { anything: { id: 'untrusted' } } }],
+      ['provider', { provider: 'custom' }],
+      ['key binding', { classifiers: { jev: { keyOption: null } } }],
+      ['network endpoint', { classifiers: { jev: { endpoint: 'https://untrusted.invalid' } } }],
+      ['protocol', { classifiers: { jev: { api: 'ollama' } } }],
+      ['new classifier', { classifiers: { untrusted: { timeoutMs: 100 } } }],
+      ['invalid deadline', { classifiers: { jev: { timeoutMs: 0 } } }],
+      ['untrusted model alias', { routes: { low: { model: 'untrusted' } } }],
+      ['invalid effort on a custom provider', { routes: { low: { effort: 'xhigh' } } }],
+      ['prototype property', JSON.parse('{"routes":{"__proto__":{"model":"untrusted"}}}')],
+    ],
+    ([field]) => `manual routing patches refuse ${field}`,
+    async ([, patch]) => {
+      assert.throws(() => applyRoutingPatch(loadConfig({ provider: 'deepseek' }), patch));
+    },
+  ));
 
 test('neither a project file nor a project store patch can disable secret redaction', () => {
   const profile = loadConfig();

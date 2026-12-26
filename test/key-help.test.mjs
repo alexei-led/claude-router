@@ -7,6 +7,7 @@ import { DEFAULTS, loadConfig } from '../lib/config.mjs';
 import { pluginIdOf } from '../lib/display.mjs';
 import { keyHelpOf } from '../lib/ui/model/frame.mjs';
 import { controls, drain, duplicates, find, harness, start, step, texts } from './harness.mjs';
+import { eachRow } from './table.mjs';
 
 const ID = 'router@router-preview';
 const SEPARATOR = '--next-command--';
@@ -14,42 +15,50 @@ const SEPARATOR = '--next-command--';
 const CACHE = '/Users/me/.claude/plugins/cache';
 const FOLDER = { name: 'router', root: '/work/claude-router' };
 
-for (const [name, plugin, expected] of [
-  ['a preview marketplace', { name: 'router', root: `${CACHE}/router-preview/router/1.24.0` }, ID],
-  [
-    'a release marketplace',
-    { name: 'router', root: `${CACHE}/alexei-led-claude-router/router/1.24.0` },
-    'router@alexei-led-claude-router',
-  ],
-  ['a folder install', FOLDER, 'router'],
-  ['no root', { name: 'router', root: undefined }, 'router'],
-])
-  test(`the plugin id of ${name} is name@marketplace for an installed plugin, else its name`, () => {
-    assert.equal(pluginIdOf(plugin), expected);
-  });
+test('the plugin id is name@marketplace for an installed plugin, else its name', async () =>
+  eachRow(
+    [
+      ['a preview marketplace', { name: 'router', root: `${CACHE}/router-preview/router/1.24.0` }, ID],
+      [
+        'a release marketplace',
+        { name: 'router', root: `${CACHE}/alexei-led-claude-router/router/1.24.0` },
+        'router@alexei-led-claude-router',
+      ],
+      ['a folder install', FOLDER, 'router'],
+      ['no root', { name: 'router', root: undefined }, 'router'],
+    ],
+    ([name]) => `the plugin id of ${name} is name@marketplace for an installed plugin, else its name`,
+    async ([, plugin, expected]) => {
+      assert.equal(pluginIdOf(plugin), expected);
+    },
+  ));
 
-for (const [name, plugin, enabled, expected] of [
-  ['one key naming it', FOLDER, { [ID]: true, 'other@x': true }, ID],
-  // `--plugin-dir` loads are `@inline`, which the CLI cannot configure.
-  ['an inline key beside one', FOLDER, { 'router@inline': true, [ID]: true }, ID],
-  ['a disabled earlier install', FOLDER, { 'router@alexei-led-claude-router': false, [ID]: true }, ID],
-  ['non-boolean values around a truthy one', FOLDER, { 'router@a': null, 'router@b': ['x'] }, 'router@b'],
-  ['no enabled candidate', FOLDER, { 'router@a': false, 'router@b': false }, 'router'],
-  ['two enabled candidates', FOLDER, { 'router@a': true, 'router@b': true }, 'router'],
-  ['empty settings', FOLDER, {}, 'router'],
-  ['no settings', FOLDER, null, 'router'],
-  // Anything but word characters, dots, @ and - falls back to the name: nothing to quote in the command.
-  ['a key with shell syntax', FOLDER, { "router@x'; rm -rf ~": true }, 'router'],
-  [
-    'a marketplace folder with a space',
-    { name: 'router', root: '/h/.claude/plugins/cache/a b/router/1' },
-    undefined,
-    'router',
-  ],
-])
-  test(`a folder install takes its id from settings’ enabledPlugins: ${name}`, () => {
-    assert.equal(pluginIdOf(plugin, enabled), expected);
-  });
+test("a folder install takes its id from the settings' enabledPlugins", async () =>
+  eachRow(
+    [
+      ['one key naming it', FOLDER, { [ID]: true, 'other@x': true }, ID],
+      // `--plugin-dir` loads are `@inline`, which the CLI cannot configure.
+      ['an inline key beside one', FOLDER, { 'router@inline': true, [ID]: true }, ID],
+      ['a disabled earlier install', FOLDER, { 'router@alexei-led-claude-router': false, [ID]: true }, ID],
+      ['non-boolean values around a truthy one', FOLDER, { 'router@a': null, 'router@b': ['x'] }, 'router@b'],
+      ['no enabled candidate', FOLDER, { 'router@a': false, 'router@b': false }, 'router'],
+      ['two enabled candidates', FOLDER, { 'router@a': true, 'router@b': true }, 'router'],
+      ['empty settings', FOLDER, {}, 'router'],
+      ['no settings', FOLDER, null, 'router'],
+      // Anything but word characters, dots, @ and - falls back to the name: nothing to quote in the command.
+      ['a key with shell syntax', FOLDER, { "router@x'; rm -rf ~": true }, 'router'],
+      [
+        'a marketplace folder with a space',
+        { name: 'router', root: '/h/.claude/plugins/cache/a b/router/1' },
+        undefined,
+        'router',
+      ],
+    ],
+    ([name]) => `a folder install takes its id from settings’ enabledPlugins: ${name}`,
+    async ([, plugin, enabled, expected]) => {
+      assert.equal(pluginIdOf(plugin, enabled), expected);
+    },
+  ));
 
 test('the key help adds a line on the full name only when the id has no marketplace', () => {
   assert.equal(keyHelpOf(DEFAULTS, 'jev', ID).note, null);
@@ -99,29 +108,32 @@ test('the key help names each option the classifier reads, hides the secret and 
   assert.equal(keyHelpOf(DEFAULTS, 'nope', ID), null);
 });
 
-for (const [option, prompt] of [
-  ['typesafe_api_key', 'Jev key'],
-  ['cloudflare_api_token', 'Cloudflare token'],
-  ['openai_api_key', 'OpenAI key'],
-  ['valar_api_key', 'Valar API key'],
-]) {
-  test(`key help hides input for a ${option} endpoint placeholder without a bearer key`, () => {
-    const config = loadConfig({
-      userFile: {
-        classifiers: {
-          custom: {
-            label: 'Custom',
-            model: 'decision',
-            timeoutMs: 3000,
-            endpoint: `https://example.test/{${option}}`,
-            keyOption: null,
+test('key help hides input for an endpoint placeholder without a bearer key', async () =>
+  eachRow(
+    [
+      ['typesafe_api_key', 'Jev key'],
+      ['cloudflare_api_token', 'Cloudflare token'],
+      ['openai_api_key', 'OpenAI key'],
+      ['valar_api_key', 'Valar API key'],
+    ],
+    ([option]) => `key help hides input for a ${option} endpoint placeholder without a bearer key`,
+    async ([option, prompt]) => {
+      const config = loadConfig({
+        userFile: {
+          classifiers: {
+            custom: {
+              label: 'Custom',
+              model: 'decision',
+              timeoutMs: 3000,
+              endpoint: `https://example.test/{${option}}`,
+              keyOption: null,
+            },
           },
         },
-      },
-    });
-    assert.ok(keyHelpOf(config, 'custom', ID).command.startsWith(`read -rs "K?${prompt}: "`));
-  });
-}
+      });
+      assert.ok(keyHelpOf(config, 'custom', ID).command.startsWith(`read -rs "K?${prompt}: "`));
+    },
+  ));
 
 test('key help hides an account ID when the classifier uses it as a bearer', () => {
   const config = loadConfig({ userFile: { classifiers: { jev: { keyOption: 'cloudflare_account_id' } } } });

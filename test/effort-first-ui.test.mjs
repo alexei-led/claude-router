@@ -202,21 +202,6 @@ test('effort-first reviews coalesce only when the target assessment is unchanged
   }
 });
 
-test('classic and shadow review coalescing retains its existing contract', () => {
-  const review = (extra, at) => ({ ...row({ route: 'sonnet@medium', demand: 2, ...extra }), kind: 'review', at });
-  assert.equal(addTurnRow([review({}, 1)], review({ route: 'sonnet@low', demand: 1 }, 2)).length, 1);
-  const shadow = (route, at) =>
-    decisionRow({
-      at,
-      kind: 'review',
-      engine: 'shadow',
-      decision: { model: 'claude-sonnet-5-6', effort: 'high' },
-      alt: { route },
-    });
-  assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@low', 2)).length, 2);
-  assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@medium', 2)).length, 1);
-});
-
 test('normal picker offers Table and Auto; active Shadow stays visible and can be exited on both surfaces', () => {
   for (const surface of ['terminal', 'desktop']) {
     for (const engine of ['table', 'auto', 'shadow']) {
@@ -240,4 +225,19 @@ test('normal picker offers Table and Auto; active Shadow stays visible and can b
       else assert.doesNotMatch(text, /engine-shadow/);
     }
   }
+});
+
+test('classic and shadow review coalescing retains its existing contract', () => {
+  const review = (extra, at) => ({ ...row({ route: 'sonnet@medium', demand: 2, ...extra }), kind: 'review', at });
+  assert.equal(addTurnRow([review({}, 1)], review({ route: 'sonnet@low', demand: 1 }, 2)).length, 1);
+  const shadow = (route, at) =>
+    decisionRow({
+      at,
+      kind: 'review',
+      engine: 'shadow',
+      decision: { model: 'claude-sonnet-5-6', effort: 'high' },
+      alt: { route },
+    });
+  assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@low', 2)).length, 2);
+  assert.equal(addTurnRow([shadow('sonnet@medium', 1)], shadow('sonnet@medium', 2)).length, 1);
 });

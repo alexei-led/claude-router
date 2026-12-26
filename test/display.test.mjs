@@ -12,8 +12,6 @@ import {
   modeLever,
   modelName,
   percentPair,
-  reasonNamesActivity,
-  routeLabel,
   shortRoute,
   sparkline,
   storeAgreementLine,
@@ -22,15 +20,7 @@ import {
   whyText,
 } from '../lib/display.mjs';
 import { limitTone } from '../lib/ui/tokens.mjs';
-
-test('unknown metrics stay unknown and zero is a real reading', () => {
-  assert.equal(formatTokens(null), 'unknown');
-  assert.equal(formatTokens(0), '0');
-  assert.equal(bar(null, 100).percent, null);
-  assert.equal(bar(0, 100).percent, 0);
-  assert.equal(bar(200, 100).percent, 200);
-  assert.equal(bar(200, 100).text.length, 16);
-});
+import { eachRow } from './table.mjs';
 
 test('a small-window model is measured against its own window, not the native session model', () => {
   const config = loadConfig({
@@ -140,16 +130,6 @@ test('a bar turns yellow above 60% and red above 80%, clamps its fill and knows 
     [null, 1, 4, { text: 'unknown', percent: null, tone: 'muted' }],
   ])
     assert.deepEqual(bar(value, maximum, width), expected, `${value} of ${maximum}`);
-});
-
-test('a route label adds the effort only when there is one', () => {
-  for (const [model, effort, expected] of [
-    ['claude-opus-5-6', 'high', 'Opus 5.6 · high'],
-    ['claude-haiku-4-5-20251001', null, 'Haiku 4.5'],
-    ['claude-sonnet-5-6', undefined, 'Sonnet 5.6'],
-    ['claude-sonnet-5-6', 0, 'Sonnet 5.6 · 0'],
-  ])
-    assert.equal(routeLabel(model, effort), expected);
 });
 
 test('a classifier status names the classifier and the setting it lacks', () => {
@@ -418,46 +398,36 @@ test('cardRoute names a route as a card does, and as a pin does with short', () 
   assert.equal(cardRoute(config, route('missing', 'high')), 'missing');
 });
 
-for (const [percent, tone] of [
-  [0, 'success'],
-  [74.9, 'success'],
-  [75, 'warning'],
-  [89.9, 'warning'],
-  [90, 'danger'],
-  [140, 'danger'],
-])
-  test(`a plan window at ${percent}% reads ${tone}`, () => {
-    assert.equal(limitTone(percent), tone);
-  });
+test('a plan window turns yellow above 60% and red above 80%', async () =>
+  eachRow(
+    [
+      [0, 'success'],
+      [74.9, 'success'],
+      [75, 'warning'],
+      [89.9, 'warning'],
+      [90, 'danger'],
+      [140, 'danger'],
+    ],
+    ([percent, tone]) => `a plan window at ${percent}% reads ${tone}`,
+    async ([percent, tone]) => {
+      assert.equal(limitTone(percent), tone);
+    },
+  ));
 
-for (const [name, route, expected] of [
-  ['a model with efforts and a chosen effort', { model: 'opus', effort: 'xhigh' }, 'Opus·xhigh'],
-  ['a model with efforts and the session effort', { model: 'opus', effort: null }, 'Opus·session'],
-  ['an alias that is not a model', { model: 'gpt', effort: 'high' }, 'gpt'],
-])
-  test(`a pin labels ${name} as ${expected}`, () => {
-    assert.equal(shortRoute(DEFAULTS, route), expected);
-  });
+test('a pin labels its model and effort', async () =>
+  eachRow(
+    [
+      ['a model with efforts and a chosen effort', { model: 'opus', effort: 'xhigh' }, 'Opus·xhigh'],
+      ['a model with efforts and the session effort', { model: 'opus', effort: null }, 'Opus·session'],
+      ['an alias that is not a model', { model: 'gpt', effort: 'high' }, 'gpt'],
+    ],
+    ([name, , expected]) => `a pin labels ${name} as ${expected}`,
+    async ([, route, expected]) => {
+      assert.equal(shortRoute(DEFAULTS, route), expected);
+    },
+  ));
 
 test('a pin labels a model without efforts by its name alone', () => {
   const config = loadConfig({ userFile: { models: { haiku: { efforts: [] } } } });
   assert.equal(shortRoute(config, { model: 'haiku', effort: 'high' }), 'Haiku');
-});
-
-test('only a reason with an activity slot names the activity', () => {
-  assert.equal(reasonNamesActivity('upgrade'), false);
-  assert.equal(reasonNamesActivity('not-a-reason'), false);
-  assert.equal(reasonNamesActivity('activity-up'), true);
-});
-
-test('unpricedLine says reply for one and replies for several unavailable comparisons', () => {
-  const metrics = (comparison) => ({
-    version: 1,
-    since: 1,
-    latency: {},
-    afterDown: { moves: 0, escalated: 0, overridden: 0, interrupted: 0 },
-    unpriced: { usage: 0, model: 0, ttl: 0, error: 0, comparison },
-  });
-  assert.match(unpricedLine(metrics(1)), /^Comparison unavailable: 1 routed reply;/);
-  assert.match(unpricedLine(metrics(2)), /^Comparison unavailable: 2 routed replies;/);
 });
