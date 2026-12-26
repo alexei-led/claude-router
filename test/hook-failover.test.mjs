@@ -103,6 +103,41 @@ test('a subagent’s failure holds the model whose request failed first', (t) =>
     },
   ));
 
+// A subagent's failure holds the model the main turn runs, so the main turn's next step needs a stand-in.
+test('a stand-in taken between two steps shows its over-cap write and can read the conversation', (t) =>
+  eachRow(
+    [
+      ['over the cap', { fallbacks: { opus: ['sonnet@high'] } }, [], 'claude-sonnet-5-6', /over cashCapUsd ≈\$2\.40/],
+      [
+        'an image a cheaper stand-in cannot read',
+        { models: { glm: { ...GLM, imageInput: false } }, fallbacks: { opus: ['glm@max', 'sonnet@high'] } },
+        [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } }] }],
+        'claude-sonnet-5-6',
+        /over cashCapUsd ≈\$2\.40/,
+      ],
+    ],
+    ([name]) => name,
+    async ([, { models = {}, fallbacks }, history, expected, line]) => {
+      const credits = { billing: 'credits' };
+      const h = await started(t, {
+        models: { ...models, sonnet: credits, haiku: credits },
+        policy: { cashCapUsd: 0.5 },
+        fallbacks,
+      });
+      h.usage({ startedAt: 0, context: { tokens: 600_000, breakdown: { totalTokens: 600_000 } }, rateLimits: [] });
+      h.messages(async () => [...history, user('One edit.')]);
+      await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+      await drain(h.step({ ...step, turnId: 't1', model: OPUS }));
+      await drain(h.step({ ...step, turnId: 'a1-t', agentId: 'a1', model: OPUS }, NO_REPLY));
+      await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+      for (const index of [1, 2]) await drain(h.step({ ...step, turnId: 't1', index, model: OPUS }));
+      assert.equal(h.requests.at(-1).model, expected);
+      const { text } = await command(h, 'decisions');
+      assert.match(text, line);
+      assert.equal(text.match(/over cashCapUsd/g).length, 1, 'once, not on every step');
+    },
+  ));
+
 // The error a failed turn reports is its last request's.
 test('a quota error of a subagent’s fallback model holds that model’s account, not the first model’s', async (t) => {
   const accounts = { opus: { account: 'first' }, sonnet: { account: 'second' } };
