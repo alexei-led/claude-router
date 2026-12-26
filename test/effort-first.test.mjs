@@ -425,6 +425,15 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
       on('code', 'medium'),
     ],
   },
+  {
+    name: 'answers for a route that falls short add up across reviews that cannot send the right effort',
+    models: { sonnet: { xhigh: by(3, 2) }, opus: { high: 3, xhigh: 3 } },
+    contextTokens: 600_000,
+    from: { model: 'sonnet', effort: 'xhigh' },
+    to: { model: 'opus', effort: 'high' },
+    votes: 2,
+    turns: [on('docs', 'high', 0.84), on('docs', 'high', 0.84, review), on('docs', 'high', 0.84)],
+  },
   ...[1, 2].map((votes) => ({
     name: `a review on a held tool step leaves a move that needs a lower effort to the next turn, at ${votes} votes`,
     models: { sonnet: { xhigh: by(3, 1) }, opus: { medium: 2, xhigh: 3 } },
