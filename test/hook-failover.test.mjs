@@ -102,6 +102,23 @@ test('a subagent’s failure holds the model whose request failed first', (t) =>
     },
   ));
 
+// The error a failed turn reports is its last request's.
+test('a quota error of a subagent’s fallback model holds that model’s account, not the first model’s', async (t) => {
+  const accounts = { opus: { account: 'first' }, sonnet: { account: 'second' } };
+  const h = await started(t, { models: accounts });
+  await turn(h, 't1');
+  for (const [index, model] of [OPUS, 'claude-sonnet-5-6'].entries())
+    await drain(h.step({ ...step, turnId: 'a1-t', index, agentId: 'a1', model }, NO_REPLY));
+  await h.event('classic.StopFailure', {
+    hook_event_name: 'StopFailure',
+    agent_id: 'a1',
+    error: 'billing_error',
+    last_assistant_message: 'Your credit balance is too low',
+  });
+  const holds = [...h.preferences.keys()].filter((key) => key.startsWith('holds/'));
+  assert.deepEqual([holds, Object.keys(h.loop().held ?? {})], [['holds/second'], []]);
+});
+
 test('a request routing passed on unchanged is the one a failure holds', async (t) => {
   const h = await started(t);
   answering(h, LOW);
