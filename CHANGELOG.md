@@ -5,6 +5,9 @@
 ### Fixes
 
 - Opus, or any model from another family, no longer runs at `max` because you put it into a DeepSeek, z.ai, Kimi or MiniMax profile without an `effort`. It runs at the highest level it has below `max`, and the Routes tab shows that level. A `max` you write or pick yourself still runs. If you picked `max` for such a route in the pane before this version, pick it again: the pane had saved only the model.
+- The transcript shows the whole command again, such as `/router pin high` instead of `/router`.
+- An activity route that changes only the effort no longer counts as a second model: a profile with one model shows its effort mix instead of a savings comparison.
+- A replay of a recorded session no longer picks a stronger route than the session did where an activity is set to **Use tier model**.
 
 ## 2.2.2 (2026-12-26)
 

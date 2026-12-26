@@ -94,6 +94,8 @@ test('a profile is effort-only when every route runs one model', () => {
     ['mimo', false],
   ])
     assert.equal(isEffortOnly(loadConfig({ provider })), expected, provider);
+  const userFile = { activities: { docs: { high: { effort: 'max' } } } };
+  assert.equal(isEffortOnly(loadConfig({ provider: 'deepseek', userFile })), true, 'a cell that sets only an effort');
 });
 
 test('subagents cost what they ran on; routed ones compare with Claude Code’s pick, pass-throughs with themselves', () => {

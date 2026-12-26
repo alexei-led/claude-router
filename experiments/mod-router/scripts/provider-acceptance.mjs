@@ -512,7 +512,7 @@ async function runExcursion(root, url, arm, cache) {
     .filter((b) => b.type === 'tool_result' && !b.is_error);
   assert.equal(checked.length, advice.length + 1);
   assert.deepEqual(
-    observedRequests(events, arm, true).map((row) => row.model),
+    observedRequests(events, arm, true, { sonnet: model, opus }).map((row) => row.model),
     active.requests.map((row) => row.model),
   );
   const returns = arm === 'episode' && cache === 'disabled';
