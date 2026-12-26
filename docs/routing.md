@@ -91,7 +91,7 @@ The default is `balanced`. In Auto, the mode changes [capability requirements an
 
 With `table` and `shadow`, a mode also changes how much evidence a switch needs. `cost` moves down sooner. `quality` moves up sooner and down later. [Policy and modes](configuration.md#policy-and-modes) lists the values.
 
-The mode comes from the first of these that sets one: the session (`/router mode`), a pane override, a project file, the profile, then `balanced`. [Project routing settings](configuration.md#project-routing-settings) has the file names. The band shows the mode as a chip.
+The mode comes from the first of these that sets one: the session (`/router mode`), the [setup](configuration.md#setups) in use, a pane override, a project file, the profile, then `balanced`. [Project routing settings](configuration.md#project-routing-settings) has the file names. The band shows the mode as a chip.
 
 ### Every decision
 
