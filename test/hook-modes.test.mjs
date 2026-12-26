@@ -66,13 +66,13 @@ test('a mode change routes the next turn on its routes, and never aborts the tur
   await start(h);
   await drain(h.step({ ...step, model: 'claude-opus-5-6' }));
   assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh']);
-  await command(h, 'mode quality');
+  await command(h, 'mode cost');
   // The running turn keeps its config; its next step goes out, not aborted.
   await drain(h.step({ ...step, index: 1, model: 'claude-opus-5-6' }));
   assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh', 'claude-opus-5-6@xhigh']);
   await routed(h, 't2');
-  assert.equal(sent(h).at(-1), 'claude-opus-5-6@max');
-  assert.deepEqual([h.view().routingMode, h.view().mode], [{ mode: 'quality', source: 'session' }, 'auto']);
+  assert.equal(sent(h).at(-1), 'claude-opus-5-6@high');
+  assert.deepEqual([h.view().routingMode, h.view().mode], [{ mode: 'cost', source: 'session' }, 'auto']);
 });
 
 test('a mode change while the classifier answers keeps that turn’s decision', async () => {

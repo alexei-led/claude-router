@@ -923,6 +923,25 @@ test('a bare chain entry runs at the source’s effort, clamped to what the targ
   }
 });
 
+// A bare entry never carries a held GLM's, Kimi's, DeepSeek's or MiniMax's `max` to another family.
+for (const [source, entry, target, effort] of [
+  ['glm', 'opus', OPUS, 'xhigh'],
+  ['glm', 'opus@max', OPUS, 'max'],
+  ['glm', 'flash', 'deepseek-flash[1m]', 'max'],
+  ['opus', 'sonnet', 'claude-sonnet-5-6', 'max'],
+])
+  test(`a held ${source}@max route falls back to ${entry} at ${effort}`, () => {
+    const config = chained({
+      models: { glm: GLM, flash: { ...GLM, id: 'deepseek-flash[1m]' } },
+      routes: { medium: { model: source, effort: 'max' } },
+      fallbacks: { [source]: [entry] },
+    });
+    const held = config.models[source].id;
+    const loop = { ...emptyLoop(config, OPUS), held: { [held]: { error: 'overloaded', until: now + 300_000 } } };
+    const { decision } = standInDecision(config, loop);
+    assert.deepEqual([decision.model, decision.effort, decision.reason], [target, effort, 'model-held']);
+  });
+
 test('a pinned turn keeps its tier and the stand-in runs it', () => {
   const loop = heldOpus();
   const { decision } = standInDecision(FALLBACKS, loop, { pin: 'high' });

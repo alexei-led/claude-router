@@ -53,13 +53,13 @@ test('lazy turn.start loads validated profile and project mode before freezing a
 for (const [mode, effort] of [
   ['cost', 'low'],
   ['balanced', 'high'],
-  ['quality', 'max'],
+  ['quality', 'xhigh'],
 ]) {
   test(`${mode} can start on a rated plan route from an unrated credit effort`, async () => {
     const h = setup({
       mode,
       models: {
-        haiku: { capability: { low: 0.5, high: 1, max: 1.5 } },
+        haiku: { capability: { low: 0.5, high: 1, xhigh: 1.5 } },
         flash: {
           id: 'deepseek-flash[1m]',
           input: 0.3,
@@ -959,7 +959,8 @@ test('failure occurrences escalate strictly stronger and do not repeat for the s
 });
 
 test('exhausted headroom counts only a fresh failure or a later actual escalation', async () => {
-  const h = setup({ baselineTier: 'high' });
+  // Auto picks Fable only for a route the person wrote.
+  const h = setup({ baselineTier: 'high', routes: { low: { model: 'fable', effort: 'xhigh' } } });
   patch(h, (c) => {
     c.models.opus.capability.xhigh = 2.5;
     c.models.opus.capability.max = 2.5;
@@ -1123,6 +1124,7 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
       opus: { billing: 'credits', input: 1, capability: { medium: 2.5 } },
       fable: { billing: 'credits', input: 3000, capability: { medium: 3 } },
     },
+    routes: { micro: { model: 'fable', effort: 'medium' } },
     policy: { cashCapUsd: 2, reviewEveryRequests: 0 },
   });
   h.settings({ availableModels: ['sonnet', 'opus', 'fable'] });
@@ -1136,3 +1138,30 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
   const listing = await command(h, 'decisions');
   assert.match(listing.text, /cash-capped \(plan-equivalent\); move forced/);
 });
+
+// A `models` section copied from the defaults carries their `capability`, which turns the other ratings off. A lone
+// `capability: {}` is how a person turns them off, so it is not warned about.
+const COPIED = { sonnet: { id: 'claude-sonnet-5-6', contextWindow: 1_000_000, capability: {} } };
+for (const [name, config, commands, expected] of [
+  ['a copied capability is named with its file', { routingEngine: 'auto', autoPolicy: 'episode' }, [], 1],
+  ['the table engine reads none', { routingEngine: 'table' }, [], 0],
+  ['a switch to auto in the session names it', {}, ['engine auto'], 1],
+  [
+    'a lone capability is the person’s own',
+    { routingEngine: 'auto', autoPolicy: 'episode', models: { sonnet: { capability: {} } } },
+    [],
+    0,
+  ],
+])
+  test(`copied capability: ${name}`, async () => {
+    const h = harness(JEV_KEY);
+    h.files.set(CONFIG, JSON.stringify({ models: COPIED, ...config }));
+    await h.event('session.start', { cwd: '/fixture', isInteractive: true, surface: 'terminal' });
+    for (const args of commands) await h.event('command.run', { command: 'router', args });
+    const notice =
+      'router.json: models.sonnet.capability repeats the built-in value and turns other ratings off. Delete the key unless you mean that.';
+    const shown = () => h.toasts.filter((text) => text === notice).length;
+    assert.equal(shown(), expected);
+    await h.event('session.attach', { surface: 'desktop' });
+    assert.equal(shown(), expected, 'another surface does not repeat it');
+  });

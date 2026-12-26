@@ -160,7 +160,19 @@ test('the auto engine holds the failed model out and routes the next turn around
   assert.ok(Object.keys(h.view().holds.models).includes(OPUS));
 });
 
-test('when a model hold ends the model is eligible again, and rising demand moves back through normal gates', async (t) => {
+// The forced move accepts the stand-in's demand, so without the return nothing at that demand would move back.
+for (const autoPolicy of ['classic', 'episode'])
+  test(`${autoPolicy} auto returns to the held model on the first turn after its hold ends`, async (t) => {
+    const h = await started(t, { routingEngine: 'auto', autoPolicy });
+    answering(h, jevResponse('high', { high: 1 }, 0.9, { code: 1 }, 'produce'));
+    await turn(h, 't1', { error: 'overloaded' });
+    assert.notEqual((await turn(h, 't2')).model, OPUS);
+    t.mock.timers.tick(5 * 60_000);
+    assert.deepEqual([(await turn(h, 't3')).model, h.loop().decision.reason], [OPUS, 'reentry']);
+    assert.deepEqual([(await turn(h, 't4')).model, h.loop().decision.reason], [OPUS, 'same-route']);
+  });
+
+test('after a hold auto takes the model back at once and raises its effort on two votes', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
   await turn(h, 't1', { error: 'overloaded' });
@@ -168,10 +180,36 @@ test('when a model hold ends the model is eligible again, and rising demand move
   t.mock.timers.tick(5 * 60_000);
   const HIGH = jevResponse('high', { micro: 0, low: 0, medium: 0.03, high: 0.97, uncertain: 0 });
   answering(h, HIGH);
-  // Two votes to raise the demand to 3, then the upgrade bar moves the route back onto Opus.
-  await turn(h, 't3');
-  assert.equal((await turn(h, 't4')).model, OPUS);
+  const sent = async (turnId) => {
+    const { model, effort } = await turn(h, turnId);
+    return [model, effort, h.loop().decision.reason];
+  };
+  assert.deepEqual(await sent('t3'), [OPUS, 'low', 'reentry']);
+  assert.deepEqual(await sent('t4'), [OPUS, 'xhigh', 'upgrade']);
 });
+
+for (const [name, interrupt] of [
+  ['a compaction', (h) => h.event('session.compact', { trigger: 'auto' })],
+  [
+    'an answer from a Claude Code fallback',
+    async (h) => {
+      await h.event('turn.start', { turnId: 'fallback', text: 'One edit.' });
+      await drain(h.step({ ...step, turnId: 'fallback', model: OPUS }, { usage: { model: 'claude-haiku-5-5' } }));
+      await h.event('turn.complete', { turnId: 'fallback', isAborted: false });
+    },
+  ],
+])
+  test(`auto still takes a held model back after ${name} during the hold`, async (t) => {
+    const h = await started(t, { routingEngine: 'auto' });
+    answering(h, jevResponse('high', { micro: 0, low: 0, medium: 0.03, high: 0.97, uncertain: 0 }));
+    assert.equal((await turn(h, 't1', { error: 'overloaded' })).model, OPUS);
+    const standIn = (await turn(h, 't2')).model;
+    assert.notEqual(standIn, OPUS);
+    await interrupt(h);
+    assert.equal((await turn(h, 't3')).model, standIn);
+    t.mock.timers.tick(5 * 60_000);
+    assert.equal((await turn(h, 't4')).model, OPUS);
+  });
 
 test('a shadow proposal never names the model the table just held out, and the trace records the hold', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };

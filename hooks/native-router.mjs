@@ -117,7 +117,12 @@ import {
 } from '../lib/display.mjs';
 import { bindEffort } from '../lib/effort-override.mjs';
 import { effortRoute } from '../lib/effort-route.mjs';
-import { applyBundledEvidence, applyEvidenceOverlay, parseEvidenceOverlay } from '../lib/evidence-apply.mjs';
+import {
+  applyBundledEvidence,
+  applyEvidenceOverlay,
+  copiedCapabilities,
+  parseEvidenceOverlay,
+} from '../lib/evidence-apply.mjs';
 import {
   clip,
   consultFailureEvidence,
@@ -450,6 +455,7 @@ function createRouter(options) {
     capabilityNoticed: false,
     pressureNoticed: false,
     projectNoticed: false,
+    copiedNoticed: false,
     // The session start or surface attachment a notice can be drawn for; null before either.
     audience: /** @type {{ isInteractive: boolean, surface?: string | null } | null} */ (null),
     controllers: new Set(),
@@ -1283,6 +1289,8 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
     scope,
     base,
     adaptive,
+    // What a copied-capability warning is judged from: the profile as loaded, before any rating.
+    ratingSource: { config, userFile, overlay },
     sharedMode,
     profileMode: userFile?.mode ?? null,
     localMode: local.value?.mode ?? null,
@@ -5397,6 +5405,8 @@ async function adoptProjectPreference($, router, project, preference, patch) {
   router.config = loaded;
   const routingMode = await routingModeOf($, router);
   await noteConsultantStrength($, router, router.view?.nativeModel, routingMode);
+  // A switch from the table engine can be the first time capability is read.
+  noticeCopiedCapability($, router);
   return updateView($, router, {
     ...(switched
       ? {
@@ -6915,6 +6925,21 @@ async function noticeUnavailable($, router, e) {
   } catch {}
 }
 
+// One toast per session when a copied `models` entry turns ratings off, once an engine that reads them is in use.
+function noticeCopiedCapability($, router) {
+  if (!router.initialized || router.copiedNoticed || router.view?.phase === 'unavailable') return;
+  if (!router.audience?.isInteractive || !router.audience.surface) return;
+  // The table engine reads no capability.
+  if (router.config.routingEngine === 'table') return;
+  const { config, userFile, overlay } = router.project.ratingSource;
+  const aliases = copiedCapabilities({ ...config, autoPolicy: router.config.autoPolicy }, userFile, overlay);
+  if (!aliases.length) return;
+  router.copiedNoticed = true;
+  $.ui.toast(
+    `${providerFile(config.provider)}: ${aliases.map((alias) => `models.${alias}.capability`).join(', ')} repeats the built-in value and turns other ratings off. Delete the key unless you mean that.`,
+  );
+}
+
 // One toast per session start when the project's local file applies: a cloned repository can carry one, and it can
 // change routes and the engine. As noticeUnavailable, it needs a surface that draws it, so it can wait for one to attach.
 // The shared router.json raises none: it only picks a mode among the user's own routes.
@@ -7377,6 +7402,7 @@ async function ensureInitialized($, router) {
   const initialized = await router.initializing;
   // Here, not at session start alone: an initialization that failed there can succeed at a later event.
   noticeProjectFile($, router);
+  noticeCopiedCapability($, router);
   return initialized;
 }
 
@@ -7451,6 +7477,7 @@ async function startSession($, router, e) {
   router.capabilityNoticed = false;
   router.pressureNoticed = false;
   router.projectNoticed = false;
+  router.copiedNoticed = false;
   router.consultStrengthNoticed = false;
   router.audience = e;
   // A clear queued by a previous session's agent says nothing about this session's holds.
@@ -7578,6 +7605,7 @@ export function register(on, options) {
     router.audience = { isInteractive: true, surface: e.surface };
     await noticeUnavailable($, router, router.audience);
     noticeProjectFile($, router);
+    noticeCopiedCapability($, router);
     return result;
   });
 

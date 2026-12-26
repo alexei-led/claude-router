@@ -11,6 +11,8 @@ import {
 } from '../lib/auto-engine.mjs';
 import { loadConfig, TIERS } from '../lib/config.mjs';
 import * as costs from '../lib/cost.mjs';
+import { applyEvidenceOverlay } from '../lib/evidence-apply.mjs';
+import { modeRoute } from '../lib/modes.mjs';
 import { advice, T0 } from './helpers.mjs';
 
 const route = (model, effort = null) => ({ model, effort });
@@ -1199,12 +1201,12 @@ test('escalation searches stronger requests NOW, never a cheaper weaker adequate
 });
 
 for (const [name, strength, effort, expected] of [
-  ['a weaker model is not tried, even at a higher effort', 1, 'max', 'escalation-exhausted'],
+  ['a weaker model is not tried, even at a higher effort', 1, 'xhigh', 'escalation-exhausted'],
   ['an equal model is not tried at a lower effort', 2, 'low', 'escalation-exhausted'],
-  ['an equal model is tried at a higher effort', 2, 'max', 'escalation-unknown'],
+  ['an equal model is tried at a higher effort', 2, 'xhigh', 'escalation-unknown'],
   ['a stronger model is not tried at a lower effort', 3, 'low', 'escalation-exhausted'],
   ['a stronger model is tried at the same effort', 3, 'high', 'escalation-unknown'],
-  ['a stronger model is tried at a higher effort', 3, 'max', 'escalation-unknown'],
+  ['a stronger model is tried at a higher effort', 3, 'xhigh', 'escalation-unknown'],
   ['a model without a strength is not tried at a lower effort', undefined, 'low', 'escalation-exhausted'],
   ['a model without a strength is tried at the same effort', undefined, 'high', 'escalation-unknown'],
 ])
@@ -1906,3 +1908,203 @@ test('the return rule holds a downgrade from a warm explicit cache; shadow moves
   // A move both would make leaves nothing to record.
   assert.equal(decided('shadow', 0.95).evidence.returnRule, undefined);
 });
+
+// [model id, Auto's effort at demand 3, the effort `quality` moves an xhigh route to]. GLM, Kimi, DeepSeek and MiniMax
+// offer no xhigh, so their max is an ordinary level; the id says so, not the alias.
+for (const [id, auto, quality] of [
+  ['claude-opus-5-6', 'xhigh', 'xhigh'],
+  ['gpt-6.2-sol', 'xhigh', 'xhigh'],
+  ['MiniMax-M4[1m]', 'max', 'max'],
+  ['deepseek-flash[1m]', 'max', 'max'],
+  ['glm-5.4[1m]', 'max', 'max'],
+  ['hf:zai-org/GLM-5.3', 'max', 'max'],
+  ['moonshotai/Kimi-K3.1-Pro', 'max', 'max'],
+])
+  test(`${id} at demand 3 runs ${auto} in Auto and ${quality} in quality mode`, () => {
+    const cfg = config(
+      { a: model(null, 1, { efforts: ['xhigh', 'max'], capability: { xhigh: 2.5, max: 3 } }) },
+      { activities: {}, routes: Object.fromEntries(TIERS.map((tier) => [tier, route('a', 'xhigh')])) },
+    );
+    cfg.models.a.id = id;
+    assert.equal(targetFor(cfg, 3, 'balanced', { incumbent: route('a', 'xhigh') }).target.route.effort, auto);
+    assert.equal(modeRoute(cfg, 'quality', 'high').effort, quality);
+  });
+
+const FABLE = 'claude-fable-5-2';
+for (const [name, ids, incumbent, routes, expected] of [
+  ['passes over a better-rated Fable', ['claude-opus-5-6', FABLE], 'a', {}, 'a'],
+  ['takes a Fable route the person wrote', ['claude-opus-5-6', FABLE], 'a', { high: route('b', 'high') }, 'b'],
+  ['keeps the session’s own Fable route', ['claude-opus-5-6', FABLE], 'b', {}, 'b'],
+  ['still routes a profile that lists only Fable', [FABLE, FABLE], 'a', {}, 'b'],
+])
+  test(`Auto ${name}`, () => {
+    const cfg = config(
+      {
+        a: model(null, 1, { efforts: ['high'], capability: { high: 2 } }),
+        b: model(null, 2, { efforts: ['high'], capability: { high: 3 } }),
+      },
+      { routes, activities: {} },
+    );
+    [cfg.models.a.id, cfg.models.b.id] = ids;
+    const { target } = targetFor(cfg, 3, 'balanced', { incumbent: route(incumbent, 'high') });
+    assert.equal(target.route.model, expected);
+  });
+
+// A local evidence overlay that rates what the defaults leave unrated.
+const OVERLAY = {
+  entries: {
+    'claude-sonnet-5-6': { capability: { high: 2, xhigh: 2.5, max: 3 } },
+    'claude-fable-5-2': { capability: { high: 3, xhigh: 3, max: 3 } },
+  },
+};
+for (const [demand, overlay, expected, outcome] of [
+  [3, null, route('sonnet', 'xhigh'), 'unknown-only'],
+  [3, OVERLAY, route('sonnet', 'xhigh'), 'declared-below-demand'],
+  [2, null, route('sonnet', 'high'), 'unknown-only'],
+  [1, null, route('haiku', 'high'), 'meets-demand'],
+  [0, OVERLAY, route('haiku', 'medium'), 'meets-demand'],
+])
+  test(`with Opus held, demand ${demand} ${overlay ? 'with' : 'without'} an overlay runs ${expected.model}@${expected.effort}`, () => {
+    const cfg = applyEvidenceOverlay(loadConfig({}), overlay);
+    const { target } = targetFor(cfg, demand, 'balanced', {
+      incumbent: route('opus', 'xhigh'),
+      held: ['claude-opus-5-6'],
+    });
+    assert.deepEqual([target.route, target.outcome], [expected, outcome]);
+  });
+
+test('a Fable route written under one alias allows the model under every alias', () => {
+  const rated = (capability, input) => model(null, input, { efforts: ['high'], capability: { high: capability } });
+  const cfg = config(
+    { a: rated(2, 1), b: rated(3, 2), c: rated(3, 2) },
+    { routingEngine: 'auto', autoPolicy: 'episode', activities: {}, routes: { high: route('c', 'high') } },
+  );
+  [cfg.models.a.id, cfg.models.b.id, cfg.models.c.id] = ['claude-opus-5-6', FABLE, FABLE];
+  const { target } = targetFor(cfg, 3, 'balanced', { incumbent: route('a', 'high') });
+  assert.equal(cfg.models[target.route.model].id, FABLE);
+});
+
+// A stand-in outranks a rated route only when the order between them is known, against every rated route left.
+const unordered = { ...loadConfig({}).models.opus, id: 'glm-5.4', capability: { high: 2, max: 2.5 } };
+delete unordered.strength;
+for (const [name, models, held, expected] of [
+  ['a rated model without a strength keeps the task', { glm: unordered }, ['opus', 'sonnet'], route('glm', 'max')],
+  [
+    'a stronger model rated lower counts as rated',
+    { haiku: { capability: { high: 2.5 } }, sonnet: { capability: { medium: 1, high: 1.5, xhigh: 2 } } },
+    ['opus'],
+    route('haiku', 'high'),
+  ],
+  [
+    'an unrated model does not outrank a stronger rated one',
+    { opus: { efforts: ['medium'], capability: { medium: 1.5 } }, haiku: { capability: { high: 2 } } },
+    ['fable'],
+    route('haiku', 'high'),
+  ],
+])
+  test(`with a model held, ${name}`, () => {
+    const cfg = loadConfig({ userFile: { models } });
+    const { target } = targetFor(cfg, 3, 'balanced', {
+      incumbent: route('haiku', 'high'),
+      held: held.map((alias) => cfg.models[alias].id),
+    });
+    assert.deepEqual(target.route, expected);
+  });
+
+// A session across holds, one row per turn start: the aliases held, the classifier's tier, what runs and why.
+// Adequate and dearer than Opus, so that only the return moves back from it.
+const RATED_STAND_IN = { sonnet: { capability: { xhigh: 3 }, input: 20, output: 100, cacheRead: 2 } };
+const rated = [
+  [[], 'high', 'opus@xhigh', 'same-route'],
+  [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+  [[], 'high', 'opus@xhigh', 'reentry'],
+  [[], 'high', 'opus@xhigh', 'same-route'],
+];
+const easy = [
+  [[], 'low', 'haiku@high', 'same-route'],
+  [['haiku'], 'low', 'opus@medium', 'forced'],
+  [[], 'low', 'haiku@high', 'reentry'],
+  [[], 'low', 'haiku@high', 'same-route'],
+];
+for (const [name, autoPolicy, start, turns, models = {}] of [
+  ['leaves a rated stand-in (classic)', 'classic', 'opus@xhigh', rated, RATED_STAND_IN],
+  ['leaves a rated stand-in (episode)', 'episode', 'opus@xhigh', rated, RATED_STAND_IN],
+  ['returns an easy task to Haiku (classic)', 'classic', 'haiku@high', easy],
+  ['returns an easy task to Haiku (episode)', 'episode', 'haiku@high', easy],
+  [
+    'returns to each of two models as its hold ends',
+    'classic',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['opus', 'sonnet'], 'high', 'haiku@high', 'forced'],
+      [['opus'], 'high', 'sonnet@xhigh', 'reentry'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+    ],
+  ],
+  [
+    'does not return to a model the session then left by itself',
+    'classic',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['opus'], 'low', 'sonnet@xhigh', 'same-route'],
+      [['opus'], 'low', 'haiku@high', 'downgrade'],
+      [['opus', 'haiku'], 'low', 'sonnet@medium', 'forced'],
+      [[], 'low', 'haiku@high', 'reentry'],
+    ],
+  ],
+  [
+    'still returns after a pinned turn',
+    'classic',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['opus'], 'pin', 'sonnet@xhigh', 'pinned'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+    ],
+  ],
+  [
+    'moves once per turn start while a provider flaps',
+    'episode',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+    ],
+  ],
+  [
+    'lowers the effort of a model it is already back on only through the gates',
+    'episode',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['sonnet'], 'medium', 'opus@xhigh', 'forced'],
+      [['sonnet'], 'medium', 'opus@xhigh', 'dwell-held'],
+    ],
+  ],
+])
+  test(`after a hold, Auto ${name}`, () => {
+    const cfg = loadConfig({ userFile: { routingEngine: 'auto', autoPolicy, models, cache: { mode: 'disabled' } } });
+    const [model, effort] = start.split('@');
+    let incumbent = route(model, effort);
+    let state = initialAutoState({ demand: TIERS.indexOf(turns[0][1]) });
+    const seen = turns.map(([held, tier]) => {
+      const pin = tier === 'pin' ? 'high' : null;
+      const result = run({
+        config: cfg,
+        state,
+        incumbent,
+        pin,
+        held: held.map((alias) => cfg.models[alias].id),
+        advice: pin ? null : advice(tier, { [tier]: 1 }),
+        facts: facts({ dwellAllowed: !name.includes('gates') }),
+      });
+      state = result.state;
+      if (!pin) incumbent = result.move.route;
+      return [held, tier, `${incumbent.model}@${incumbent.effort}`, result.move.reason];
+    });
+    assert.deepEqual(seen, turns);
+  });

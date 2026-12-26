@@ -11,8 +11,7 @@ test('the built-in routes in every mode, tier and activity', () => {
   const config = loadConfig();
   const cases = [
     // [tier, activities, balanced, cost, quality]
-    ['high', [...PLAIN, ...ENGINEERING], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'max')],
-    ['high', ['ops'], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'max')],
+    ['high', [...PLAIN, ...ENGINEERING, 'ops'], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'xhigh')],
     ['medium', PLAIN, r('opus', 'medium'), r('haiku', 'high'), r('opus', 'high')],
     ['medium', ENGINEERING, r('opus', 'medium'), r('sonnet', 'high'), r('opus', 'high')],
     ['medium', ['ops'], r('haiku', 'high'), r('haiku', 'medium'), r('haiku', 'xhigh')],
@@ -71,6 +70,11 @@ test('quality at max effort moves to the tier above, and high stays at the top',
   assert.deepEqual(modeRoute(config, 'quality', 'medium'), r('opus', 'xhigh'));
   const top = loadConfig({ userFile: { routes: { high: { model: 'opus', effort: 'max' } } } });
   assert.deepEqual(modeRoute(top, 'quality', 'high'), r('opus', 'max'));
+  // A `max` route the person wrote on the tier above is theirs to run.
+  for (const medium of [r('sonnet', null), r('opus', 'xhigh')]) {
+    const above = loadConfig({ userFile: { routes: { medium, high: r('opus', 'max') } } });
+    assert.deepEqual(modeRoute(above, 'quality', 'medium'), r('opus', 'max'), `${medium.model} ${medium.effort}`);
+  }
 });
 
 test('cost takes a cheaper model below only when it is cheaper per turn, keeps high on its model, never goes to micro', () => {

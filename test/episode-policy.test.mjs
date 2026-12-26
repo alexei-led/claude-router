@@ -93,6 +93,21 @@ test('a rebound below the episode peak cannot send a cheaper return through the 
   assert.equal(proposal.move.route.model, 'opus');
 });
 
+// The return filters the whole catalog itself, so it has its own `max` and Fable guard.
+test('an episode return goes to `max` only where the person wrote it', () => {
+  const input = fixture();
+  const models = {
+    ...input.config.models,
+    sonnet: { ...input.config.models.sonnet, capability: { low: 0, max: 1 } },
+  };
+  const returned = (routes) => {
+    const cfg = { ...input.config, models, routes: { ...input.config.routes, ...routes } };
+    return proposeAutoRoute({ ...input, config: cfg }).move.route.model;
+  };
+  assert.equal(returned({}), 'opus');
+  assert.equal(returned({ low: { model: 'sonnet', effort: 'max' } }), 'sonnet');
+});
+
 test('a discretionary episode return waits for every piece of its evidence', () =>
   eachRow(
     Object.entries({
@@ -114,6 +129,7 @@ test('a discretionary episode return waits for every piece of its evidence', () 
       assert.equal(proposal.move.route.model, 'opus');
     },
   ));
+
 test('authorization, weak signals and hard failures take precedence over optional returns', () => {
   const input = fixture();
   for (const patch of [
