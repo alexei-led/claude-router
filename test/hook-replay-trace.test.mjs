@@ -10,6 +10,7 @@ import {
   TRACE_PREFIX,
   TRACE_RETAIN_MS,
   TRACE_SESSION_BYTES,
+  traceBytes,
   usableTrace,
 } from '../lib/replay-trace.mjs';
 import { answering, CONFIG, drain, harness, press, shadowHarness, step, traceOf } from './harness.mjs';
@@ -66,7 +67,15 @@ test('resumed assistant history cannot be fresh even without persisted records',
 });
 
 test('unreadable or malformed current request history is conservatively incomplete', async () => {
-  for (const value of [null, [], [{ role: 'user', content: 'bad shape' }], 'throws']) {
+  for (const value of [
+    null,
+    [],
+    [null],
+    [{ role: 'user', content: 'bad shape' }],
+    [{ role: 'user', content: [] }],
+    [{ role: 'user', content: [null] }],
+    'throws',
+  ]) {
     const h = setup();
     await begin(h);
     await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
@@ -613,6 +622,21 @@ test('pins/mode/off-on/config changes and compaction carry explicit replay bound
   assert.ok(events.some((e) => e.type === 'config' && e.config.routingMode.mode === 'quality'));
   assert.ok(events.some((e) => e.type === 'reset' && e.cause === 'compact'));
   assert.equal(usableTrace(record(h)), true);
+});
+
+test('an export that would pass 3 MiB goes to a file of its own and leaves the earlier one as it was', async () => {
+  const h = setup();
+  await begin(h);
+  await turn(h);
+  const sample = h.preferences.get(`${TRACE_PREFIX}s1`);
+  const count = Math.ceil((3 * 1024 * 1024) / traceBytes(sample));
+  const sessions = Object.fromEntries(Array.from({ length: count }, (_, i) => [`${TRACE_PREFIX}archive-${i}`, sample]));
+  const path = '/fixture/team/router-traces.json';
+  const saved = JSON.stringify({ version: 1, sessions });
+  h.files.set(path, saved);
+  const { text } = await h.event('command.run', { command: 'router', args: 'trace export' });
+  assert.match(text, /^Exported 1 .*router-traces-.*\.json/);
+  assert.equal(h.files.get(path), saved);
 });
 
 test('a trace export right after a turn includes that turn’s queued trace', async () => {

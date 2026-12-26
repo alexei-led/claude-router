@@ -96,6 +96,7 @@ test('every word and value in the table runs a command, not the pane', async () 
   }
   assert.match((await run('off')).text, /^Routing off:/);
   assert.match((await run('on')).text, /^Routing on\./);
+  assert.match((await run('effort sideways')).text, /up.*down.*cancel/i);
   assert.deepEqual(pane, {});
   assert.deepEqual(await run('nonsense'), {});
 });

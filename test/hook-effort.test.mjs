@@ -307,6 +307,32 @@ test('an effort queued while settings are pending replaces the captured pin', as
   assert.equal(h.view().pendingPin, null);
 });
 
+test('an effort command applies on a provider model whose cache rule is not known, with no second question', async () => {
+  const model = 'deepseek-flash[1m]';
+  const h = harness(JEV_KEY);
+  h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
+  h.model(model);
+  h.files.set(
+    '/fixture/team/deepseek-router.json',
+    JSON.stringify({ routes: { low: { model: 'flash', effort: 'low' } }, policy: { reviewEveryRequests: 0 } }),
+  );
+  const calls = answering(h, jevResponse('low', { low: 1 }));
+  await start(h);
+  await drain(h.step({ ...step, model, effort: 'low' }));
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+  await drain(h.step({ ...step, turnId: 't2', model, effort: 'low' }));
+  assert.deepEqual(
+    h.requests.map((r) => [r.model, r.effort]),
+    [
+      [model, 'low'],
+      [model, 'high'],
+    ],
+  );
+  assert.equal(calls.length, 1);
+});
+
 test('an effort command cannot start from an effort that no longer runs', () =>
   eachRow(
     [
@@ -483,6 +509,7 @@ test('image-ineligible effort continuation refuses if the transcript cannot be r
   };
   await drain(h.step({ ...step, turnId: 'effort', index: 1 }));
   assert.equal(h.loop().decision.reason, 'effort-unavailable');
+  assert.match((await band(h)).line, /effort unavailable · your request/);
 });
 
 test('an effort continuation revalidates the observed bound', () =>
@@ -530,6 +557,22 @@ function setup() {
   h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', policy: { reviewEveryRequests: 0 } }));
   return h;
 }
+
+test('an effort turn after an Auto tier pin gives up the pin and its saved route', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', policy: { reviewEveryRequests: 0 } }));
+  answering(h, jevResponse('low', { low: 1 }));
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'pin low' });
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await h.event('turn.start', { turnId: 'effort', text: 'Synthetic continuation.' });
+  await drain(h.step({ ...step, turnId: 'effort' }));
+  assert.equal(h.loop().decision.reason, 'effort-up');
+  assert.equal(h.loop().auto.savedPin, null);
+  assert.equal(h.loop().switchedAt.requests, h.loop().requests);
+});
 
 test('Auto restores the manual incumbent after one-turn effort changes', async () => {
   const h = setup();

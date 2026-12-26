@@ -345,7 +345,7 @@ test('a synchronously rejected reservation cannot run the selected model through
 
 test('startup after a competing hold defeats pin publication', () =>
   eachRow(
-    ['after reload', 'after clear'],
+    ['after reload', 'after a native prefix and reload', 'after clear'],
     (recovery) => `startup after a competing hold defeats pin publication: ${recovery}`,
     async (recovery) => {
       const version = recovery === 'after reload' ? undefined : WIRE_EFFORT_FROM;
@@ -366,6 +366,13 @@ test('startup after a competing hold defeats pin publication', () =>
       assert.equal(h.loop().hasRoutedDecision, false);
       assert.deepEqual(h.loop().held, held);
       h.$.state.set = set;
+      if (recovery === 'after a native prefix and reload') {
+        const { read } = h.$.settings;
+        h.$.settings.read = async () => null;
+        await turn(h, 'gap');
+        await drain(h.step({ ...step, turnId: 'gap' }));
+        h.$.settings.read = read;
+      }
       if (recovery === 'after clear') {
         await h.event('session.end', { reason: 'clear' });
         h.clear();

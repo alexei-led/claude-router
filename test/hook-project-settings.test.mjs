@@ -165,7 +165,25 @@ test('corrupt owned overrides are ignored and require confirmed Clear; Delete hi
   assert.equal(h.view().confirmProjectClear, false);
   assert.equal(h.view().lastWrite, null);
   assert.equal(h.view().projectPreferenceError, null);
-  assert.equal(h.view().routingMode.source, 'project local');
+  assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'project local' });
+});
+
+test('confirmed clear and Undo keep the lower layers and newly opened sessions consistent', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(LOCAL, '{"mode":"cost"}');
+  await start(h);
+  await press(h, 'tab-policy');
+  await press(h, 'routing-mode', 'balanced');
+  await press(h, 'ask-clear-project-routing');
+  await press(h, 'clear-project-routing');
+  assert.deepEqual(projectPatch(h), {});
+  assert.deepEqual(h.view().routingMode, { mode: 'cost', source: 'project local' });
+  await press(h, 'undo');
+  assert.deepEqual(projectPatch(h), { mode: 'balanced' });
+  const reopened = harness(JEV_KEY, h.preferences);
+  reopened.files.set(LOCAL, h.files.get(LOCAL));
+  await start(reopened);
+  assert.deepEqual(reopened.view().routingMode, { mode: 'balanced', source: 'project preference' });
 });
 
 test('read failures and unverified record identities never authorize a write or a clear', async () => {

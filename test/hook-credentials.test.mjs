@@ -55,11 +55,17 @@ test('each classifier reads its key option, then the environment variables named
       },
     ],
     [
+      'an account in the plugin option variable',
+      { cloudflare_api_token: 't' },
+      { CLAUDE_PLUGIN_OPTION_CLOUDFLARE_ACCOUNT_ID: 'a' },
+      { jev: 'missing-key', clef: null, 'clef-flash': null, 'clef-omni': null, openai: 'missing-key', ollama: null },
+    ],
+    [
       'a token without an account',
       { cloudflare_api_token: '  ' },
-      { CLAUDE_PLUGIN_OPTION_CLOUDFLARE_API_TOKEN: 't' },
+      { CLAUDE_PLUGIN_OPTION_CLOUDFLARE_API_TOKEN: 't', CLAUDE_PLUGIN_OPTION_TYPESAFE_API_KEY: 'k' },
       {
-        jev: 'missing-key',
+        jev: null,
         clef: 'missing-account',
         'clef-flash': 'missing-account',
         'clef-omni': 'missing-account',
@@ -126,7 +132,7 @@ test('each built-in endpoint is sent only its own credential', () =>
         'valar-elephant',
         'elephant-1',
         undefined,
-        { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: 'valar-exported-after-blank' },
+        { VALAR_API_KEY: '  ', CLAUDE_PLUGIN_OPTION_VALAR_API_KEY: '  valar-exported-after-blank  ' },
         'valar-exported-after-blank',
       ],
       ['openai', 'gpt-6-luna', 'valar-option', { VALAR_API_KEY: 'valar-env' }, 'openai-option'],

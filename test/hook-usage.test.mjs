@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { STORE_PREFIX } from '../lib/activity-stats.mjs';
+import { STORE_KEY, STORE_PREFIX } from '../lib/activity-stats.mjs';
 import { DEFAULTS } from '../lib/config.mjs';
 import { modelAlias } from '../lib/savings.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
@@ -108,6 +108,7 @@ test('a routed reply is priced against your model in the session readout and, at
     assert.ok(Math.abs(total.routedUsd - usd) < 1e-6);
     assert.deepEqual(Object.keys(total.cells), ['balanced|none|low|claude-haiku-5-5@high']);
     assert.deepEqual(total.yours, { 'claude-haiku-5-5': 1 });
+    assert.ok(total.whatIf['claude-opus-5-6'], 'What if prices the reply on the other models');
     // What the model's first reply wrote to the cache, and what that cost beyond a read of the same tokens.
     const { first, ...otherCauses } = total.cache.causes;
     assert.deepEqual([first.slice(0, 2), otherCauses], [[1, 200], {}]);
@@ -270,6 +271,7 @@ test('a Reset in one session drops what another session still holds from before 
   assert.equal(totalOf(record).replies, 1);
   assert.deepEqual([preferences.get('savings:reset:v1'), record.since], [1_001, 1_002]);
   assert.equal(totalOf(b.view().usageStore).replies, 1);
+  assert.deepEqual(b.view().activityStore, savedStats(preferences));
   await a.event('command.run', { command: 'router', args: '' });
   assert.equal(totalOf(a.view().usageStore).replies, 1);
 });
@@ -503,14 +505,21 @@ test('the counts across sessions reach the view and survive a restart', async ()
   );
   await h.event('session.end', { reason: 'clear' });
 
+  // The one record all sessions shared before 1.10.3 still counts.
+  h.preferences.set(STORE_KEY, {
+    version: 1,
+    confusion: { ops: { ops: 3 } },
+    runs: {},
+    lateral: { taken: 0, refused: 0 },
+  });
   const reloaded = harness(JEV_KEY, h.preferences);
   await reloaded.event('session.start', { cwd: '/fixture' });
   assert.equal(reloaded.view().activityStats, null);
   assert.deepEqual(reloaded.view().activityStore, savedStats(h.preferences));
   await press(reloaded, 'tab-classifier');
   const restored = texts(await reloaded.render());
-  assert.ok(restored.includes(' · 2 turns since the last reset'), restored.join('\n'));
-  assert.ok(restored.includes('  2 of 2 · too few to judge'), restored.join('\n'));
+  assert.ok(restored.includes(' · 5 turns since the last reset'), restored.join('\n'));
+  assert.ok(restored.includes('  5 of 5 · too few to judge'), restored.join('\n'));
 });
 
 test('a corrupted or unreadable stats store shows an empty readout and never breaks the session', async () => {

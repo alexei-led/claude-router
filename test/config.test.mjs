@@ -200,6 +200,7 @@ test('strict router.json rejects what it cannot use instead of ignoring it', () 
       ],
       ['an unknown activity mode', { activityRouting: 'auto' }, /activityRouting must be one of off, on/],
       ['activityMass above 1', { policy: { activityMass: 1.5 } }, /policy\.activityMass/],
+      ['activityMass below 0', { policy: { activityMass: -0.5 } }, /policy\.activityMass/],
       ['fractional text chars', { context: { maxTextChars: 1.5 } }, /context\.maxTextChars/],
       ['redaction as a string', { context: { redactSecrets: 'false' } }, /context\.redactSecrets must be a boolean/],
       ['an unknown long-context key', { models: { haiku: { longContext: { over: 1 } } } }, /longContext\.over/],

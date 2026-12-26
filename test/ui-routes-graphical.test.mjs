@@ -68,6 +68,7 @@ test(`${surface}: the grid has a header with each tier’s meter, a Default row 
   const head = byKey(tree, 'grid-head');
   for (const tier of TIERS) assert.ok(texts(head).includes(tierLabel(tier)), tier);
   assert.equal(find(head, (n) => n.type === 'Svg').length, TIERS.length);
+  for (const activity of ACTIVITIES) assert.ok(texts(byKey(tree, `grid-${activity}`)).includes(activity), activity);
   assert.deepEqual(texts(byKey(tree, 'cell-tier-medium')), ['Opus 5.6 · medium']);
 });
 

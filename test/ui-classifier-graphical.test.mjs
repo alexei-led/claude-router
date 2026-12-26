@@ -55,6 +55,7 @@ const rowOf = (tree, id) => byKey(tree, `row-classifier-${id}`);
 test(`${surface}: the active classifier's full card, one Other classifiers card, then Across sessions`, () => {
   const tree = draw({}, { surface });
   assert.deepEqual(cards(tree).map(titleOf), ['Jev', 'Other classifiers', 'Across sessions']);
+  assert.ok(texts(card(tree, 'Jev')).includes(DEFAULTS.classifiers.jev.model));
   assert.deepEqual(
     kids(card(tree, 'Other classifiers'))
       .slice(1)

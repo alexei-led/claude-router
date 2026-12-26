@@ -220,6 +220,16 @@ test('an unsaved routing draft shows on every tab, Discard drops it, and a new s
   assert.equal(h.view().routeDraft, null);
 });
 
+test('two presses on one drawn pane open and close help again', async () => {
+  const h = harness();
+  await start(h);
+  const help = controls(await h.render()).find((node) => node.key === 'help');
+  await help.onPress();
+  assert.equal(h.view().help, true);
+  await help.onPress();
+  assert.equal(h.view().help, false);
+});
+
 test('Manual mode shows no pin dropdown', async () => {
   const h = harness();
   await start(h);
@@ -235,7 +245,8 @@ test('a classifier row switches at once, Undo from any tab returns to the previo
   h.http(async () => ({ ok: false, status: 401, text: '', headers: {} }));
   await start(h);
   await drain(h.step(step));
-  assert.equal(h.view().health.failures, 1);
+  await start(h);
+  assert.equal(h.view().health.failures, 1, 'a new session keeps the health of the same classifier');
   await press(h, 'tab-classifier');
   await press(h, 'classifier-clef-flash');
   assert.deepEqual(projectPatch(h), { classifier: 'clef-flash' });
@@ -322,8 +333,10 @@ test('a switch clears the previous classifier readings, so no label claims them'
       assert.equal(h.view().probabilities.high, 0.9);
       const readings = ['adviceMs', 'adviceChoice', 'probabilities', 'estimate'];
       for (const field of readings) assert.notEqual(h.view()[field], null, field);
+      assert.ok(h.view().adviceMs < 60_000, 'the wait for the answer');
       await change(h);
       for (const field of [...readings, 'error']) assert.equal(h.view()[field], null, field);
+      assert.deepEqual(h.view().health, { failures: 0, pausedUntil: 0, classifier: 'clef' });
       await press(h, 'tab-now');
       const pane = await h.render();
       assert.ok(texts(pane).some((line) => /^Clef 2 ready/.test(line)));

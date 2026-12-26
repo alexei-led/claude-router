@@ -145,8 +145,9 @@ test('an unavailable intent slot cannot acknowledge or queue a command', async (
   await drain(h.step(step));
   const { set } = h.$.state;
   h.$.state.set = async (ref, value, options) => (ref.id === 'intent' ? { isSet: false } : set(ref, value, options));
-  assert.match((await command(h, 'pin high')).text, /not.*queued/i);
-  assert.ok(!h.view().pendingPin);
+  await h.event('turn.complete', { turnId: step.turnId });
+  for (const args of ['pin high', 'effort up']) assert.match((await command(h, args)).text, /not.*queued/i, args);
+  assert.ok(!h.view().pendingPin && !h.view().pendingEffort);
 });
 
 test('a transient read failure does not erase a queued pin', () =>
@@ -365,6 +366,10 @@ test('a malformed durable command cannot be applied', () =>
   eachRow(
     [
       { pendingPin: 'secret prompt', pendingEffort: null },
+      {
+        pendingPin: null,
+        pendingEffort: { model: 'secret\ntext', id: 'id', from: 'low', effort: 'high', cache: 'shared' },
+      },
       { pendingPin: null, pendingEffort: { model: 'model', id: 'id', from: 'low', effort: 'secret', cache: 'shared' } },
     ],
     () => 'a malformed durable command cannot be applied',

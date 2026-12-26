@@ -7,6 +7,7 @@ import { TRACE_PREFIX, usableTrace } from '../lib/replay-trace.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
 import {
   answering,
+  band,
   CONFIG,
   drain,
   harness,
@@ -160,7 +161,10 @@ test('a fresh session starts Auto on a model some route runs and Manual on any o
     const h = harness();
     h.files.set(CONFIG, JSON.stringify(file));
     h.model(model);
+    // A band drawn before the session starts decides nothing.
+    await band(h);
     await start(h);
+    assert.equal(/not a routing tier/.test((await band(h)).line), mode === 'manual', model);
     await drain(h.step({ ...step, model, effort: 'low' }));
     assert.equal(h.view().mode, mode, model);
     assert.equal(h.preferences.get('mode:s1'), mode, model);
@@ -227,6 +231,7 @@ test('Manual requests refresh main metrics without rewriting models or effort', 
   assert.equal(h.view().actualModel, manual.model);
   assert.equal(h.view().inputTokens, 1000);
   assert.equal(h.view().outputTokens, 55);
+  assert.equal(h.view().tiers.at(-1), null, 'a reply routing did not serve has no tier in the strip');
   assert.equal(h.view().cacheRead, 500);
 });
 
@@ -459,6 +464,8 @@ test('a /model the person did not confirm turns routing off only when it names t
       ['claude-opus-5-6[1m]', 'opus', 'auto'],
       ['claude-opus-5-6[1m]', 'opus[1m]', 'manual'],
       ['claude-haiku-5-5-20260901', 'haiku', 'manual'],
+      ['zai-org/GLM-5.3', 'zai-org/glm-5.3', 'manual'],
+      [undefined, 'opus', 'auto'],
     ],
     ([running, args]) => `/model ${args} on ${running}`,
     async ([running, args, mode]) => {
@@ -469,6 +476,16 @@ test('a /model the person did not confirm turns routing off only when it names t
       assert.equal(h.view().mode, mode);
     },
   ));
+
+test('a fallback while the switch waits for an answer does not take the confirmed switch from the person', async () => {
+  const h = harness();
+  await start(h);
+  await h.event('command.run', { command: 'model', origin: { kind: 'composer' }, args: 'opus' });
+  await h.event('classic.PostModelSwitch', modelSwitch('auto'));
+  assert.equal(h.view().mode, 'auto');
+  await h.event('classic.PostModelSwitch', modelSwitch('command'));
+  assert.equal(h.view().mode, 'manual');
+});
 
 test('a typed /model claims no later command switch', () =>
   eachRow(

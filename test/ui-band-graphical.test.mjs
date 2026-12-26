@@ -52,6 +52,7 @@ test('no state has a hover reveal, a hidden box or a hover control', () => {
 });
 
 test('the right group ends with the pin Select, a route per tier, then Router, and each answers', () => {
+  assert.equal(textOf(draw(ROUTED)).split('Opus 5.6 · xhigh').length, 2, 'the route reads once');
   const [select, router] = kids(rightGroup(draw(ROUTED))).slice(-2);
   assert.deepEqual([router.props.key, router.props.label], ['details', 'Router']);
   const [empty, ...tiers] = select.props.options;

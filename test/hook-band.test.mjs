@@ -106,7 +106,15 @@ test('the band hover row pins, unpins and switches to two rows', async () => {
   assert.match(h.toasts.at(-1), /medium pinned/);
   await (await band(h)).controls.find((node) => node.key === 'band-unpin').onPress();
   assert.equal(h.view().pendingPin, null);
-  await (await band(h)).controls.find((node) => node.key === 'band-detail').onPress();
+  const detail = (await band(h)).controls.find((node) => node.key === 'band-detail');
+  await detail.onPress();
+  assert.equal(preferences.get('band:detail'), true);
+  await detail.onPress();
+  assert.equal(preferences.get('band:detail'), false, 'a second press on the same drawing toggles back');
+  // The pane's setting is the same toggle.
+  await controls(await h.render())
+    .find((node) => node.key === 'band-detail-toggle')
+    .onPress();
   assert.equal(preferences.get('band:detail'), true);
   await h.event('command.run', { command: 'router', args: 'pin low' });
   await drain(h.step(step));

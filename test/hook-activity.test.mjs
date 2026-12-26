@@ -12,6 +12,7 @@ import {
   shadowHarness,
   start,
   step,
+  texts,
   traceOf,
 } from './harness.mjs';
 import { assistant, jevResponse, savedCounts, sessionOf, toolResult, user } from './helpers.mjs';
@@ -104,6 +105,20 @@ function beforeRequest(h, fn) {
   };
   return ran;
 }
+
+test('a model switch before the next turn’s request overrides the cheaper move of the turn before', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ activityRouting: 'off' }));
+  h.model('claude-opus-5-6');
+  answering(h, jevResponse('low', LOW), jevResponse('low', LOW));
+  await h.event('session.start', { cwd: '/fixture' });
+  await turn(h, 't1', 'claude-opus-5-6');
+  const ran = beforeRequest(h, () => h.event('classic.PostModelSwitch', { source: 'picker' }));
+  await turn(h, 't2', 'claude-opus-5-6');
+  assert.equal(ran.count, 1);
+  const { moves, overridden } = h.preferences.get('activity:metrics:v1:s1').afterDown;
+  assert.deepEqual([moves, overridden], [1, 1]);
+});
 
 test('a model pick before Table dispatch sends the original request and counts no override', async () => {
   const h = harness(JEV_KEY);
@@ -293,6 +308,7 @@ test('inside a turn the classifier is asked again in the background and a clear 
   assert.deepEqual(reviewed(h).slice(4), ['claude-haiku-5-5@high', 'claude-opus-5-6@xhigh', 'claude-opus-5-6@xhigh']);
   assert.equal(h.loop().decision.reason, 'jump');
   assert.equal(h.toasts.length, 1);
+  assert.equal(h.view().lastSwitch.to.model, 'claude-opus-5-6');
 });
 
 test('inside a turn a cheaper answer moves down only after the dwell and a passed verification', async () => {
@@ -424,6 +440,7 @@ test('with activity routing on, an ops turn moves from Sonnet to Haiku inside it
     to: { tier: 'low', model: 'claude-haiku-5-5', effort: 'high' },
     activity: 'ops',
   });
+  assert.ok(texts(await h.render()).includes(' 81%'), 'Now shows the activity answer it weighed');
   const { byActivity, ...counts } = h.view().activityStats;
   assert.deepEqual(
     Object.fromEntries(Object.entries(byActivity).map(([name, { routedUsd, ...rest }]) => [name, rest])),

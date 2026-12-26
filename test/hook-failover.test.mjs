@@ -699,6 +699,11 @@ test('Undo of a release keeps a model hold set since, and says so', async (t) =>
   assert.deepEqual(h.loop().held[OPUS], newer);
   assert.equal(h.view().notice, 'Not undone: Opus 5.6 is held again.');
   assert.equal(h.view().lastWrite ?? null, null);
+  // The newer hold can also stand under another spelling of the id.
+  await press(h, `release-model-${OPUS}`);
+  h.state.get('loops:main').value.held = { [`${OPUS}[1m]`]: newer };
+  await press(h, 'undo');
+  assert.deepEqual(h.loop().held, { [`${OPUS}[1m]`]: newer });
 });
 
 test('a switch to a chain target is announced with the holder and its end, then the route that runs', async (t) => {
@@ -1441,6 +1446,7 @@ test('a failed turn with one free model is run again only when that model fits',
     [
       ['no route or chain selects', null, 0],
       ['a tier route selects', { routes: { low: { model: 'fable' } } }, 1],
+      ['an activity route selects', { activities: { docs: { low: { model: 'fable' } } } }, 1],
       ['the held model’s chain selects', { fallbacks: { opus: ['fable'] } }, 1],
       ['the auto engine can select from the catalog', { routingEngine: 'auto' }, 1],
     ],

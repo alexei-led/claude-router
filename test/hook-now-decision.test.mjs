@@ -65,6 +65,9 @@ test('every surface separates the Auto target from the move and discloses reject
       assert.equal(h.requests.length, 1);
       assert.equal(h.loop().decision.auto.route, 'sonnet@low');
       assert.doesNotMatch(JSON.stringify(h.loop()), /"candidates":/);
+      // The assessment goes with the history it was made on.
+      await h.event('session.compact', { trigger: 'manual' });
+      assert.equal(byKey(await draw(), 'route-details'), undefined);
     },
   ));
 test('Shadow names Table and its hypothetical Auto alternative without showing an Auto route on an effort turn', async () => {

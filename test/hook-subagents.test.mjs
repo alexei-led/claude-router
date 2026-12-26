@@ -216,7 +216,7 @@ test('without a classifier key, a classify type keeps core’s model; a type wit
   assert.equal((await h.spawn(spawnInput())).sent.model, 'claude-haiku-5-5');
 });
 
-test('on waits for the classifier before the agent starts', async () => {
+test('on waits for the classifier before each agent starts, also when two are spawned at once', async () => {
   const h = await started();
   let release;
   const gate = new Promise((resolve) => {
@@ -226,15 +226,19 @@ test('on waits for the classifier before the agent starts', async () => {
     await gate;
     return { ok: true, status: 200, text: JSON.stringify(LOW), headers: {} };
   });
-  let spawned = false;
-  const spawning = h.spawn(spawnInput({ subagentType: 'general-purpose' }), (sent) => {
-    spawned = true;
-    return { model: sent.model, agentId: 'a1' };
-  });
+  let spawned = 0;
+  const spawning = Promise.all(
+    ['a1', 'a2'].map((agentId) =>
+      h.spawn(spawnInput({ subagentType: 'general-purpose' }), (sent) => {
+        spawned += 1;
+        return { model: sent.model, agentId };
+      }),
+    ),
+  );
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(spawned, false);
+  assert.equal(spawned, 0);
   release();
-  await spawning;
+  for (const { sent } of await spawning) assert.equal(sent.model, 'claude-sonnet-5-6');
   await finish(h, 'a1', 'claude-sonnet-5-6');
   assert.deepEqual(Object.keys(routedOf(h, 'general-purpose').models), ['claude-sonnet-5-6']);
 });
@@ -265,6 +269,18 @@ test('a spawn onto a blocked or held model, or with unreadable settings, keeps c
       assert.equal((await h.spawn(input)).sent, input);
     },
   ));
+
+test('a spawn of a type its parent just finished one of counts as a respawn', async () => {
+  const h = await started();
+  await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: 'a1' });
+  await finish(h, 'a1', 'claude-haiku-5-5');
+  await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: 'a2' });
+  await h.spawn(spawnInput({ parentAgentId: 'a9' }), { model: 'claude-haiku-5-5', agentId: 'a3' });
+  await finish(h, 'a2', 'claude-haiku-5-5');
+  await finish(h, 'a3', 'claude-haiku-5-5');
+  const counts = routedOf(h, 'Explore');
+  assert.deepEqual([counts.agents, counts.respawns], [3, 1]);
+});
 
 test('an agent definition that could not be read is read again on the next spawn', async () => {
   const h = await started();

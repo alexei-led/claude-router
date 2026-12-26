@@ -170,6 +170,19 @@ test('a resumed session whose start folds the archive holding its record keeps t
   assert.equal(summarize(next.view().usageStore, ALL).replies, 2 * FOLD_MIN);
 });
 
+test('a resumed session’s first turn checks its record against the archives alone, before it writes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const preferences = new CountingStore([[`${USAGE}s1`, settled('2026-09-01')], ...others(60)]);
+  const h = harness(JEV_KEY, preferences);
+  answering(h, jevResponse('low', LOW));
+  heldTimers(h);
+  await h.event('session.start', { cwd: '/fixture' });
+  preferences.gets = 0;
+  await turn(h, 't1');
+  assert.equal(repliesOf(preferences.get(`${USAGE}s1`)), 2);
+  assert.ok(preferences.gets < 60, `${preferences.gets} store reads`);
+});
+
 test('a session idle past a day checks its record against the archives before it writes again', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 20, 12).getTime() });
   const preferences = busyOnce(`${USAGE}s2`);
@@ -298,6 +311,22 @@ test('a session whose record another session folded starts its record over, so n
   assert.equal(repliesOf(preferences.get(`${USAGE}s2`)), 1);
   await a.event('command.run', { command: 'router', args: '' });
   assert.equal(summarize(a.view().usageStore, ALL).replies, FOLD_MIN + 2);
+});
+
+test('a session switch while a start reads the counts kept across sessions folds nothing for either session', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const h = harness(JEV_KEY, new Map(others(FOLD_MIN)));
+  const timers = heldTimers(h);
+  await h.event('session.start', { cwd: '/fixture' });
+  const before = usageKeys(h.preferences);
+  const release = gated(h);
+  const reading = timers.runAll();
+  await release.reached;
+  h.clear('s2');
+  release();
+  await reading;
+  assert.deepEqual(usageKeys(h.preferences), before);
+  assert.equal(h.preferences.get('ledger:fold:v1'), undefined);
 });
 
 test('a session that finds another one folding leaves the records to it', async (t) => {

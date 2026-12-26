@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULTS, loadConfig } from '../lib/config.mjs';
+import { DEFAULTS, loadConfig, resolveRoute } from '../lib/config.mjs';
 import { applyMode } from '../lib/modes.mjs';
 import {
+  canMoveUp,
   canTakeOver,
   cellForModel,
   chooseRoute,
@@ -629,6 +630,12 @@ test('a turn moves up to the route its own tool calls show, never down, and not 
     const { decision } = observedMove(config, loop, { observed, facts, contextKnown: true, now });
     assert.deepEqual([decision.activity, decision.model, decision.effort, decision.reason], expected, name);
   }
+});
+
+test('a step looks for a move up only where some activity runs a stronger route at its tier', () => {
+  const up = (tier, activity) =>
+    canMoveUp(DEFAULTS, { tier, activity, route: resolveRoute(DEFAULTS, tier, activity) }, 'medium');
+  assert.deepEqual([up('low', 'explore'), up('low', null), up('low', 'code')], [true, true, false]);
 });
 
 test('an observed move to a smaller window waits for a measured context, as a routed turn does', () => {

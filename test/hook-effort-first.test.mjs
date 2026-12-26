@@ -281,7 +281,7 @@ test('a lost response write cannot clear the first sent effort across reload', a
 
 test('an unverified first effort after reload passes through instead of choosing a new one', () =>
   eachRow(
-    ['write', 'read', 'absent', 'other turn'],
+    ['write', 'read', 'absent', 'malformed', 'other session', 'other turn', 'clear'],
     (failure) => `an unverified first effort after reload passes through instead of choosing a new effort: ${failure}`,
     async (failure) => {
       const h = fixture();
@@ -718,6 +718,32 @@ test('manual control cancels pending classification and sends only the native re
   assert.deepEqual(h.requests, [step]);
   assert.equal(h.view().mode, 'manual');
   assert.ok(!h.loop()?.auto);
+});
+
+test('a turn known only as handed back to Claude Code stays native on an index-zero retry after a reload', async () => {
+  const h = fixture();
+  await start(h);
+  await command(h, 'pin high');
+  await drain(h.step(step));
+  h.state.set('loops:first', { version: 9, value: { sessionId: 's1', turnId: step.turnId, suspended: true } });
+  const resumed = fixture({}, h);
+  await drain(resumed.step(step));
+  assert.deepEqual(resumed.requests, [step]);
+  const { suspended, model, effort } = resumed.state.get('loops:first').value;
+  assert.deepEqual([suspended, model, effort], [true, undefined, undefined]);
+});
+
+test('a first turn left to Claude Code does not use up the startup route', async () => {
+  const h = fixture({ mode: 'quality' });
+  await start(h);
+  const { read } = h.$.settings;
+  h.$.settings.read = async () => null;
+  await drain(h.step(step));
+  h.$.settings.read = read;
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('turn.start', { turnId: 'next', text: 'Next' });
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.loop().decision.reason, 'startup');
 });
 
 test('an index-zero retry stays native after a lost reply write', () =>
