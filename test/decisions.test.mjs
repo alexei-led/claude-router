@@ -748,12 +748,23 @@ test('the largest shadow proposal a row can hold stays under 1.2 KB', () => {
   assert.ok(JSON.stringify(row.alt).length <= 1200, String(JSON.stringify(row.alt).length));
 });
 
-test('an auto row keeps why routes were refused within 500 added bytes, and a row from before still reads', () => {
+test('an auto row keeps why routes were refused within 800 added bytes, and a row from before still reads', () => {
   const route = `${'m'.repeat(64)}@session`;
   const auto = { demand: 2.5, reason: 'classifier', outcome: 'no-route', move: 'no-route-native' };
+  // Every reason a listed route can hold: an effort refusal is never listed, and a missing model has no capability.
+  const reasons = [
+    'unavailable',
+    'held-out',
+    'context-full',
+    'context-unknown',
+    'images',
+    'cash-cap',
+    'mode-excluded',
+    'history-incompatible',
+  ];
   const refusals = {
     incumbentCap: 2.5,
-    blocked: Array.from({ length: 3 }, () => ({ route, reasons: ['context-full', 'cash-cap'] })),
+    blocked: Array.from({ length: 3 }, () => ({ route, reasons })),
     routes: [999, 999, 999],
     profile: `${'p'.repeat(24)}.ffffffff`,
   };
@@ -769,7 +780,7 @@ test('an auto row keeps why routes were refused within 500 added bytes, and a ro
   assert.deepEqual(before.auto, old);
   assert.doesNotMatch(decisionLines([before])[0], /refused|classifier/);
   const added = JSON.stringify(row.auto).length - JSON.stringify(old).length;
-  assert.ok(added <= 500, String(added));
+  assert.ok(added <= 800, String(added));
 });
 
 test('reviews whose would-serve route changed stay separate rows', () => {
