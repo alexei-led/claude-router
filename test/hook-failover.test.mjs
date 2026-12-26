@@ -172,7 +172,7 @@ for (const autoPolicy of ['classic', 'episode'])
     assert.deepEqual([(await turn(h, 't4')).model, h.loop().decision.reason], [OPUS, 'same-route']);
   });
 
-test('when a model hold ends the model is eligible again, and rising demand moves back through normal gates', async (t) => {
+test('after a hold auto takes the model back at once and raises its effort on two votes', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });
   await turn(h, 't1', { error: 'overloaded' });
@@ -180,9 +180,12 @@ test('when a model hold ends the model is eligible again, and rising demand move
   t.mock.timers.tick(5 * 60_000);
   const HIGH = jevResponse('high', { micro: 0, low: 0, medium: 0.03, high: 0.97, uncertain: 0 });
   answering(h, HIGH);
-  // Two votes to raise the demand to 3, then the upgrade bar moves the route back onto Opus.
-  await turn(h, 't3');
-  assert.equal((await turn(h, 't4')).model, OPUS);
+  const sent = async (turnId) => {
+    const { model, effort } = await turn(h, turnId);
+    return [model, effort, h.loop().decision.reason];
+  };
+  assert.deepEqual(await sent('t3'), [OPUS, 'low', 'reentry']);
+  assert.deepEqual(await sent('t4'), [OPUS, 'xhigh', 'upgrade']);
 });
 
 test('a shadow proposal never names the model the table just held out, and the trace records the hold', async (t) => {

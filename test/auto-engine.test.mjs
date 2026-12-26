@@ -2010,3 +2010,101 @@ for (const [name, models, held, expected] of [
     });
     assert.deepEqual(target.route, expected);
   });
+
+// A session across holds, one row per turn start: the aliases held, the classifier's tier, what runs and why.
+// Adequate and dearer than Opus, so that only the return moves back from it.
+const RATED_STAND_IN = { sonnet: { capability: { xhigh: 3 }, input: 20, output: 100, cacheRead: 2 } };
+const rated = [
+  [[], 'high', 'opus@xhigh', 'same-route'],
+  [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+  [[], 'high', 'opus@xhigh', 'reentry'],
+  [[], 'high', 'opus@xhigh', 'same-route'],
+];
+const easy = [
+  [[], 'low', 'haiku@high', 'same-route'],
+  [['haiku'], 'low', 'opus@medium', 'forced'],
+  [[], 'low', 'haiku@high', 'reentry'],
+  [[], 'low', 'haiku@high', 'same-route'],
+];
+for (const [name, autoPolicy, start, turns, models = {}] of [
+  ['leaves a rated stand-in (classic)', 'classic', 'opus@xhigh', rated, RATED_STAND_IN],
+  ['leaves a rated stand-in (episode)', 'episode', 'opus@xhigh', rated, RATED_STAND_IN],
+  ['returns an easy task to Haiku (classic)', 'classic', 'haiku@high', easy],
+  ['returns an easy task to Haiku (episode)', 'episode', 'haiku@high', easy],
+  [
+    'returns to each of two models as its hold ends',
+    'classic',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['opus', 'sonnet'], 'high', 'haiku@high', 'forced'],
+      [['opus'], 'high', 'sonnet@xhigh', 'reentry'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+    ],
+  ],
+  [
+    'does not return to a model the session then left by itself',
+    'classic',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['opus'], 'low', 'sonnet@xhigh', 'same-route'],
+      [['opus'], 'low', 'haiku@high', 'downgrade'],
+      [['opus', 'haiku'], 'low', 'sonnet@medium', 'forced'],
+      [[], 'low', 'haiku@high', 'reentry'],
+    ],
+  ],
+  [
+    'forgets the hold after a pin',
+    'classic',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['opus'], 'pin', 'sonnet@xhigh', 'pinned'],
+      [[], 'high', 'sonnet@xhigh', 'no-evidence'],
+    ],
+  ],
+  [
+    'moves once per turn start while a provider flaps',
+    'episode',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [[], 'high', 'opus@xhigh', 'reentry'],
+    ],
+  ],
+  [
+    'lowers the effort of a model it is already back on only through the gates',
+    'episode',
+    'opus@xhigh',
+    [
+      [['opus'], 'high', 'sonnet@xhigh', 'forced'],
+      [['sonnet'], 'medium', 'opus@xhigh', 'forced'],
+      [['sonnet'], 'medium', 'opus@xhigh', 'dwell-held'],
+    ],
+  ],
+])
+  test(`after a hold, Auto ${name}`, () => {
+    const cfg = loadConfig({ userFile: { routingEngine: 'auto', autoPolicy, models, cache: { mode: 'disabled' } } });
+    const [model, effort] = start.split('@');
+    let incumbent = route(model, effort);
+    let state = initialAutoState({ demand: TIERS.indexOf(turns[0][1]) });
+    const seen = turns.map(([held, tier]) => {
+      const pin = tier === 'pin' ? 'high' : null;
+      const result = run({
+        config: cfg,
+        state,
+        incumbent,
+        pin,
+        held: held.map((alias) => cfg.models[alias].id),
+        advice: pin ? null : advice(tier, { [tier]: 1 }),
+        facts: facts({ dwellAllowed: !name.includes('gates') }),
+      });
+      state = result.state;
+      if (!pin) incumbent = result.move.route;
+      return [held, tier, `${incumbent.model}@${incumbent.effort}`, result.move.reason];
+    });
+    assert.deepEqual(seen, turns);
+  });

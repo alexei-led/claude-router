@@ -138,7 +138,9 @@ A target reason says what narrowed the choice:
 
 A hold can leave no rated route that meets the requirement, and unrated efforts tie. Then, outside an escalation, Auto compares model `strength`. If an unrated model is stronger than the model of every remaining rated route, the target is that model, at the effort the requirement reads as (`low`, `medium`, `high`, `xhigh`) or the nearest lower one it lists. The outcome is `unknown-only`: the route never counts as meeting the demand. Otherwise, and when a rated model declares no `strength`, the highest rated route stands.
 
-A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore keeps the model the hold took away (`heldFrom`) until the first turn start that can run it. If that turn's target is that model, the move is `reentry`, without demand votes. Later steps of a turn never make this return.
+A move away from a held model accepts the stand-in's demand, so no later turn at that demand would move back. The state therefore lists the models holds took away (`displaced`, model ids). At the first turn start that can run one of them again, the classic target decides, not effort-first. If that target is one of them, the move is `reentry`, without demand votes, and its id leaves the list. A model that is still held stays listed. Later steps of a turn never make this return.
+
+The list is dropped when any other move than `forced` or this return is accepted, on a tier pin and on a mode change. A model that is running again leaves it, so a later effort change goes through the usual gates.
 
 #### Unrated routes on an escalation
 
@@ -230,7 +232,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 | 4 | Escalation found no route to try | | `escalation-exhausted` |
 | 5 | The target is the same request | | `same-route` |
 | 6 | Escalation or headroom | `escalation`, `escalation-unknown` | |
-| 7 | A [hold ended](#a-held-model), and the target is the model it took away | `reentry` | `upgrade-pending` |
+| 7 | A [hold ended](#a-held-model), and the target is a model a hold took away | `reentry` | `upgrade-pending` |
 | 8 | First routed decision of the history | `startup` | `upgrade-pending` |
 | 9 | Demand is above the routed demand | `upgrade` or [`effort-step`](#one-effort-step-before-switching) | `upgrade-pending` |
 | 10 | Demand is below the routed demand | `downgrade` | `downgrade-pending`, `dwell-held`, `downgrade-held` |
