@@ -7779,7 +7779,10 @@ export function register(on, options) {
     return result;
   });
 
-  on('command.run', { command: 'model' }, ($, e, next) => modelCommand($, router, e, next));
+  // One hook for both commands: with two, Claude Code records `/router pin high` as `/router` (seen on 2.1.358).
+  on('command.run', { command: ['model', 'router'] }, ($, e, next) =>
+    e.command === 'model' ? modelCommand($, router, e, next) : routerCommand($, router, e.args),
+  );
 
   on('config.set', { key: 'model' }, async ($, e, next) => {
     if (e.origin.kind === 'plugin') router.modelTyped = false;
@@ -7799,8 +7802,6 @@ export function register(on, options) {
     }
     return result;
   });
-
-  on('command.run', { command: 'router' }, ($, e) => routerCommand($, router, e.args));
 
   // The words after `/router `, once one character is typed (the token is never empty). A matcher tests the token
   // alone, so the hook reads the text before it. Nothing is read or written but the router's own view.
