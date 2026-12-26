@@ -31,15 +31,15 @@ done < <(git diff --cached --name-only -z --diff-filter=ACMR)
 if [ "$((${#fix[@]} + ${#check[@]}))" -gt 0 ]; then
   node scripts/ensure-tools.mjs
   if [ "${#fix[@]}" -gt 0 ]; then
-    "$biome" check --write --error-on-warnings --no-errors-on-unmatched -- "${fix[@]}"
+    # The fixing run reports warnings that the fixed file does not have, so its report does not count.
+    "$biome" check --write --no-errors-on-unmatched -- "${fix[@]}" >/dev/null 2>&1 || true
     git add -- "${fix[@]}"
   fi
-  if [ "${#check[@]}" -gt 0 ]; then
-    "$biome" check --error-on-warnings --no-errors-on-unmatched -- "${check[@]}" || {
-      echo "pre-commit: 'npm run format' fixes format and import order; then stage the files again" >&2
-      exit 1
-    }
-  fi
+  # The empty `+` forms keep bash 3.2 from failing on an empty array under `set -u`.
+  "$biome" check --error-on-warnings --no-errors-on-unmatched -- ${fix[@]+"${fix[@]}"} ${check[@]+"${check[@]}"} || {
+    echo "pre-commit: fix what is reported ('npm run format' fixes format and import order), then stage the files again" >&2
+    exit 1
+  }
   npm run --silent typecheck
 fi
 
