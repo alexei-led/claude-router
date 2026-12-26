@@ -31,6 +31,11 @@ for (const [name, token] of [
 }
 
 for (const [input, expected] of [
+  [
+    '{"client-certificate-data":"QQ==","header":"Bearer 0123456789abcdef"}',
+    '{"client-certificate-data":[redacted],"header":"Bearer [redacted]"}',
+  ],
+  ['client-key-data: >-\n  LS0tsynthetic\nname: a', 'client-key-data: [redacted]\nname: a'],
   ['Authorization: Basic fake-fixture\r\nAccept: text/plain', 'Authorization: [redacted]\r\nAccept: text/plain'],
   ['{"Authorization": "Basic dXNlcjpwYXNz"}', '{"Authorization": [redacted]'],
   ["{'Authorization': 'Token abc'}", "{'Authorization': [redacted]"],
@@ -47,6 +52,7 @@ for (const [input, expected] of [
   ['var CLIENT_SECRET = "abc"', 'var CLIENT_SECRET = [redacted]'],
   ['ENV API_KEY=abc', 'ENV API_KEY=[redacted]'],
   ['apiKey: abc', 'apiKey: [redacted]'],
+  [`run-eyJ${'x'.repeat(20)}.eyJ${'y'.repeat(20)}.${'z'.repeat(20)}`, 'run-[redacted]'],
   ['db.password=abc', 'db.password=[redacted]'],
   ['db-password=abc', 'db-password=[redacted]'],
   ['Password: reset emails fail', 'Password: [redacted]'],
@@ -120,7 +126,7 @@ test('leaves ordinary words, hashes, UUIDs, base64 image names, and short prefix
     'keyboard: unplugged',
     'Key: press Enter',
     'key: value',
-    '{"api_key":"not retained as a NAME line"}',
+    '{"note":"not retained as a NAME line"}',
     '452f429090abcdef12345678901234567890abcd',
     '123e4567-e89b-12d3-a456-426614174000',
     'aW1hZ2UtbmFtZS5wbmc=.png',

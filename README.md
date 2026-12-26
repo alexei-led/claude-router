@@ -117,7 +117,7 @@ For classification, Router sends text only to the classifier you select. The opt
 | Valar Joey, Valar Elephant                            | Valar API key with Decisions access | api.valarhq.ai          |
 | Ollama                                                | None by default                     | This machine by default |
 
-Router sends the current prompt and some recent dialogue. It masks [text that looks like a secret](docs/configuration.md#classifier-secret-redaction) first, but it can miss one. See [what Router sends](docs/architecture.md#text-sent-to-a-classifier).
+Router sends the current prompt and some recent dialogue. It masks [text that looks like a secret](docs/configuration.md#classifier-secret-redaction) first, but it can miss one. See [what Router sends](docs/architecture.md#text-sent-to-a-classifier). If you turn on [`context.sendNamedFile`](docs/configuration.md#send-a-named-file-to-the-classifier) (off by default), it also sends the start of a file your prompt names.
 
 ## Documentation
 
