@@ -1,18 +1,16 @@
 ---
-worth: yes
-where: lib/auto-engine.mjs:743
+worth: later
+where: lib/auto-engine.mjs:744
 added: 2026-12-26
 ---
-# Auto in quality mode stays at Opus xhigh after one hard prompt
+# Auto in quality mode rarely lowers effort
 
-In the decision rows of the newest sessions (2026-12-24 to 2026-12-26), 202 of 210 Auto rows in quality mode ran
-`opus@xhigh`. 59 of those had accepted demand 1.5 or lower. 59 rows ended `downgrade-pending`, and none moved down.
+In 39 turns of the decision rows of 2026-12-24 to 2026-12-26, 10 started at accepted demand 1.5 or lower and stayed at
+`opus@xhigh`. The votes had passed. The fresh answer did not reach 90%, and no check had passed since the last switch.
+In 2 of the 10 the fresh answer was `high`, so lowering them would have been wrong.
 
-A drop needs two votes and at least 90% probability, also when only the effort changes. The rows store only the top
-tier's probability: it reached 90% in 2 of 63 `micro` or `low` answers, so this is a lower bound of the mass.
+The estimated gain is small: 1 to 7% of the list cost of Opus turns and 1 to 20% of model time. An effort change kept
+the cache in 35 of 35 changes on Opus 5.6 and Sonnet 5.6.
 
-An effort change kept the cache: 3% of the next requests rewrote more than half the prompt, against about 83% after a
-model change. So the same bar is stricter than the cost of an effort drop.
-
-Unknown: the saving. Output is about 20% of the list cost of these requests, and output per request did not differ
-much between efforts in the logs. Compare matched turns before lowering the bar.
+The candidate change is to skip the dwell and check gates when only the effort changes on a model whose cache is shared,
+with one vote to raise it again. Run it in shadow first, then the hard-turn quality gate.
