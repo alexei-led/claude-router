@@ -15,6 +15,7 @@ const NOW = T0 + 1_000_000;
 const WARM = NOW - 60_000;
 const STALE = NOW - 400_000;
 const NATIVE = 'claude-haiku-5-5';
+const SONNET = 'claude-sonnet-5-6';
 const tiny = {
   id: 'claude-haiku-4-5',
   input: 1,
@@ -158,220 +159,147 @@ const record = (loop) => {
   return { tier, reason, model, effort, votes: state.votes.length, estimate, comparison, lastRoute: loop.lastRoute };
 };
 
-// `configs` and `activity` (an activity answer added to every advice) run the same scenarios in another mode; `view`
-// reads each resulting loop.
-function scenarios({ configs = CONFIGS, activity, view = record } = {}) {
-  const routed = (configName, s) => {
-    const config = configs[configName];
-    const { loop, input } = scenario(config, { ...s, activity });
-    return view(chooseRoute(config, loop, input));
-  };
-  const out = {};
-  const add = (name, value) => {
-    assert.ok(!Object.hasOwn(out, name), name);
-    out[name] = value;
-  };
-  for (const configName of ['defaults', 'mixed']) {
-    for (const lastRoute of TIERS) {
-      for (const choice of [...TIERS, 'uncertain']) {
-        for (const shape of Object.keys(SHAPES))
-          for (const prior of [false, true])
-            add(
-              `${configName} ${lastRoute}->${choice} ${shape}${prior ? ' prior-vote' : ''}`,
-              routed(configName, { lastRoute, choice, shape, prior }),
-            );
-        if (choice === 'uncertain') continue;
-        for (const cache of ['none', 'candidate', 'both', 'stale'])
-          add(
-            `${configName} ${lastRoute}->${choice} cache-${cache}`,
-            routed(configName, { lastRoute, choice, prior: true, cache }),
-          );
-        for (const tokens of [150_000, 600_000, 900_000])
-          add(
-            `${configName} ${lastRoute}->${choice} context-${tokens}`,
-            routed(configName, { lastRoute, choice, prior: true, cache: 'both', tokens }),
-          );
-        add(
-          `${configName} ${lastRoute}->${choice} continuation`,
-          routed(configName, { lastRoute, choice, prior: true, continuation: 0.9 }),
-        );
-        add(
-          `${configName} ${lastRoute}->${choice} weak-continuation`,
-          routed(configName, { lastRoute, choice, prior: true, continuation: 0.5 }),
-        );
-        add(`${configName} ${lastRoute} pin-${choice}`, routed(configName, { lastRoute, choice, pin: choice }));
-        add(
-          `${configName} ${lastRoute} pin-${choice} large`,
-          routed(configName, { lastRoute, choice, pin: choice, tokens: 600_000 }),
-        );
-      }
-      add(`${configName} ${lastRoute} no-advice`, routed(configName, { lastRoute, noAdvice: true }));
-      add(
-        `${configName} ${lastRoute} escalation`,
-        routed(configName, { lastRoute, choice: 'micro', failure: { signature: 'boom', index: 3 } }),
-      );
-      add(
-        `${configName} ${lastRoute} escalation already-handled`,
-        routed(configName, {
-          lastRoute,
-          choice: 'micro',
-          prior: true,
-          failure: { signature: 'boom', index: 3 },
-          state: { ...initialState(), turn: 4, escalatedSignature: 'boom' },
-        }),
-      );
-      add(
-        `${configName} ${lastRoute} hold`,
-        routed(configName, { lastRoute, choice: 'micro', state: { ...initialState(), turn: 1, holdUntilTurn: 3 } }),
-      );
-    }
-  }
-  // Session effort through a route that keeps it: none, a level, and a token budget.
-  for (const effort of [null, 'high', 2000])
-    for (const [lastRoute, choice] of [
-      ['low', 'micro'],
-      ['micro', 'low'],
-      ['high', 'low'],
-      ['low', 'medium'],
-    ])
-      for (const cache of ['incumbent', 'both'])
-        add(
-          `mixed effort-${effort} ${lastRoute}->${choice} cache-${cache}`,
-          routed('mixed', { lastRoute, choice, prior: true, cache, effort, tokens: 150_000 }),
-        );
-  // Credits billing: a cold write above the cap is blocked, a warm one passes.
-  for (const lastRoute of TIERS)
-    for (const choice of TIERS)
-      for (const cache of ['none', 'candidate'])
-        for (const tokens of [20_000, 150_000])
-          add(
-            `metered ${lastRoute}->${choice} cache-${cache} context-${tokens}`,
-            routed('metered', { lastRoute, choice, prior: true, cache, tokens }),
-          );
-  for (const lastRoute of TIERS) {
-    add(
-      `metered ${lastRoute} escalation`,
-      routed('metered', { lastRoute, failure: { signature: 'boom', index: 3 }, tokens: 150_000 }),
-    );
-    add(`allCredits ${lastRoute}->high`, routed('allCredits', { lastRoute, choice: 'high', prior: true }));
-    add(`allCredits ${lastRoute}->micro`, routed('allCredits', { lastRoute, choice: 'micro', prior: true }));
-    add(
-      `allCredits ${lastRoute} escalation`,
-      routed('allCredits', { lastRoute, failure: { signature: 'boom', index: 3 } }),
-    );
-  }
-  // An unknown incumbent falls back to the baseline.
-  add('defaults no incumbent ->high', routed('defaults', { choice: 'high', prior: true, factsRoute: null }));
-  add('defaults no incumbent ->micro', routed('defaults', { choice: 'micro', prior: true, factsRoute: null }));
-  // Context the router cannot measure: a smaller window is not trusted.
-  for (const lastRoute of ['low', 'medium'])
-    for (const [contextKnown, historyMeasured] of [
-      [false, true],
-      [true, false],
-      [false, false],
-    ]) {
-      const flags = `known-${contextKnown} measured-${historyMeasured}`;
-      add(
-        `mixed ${lastRoute}->micro ${flags}`,
-        routed('mixed', { lastRoute, choice: 'micro', prior: true, cache: 'both', contextKnown, historyMeasured }),
-      );
-      add(
-        `mixed ${lastRoute} pin-micro ${flags}`,
-        routed('mixed', { lastRoute, choice: 'micro', pin: 'micro', contextKnown, historyMeasured }),
-      );
-    }
-  // A history with no measured reply yet: one vote, no cache evidence.
-  for (const configName of ['defaults', 'mixed'])
-    for (const lastRoute of TIERS)
-      for (const choice of TIERS)
-        if (choice !== lastRoute)
-          add(
-            `${configName} fresh-history ${lastRoute}->${choice}`,
-            routed(configName, { lastRoute, choice, cache: 'none', historyMeasured: false }),
-          );
-  // Models the session cannot use, by availability list or by an observed context overflow.
-  for (const [label, extra] of [
-    ['available-sonnet', { availableModels: ['sonnet'] }],
-    ['available-haiku', { availableModels: ['haiku'] }],
-    ['available-default', { availableModels: ['default'] }],
-    ['available-none', { availableModels: [] }],
-    ['ineligible-opus', { ineligible: ['claude-opus-5-6'] }],
-    ['ineligible-haiku', { ineligible: ['claude-haiku-5-5'] }],
-  ])
-    for (const configName of ['defaults', 'mixed'])
-      for (const [lastRoute, choice, pin] of [
-        ['low', 'high', null],
-        ['high', 'micro', null],
-        ['low', 'high', 'high'],
-        ['medium', 'micro', 'micro'],
-      ])
-        add(
-          `${configName} ${label} ${lastRoute}->${choice}${pin ? ' pinned' : ''}`,
-          routed(configName, {
-            lastRoute,
-            choice,
-            pin,
-            prior: true,
-            cache: 'both',
-            nativeModel: 'claude-sonnet-5-6',
-            ...extra,
-          }),
-        );
+// Each row pins a decision no other row pins. Add one only for a decision these miss.
+const BOOM = { signature: 'boom', index: 3 };
+const PRIOR = { prior: true };
+const BOTH = { prior: true, cache: 'both' };
+const cold = (tokens) => ({ prior: true, cache: 'none', tokens });
+// [name, config, lastRoute, choice, the rest of the scenario]; the name is the key in the fixture.
+const ROUTED = [
+  ['defaults micro->low cache-none', 'defaults', 'micro', 'low', { ...PRIOR, cache: 'none' }],
+  ['defaults low->low weak', 'defaults', 'low', 'low', { shape: 'weak' }],
+  ['defaults low->low context-900000', 'defaults', 'low', 'low', { ...BOTH, tokens: 900_000 }],
+  ['defaults low->high split', 'defaults', 'low', 'high', { shape: 'split' }],
+  ['defaults low->high weak', 'defaults', 'low', 'high', { shape: 'weak' }],
+  ['defaults low->uncertain weak', 'defaults', 'low', 'uncertain', { shape: 'weak' }],
+  ['defaults low no-advice', 'defaults', 'low', 'low', { noAdvice: true }],
+  ['defaults low escalation', 'defaults', 'low', 'micro', { failure: BOOM }],
+  ['defaults low hold', 'defaults', 'low', 'micro', { state: { ...initialState(), turn: 1, holdUntilTurn: 3 } }],
+  ['defaults high->low weak', 'defaults', 'high', 'low', { shape: 'weak' }],
+  ['defaults high->low cache-none', 'defaults', 'high', 'low', { ...PRIOR, cache: 'none' }],
+  ['defaults high->low continuation', 'defaults', 'high', 'low', { ...PRIOR, continuation: 0.9 }],
+  ['defaults high escalation', 'defaults', 'high', 'micro', { failure: BOOM }],
+  ['mixed micro->low split prior-vote', 'mixed', 'micro', 'low', { ...PRIOR, shape: 'split' }],
+  ['mixed micro escalation', 'mixed', 'micro', 'micro', { failure: BOOM }],
+  ['mixed low->micro split prior-vote', 'mixed', 'low', 'micro', { ...PRIOR, shape: 'split' }],
+  ['mixed low pin-micro large', 'mixed', 'low', 'micro', { pin: 'micro', tokens: 600_000 }],
+  ['mixed low->low weak', 'mixed', 'low', 'low', { shape: 'weak' }],
+  ['mixed low->medium confident', 'mixed', 'low', 'medium', {}],
+  ['mixed low->high cache-stale', 'mixed', 'low', 'high', { ...PRIOR, cache: 'stale' }],
+  ['mixed low->uncertain weak', 'mixed', 'low', 'uncertain', { shape: 'weak' }],
+  ['mixed low no-advice', 'mixed', 'low', 'low', { noAdvice: true }],
+  ['mixed low hold', 'mixed', 'low', 'micro', { state: { ...initialState(), turn: 1, holdUntilTurn: 3 } }],
+  ['mixed high->low context-900000', 'mixed', 'high', 'low', { ...BOTH, tokens: 900_000 }],
+  ['mixed high->low continuation', 'mixed', 'high', 'low', { ...PRIOR, continuation: 0.9 }],
+  ['mixed high escalation', 'mixed', 'high', 'micro', { failure: BOOM }],
+  // A route that keeps the session effort: none, and a token budget.
+  ['mixed effort-null high->low cache-both', 'mixed', 'high', 'low', { ...BOTH, effort: null, tokens: 150_000 }],
+  ['mixed effort-2000 high->low cache-both', 'mixed', 'high', 'low', { ...BOTH, effort: 2000, tokens: 150_000 }],
+  // Credits billing: a cold write above the cap is blocked.
+  ['metered micro->low cache-none context-20000', 'metered', 'micro', 'low', cold(20_000)],
+  ['metered low->low cache-none context-20000', 'metered', 'low', 'low', cold(20_000)],
+  ['metered low->high cache-none context-20000', 'metered', 'low', 'high', cold(20_000)],
+  ['metered medium->high cache-none context-150000', 'metered', 'medium', 'high', cold(150_000)],
+  ['metered high->low cache-none context-20000', 'metered', 'high', 'low', cold(20_000)],
+  ['metered medium escalation', 'metered', 'medium', 'low', { failure: BOOM, tokens: 150_000 }],
+  ['metered high escalation', 'metered', 'high', 'low', { failure: BOOM, tokens: 150_000 }],
+  ['allCredits micro escalation', 'allCredits', 'micro', 'low', { failure: BOOM }],
+  ['allCredits low->high', 'allCredits', 'low', 'high', PRIOR],
+  ['allCredits low->micro', 'allCredits', 'low', 'micro', PRIOR],
+  ['allCredits medium->high', 'allCredits', 'medium', 'high', PRIOR],
+  ['allCredits high->high', 'allCredits', 'high', 'high', PRIOR],
+  ['allCredits high escalation', 'allCredits', 'high', 'low', { failure: BOOM }],
+  // A history with no measured reply yet.
+  ['mixed fresh-history low->micro', 'mixed', 'low', 'micro', { cache: 'none', historyMeasured: false }],
+  // Context the router cannot measure: no switch is priced.
+  ['mixed low->micro known-false measured-true', 'mixed', 'low', 'micro', { ...BOTH, contextKnown: false }],
+  // Models the session cannot use.
+  [
+    'mixed available-haiku low->high',
+    'mixed',
+    'low',
+    'high',
+    { ...BOTH, availableModels: ['haiku'], nativeModel: SONNET },
+  ],
+  [
+    'mixed available-default low->high',
+    'mixed',
+    'low',
+    'high',
+    { ...BOTH, availableModels: ['default'], nativeModel: SONNET },
+  ],
+  [
+    'mixed ineligible-opus low->high',
+    'mixed',
+    'low',
+    'high',
+    { ...BOTH, ineligible: ['claude-opus-5-6'], nativeModel: SONNET },
+  ],
   // A served snapshot id: its warm cache prices under the resolved id.
-  for (const [lastRoute, choice] of [
-    ['high', 'medium'],
-    ['low', 'high'],
-    ['medium', 'micro'],
-  ])
-    add(
-      `defaults resolved-snapshot ${lastRoute}->${choice}`,
-      routed('defaults', {
-        lastRoute,
-        choice,
-        prior: true,
-        tokens: 150_000,
-        resolutions: { 'claude-opus-5-6': 'claude-opus-5-6-20260101' },
-        models: {
-          'claude-opus-5-6-20260101': { lastAt: WARM, prefixTokens: 150_000 },
-          'claude-haiku-5-5': { lastAt: WARM, prefixTokens: 150_000 },
-        },
-      }),
-    );
-  // A tool continuation keeps the turn's route unless the context or the model list forbids it.
-  for (const configName of ['defaults', 'mixed'])
-    for (const tier of TIERS)
-      for (const [label, extra] of [
-        ['same', { contextTokens: 20_000, contextKnown: true }],
-        ['grown', { contextTokens: 600_000, contextKnown: true }],
-        ['grown-unknown', { contextTokens: 600_000, contextKnown: false }],
-        ['unavailable', { contextTokens: 20_000, contextKnown: true, availableModels: ['sonnet'] }],
-      ]) {
-        const config = configs[configName];
-        const { loop, input } = scenario(config, { lastRoute: 'low', choice: tier, pin: tier, activity });
-        const chosen = chooseRoute(config, loop, input);
-        add(
-          `${configName} continue pin-${tier} ${label}`,
-          view(continueRoute(config, chosen, { nativeModel: NATIVE, effort: 'medium', ...extra })),
-        );
-      }
-  // The session model a fresh loop starts from.
-  for (const configName of ['defaults', 'mixed'])
-    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-haiku-4-5', 'gpt-x'])
-      add(`${configName} empty-loop ${model}`, { lastRoute: emptyLoop(configs[configName], model).lastRoute });
-  // decide() on its own, with the default costs.
-  for (const lastRoute of TIERS)
-    for (const choice of TIERS) {
-      const config = configs.defaults;
-      const { input } = scenario(config, { lastRoute, choice, prior: true, cache: 'both', tokens: 150_000, activity });
-      const state = { ...initialState(), turn: 1, votes: [{ tier: choice, turn: 1 }] };
-      const d = decide({ config, facts: input.facts, advice: input.advice, state, baseline: 'low', now: NOW });
-      add(`decide ${lastRoute}->${choice}`, {
-        tier: d.tier,
-        reason: d.reason,
-        votes: d.state.votes.length,
-        estimate: d.estimate,
-      });
-    }
+  [
+    'defaults resolved-snapshot high->medium',
+    'defaults',
+    'high',
+    'medium',
+    {
+      ...PRIOR,
+      tokens: 150_000,
+      resolutions: { 'claude-opus-5-6': 'claude-opus-5-6-20260101' },
+      models: {
+        'claude-opus-5-6-20260101': { lastAt: WARM, prefixTokens: 150_000 },
+        'claude-haiku-5-5': { lastAt: WARM, prefixTokens: 150_000 },
+      },
+    },
+  ],
+];
+// A tool continuation of a turn pinned to `tier`.
+const CONTINUED = [
+  ['defaults continue pin-low same', 'defaults', 'low', { contextTokens: 20_000, contextKnown: true }],
+  [
+    'defaults continue pin-low unavailable',
+    'defaults',
+    'low',
+    { contextTokens: 20_000, contextKnown: true, availableModels: ['sonnet'] },
+  ],
+  ['mixed continue pin-micro grown', 'mixed', 'micro', { contextTokens: 600_000, contextKnown: true }],
+  ['mixed continue pin-micro grown-unknown', 'mixed', 'micro', { contextTokens: 600_000, contextKnown: false }],
+];
+// The session model a fresh loop starts from.
+const STARTED = [
+  ['mixed empty-loop claude-opus-5-6', 'mixed', 'claude-opus-5-6'],
+  ['mixed empty-loop claude-haiku-5-5', 'mixed', 'claude-haiku-5-5'],
+];
+// decide() on its own, with the default costs.
+const DECIDED = [
+  ['decide micro->low', 'micro', 'low'],
+  ['decide low->low', 'low', 'low'],
+  ['decide low->high', 'low', 'high'],
+  ['decide high->low', 'high', 'low'],
+];
+
+// `configs` and `activity` (an activity answer added to every advice) run the same scenarios in another mode.
+function scenarios({ configs = CONFIGS, activity } = {}) {
+  const out = {};
+  for (const [name, configName, lastRoute, choice, rest] of ROUTED) {
+    const config = configs[configName];
+    const { loop, input } = scenario(config, { ...rest, lastRoute, choice, activity });
+    out[name] = record(chooseRoute(config, loop, input));
+  }
+  for (const [name, configName, tier, extra] of CONTINUED) {
+    const config = configs[configName];
+    const { loop, input } = scenario(config, { lastRoute: 'low', choice: tier, pin: tier, activity });
+    const chosen = chooseRoute(config, loop, input);
+    out[name] = record(continueRoute(config, chosen, { nativeModel: NATIVE, effort: 'medium', ...extra }));
+  }
+  for (const [name, configName, model] of STARTED)
+    out[name] = { lastRoute: emptyLoop(configs[configName], model).lastRoute };
+  for (const [name, lastRoute, choice] of DECIDED) {
+    const config = configs.defaults;
+    const { input } = scenario(config, { lastRoute, choice, ...BOTH, tokens: 150_000, activity });
+    const state = { ...initialState(), turn: 1, votes: [{ tier: choice, turn: 1 }] };
+    const d = decide({ config, facts: input.facts, advice: input.advice, state, baseline: 'low', now: NOW });
+    out[name] = { tier: d.tier, reason: d.reason, votes: d.state.votes.length, estimate: d.estimate };
+  }
   return out;
 }
 
@@ -386,11 +314,8 @@ if (process.env.UPDATE_GOLDEN === '1') {
 }
 const golden = JSON.parse(readFileSync(FIXTURE, 'utf8'));
 
-test('the golden scenarios are the same set as recorded', () => {
-  assert.deepEqual(Object.keys(current), Object.keys(golden));
-});
-
 test('every golden scenario decides the same tier, reason, model, effort, estimate and comparison', () => {
+  assert.deepEqual(Object.keys(current), Object.keys(golden));
   for (const [name, expected] of Object.entries(golden)) assert.deepEqual(current[name], expected, name);
 });
 

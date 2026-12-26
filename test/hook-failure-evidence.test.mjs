@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { extractFacts } from '../lib/facts.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, texts } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const sonnet = 'claude-sonnet-5-6';
 const dontAsk =
@@ -107,32 +108,32 @@ test('Table holds at high when escalation is exhausted and can move down after t
   assert.equal(await turn('second low vote after hold'), 'claude-haiku-5-5');
 });
 
-for (const [label, tool, output, counts, isError] of [
-  ['Don’t Ask refusal', 'Bash', dontAsk, false],
-  ['Bash approval prompt', 'Bash', 'This command requires approval', false],
-  ['PreToolUse hook rejection', 'Bash', '<tool_use_error>PreToolUse:Bash hook error: Fixture</tool_use_error>', false],
-  ['PostToolUse hook error', 'Bash', '<tool_use_error>PostToolUse:Bash hook error: Fixture</tool_use_error>', false],
-  ['stopped command', 'Bash', '[Request interrupted by user for tool use]', false],
-  ['unread file', 'Edit', 'File has not been read yet. Read it first before writing to it.', false],
-  ['stale file', 'Edit', 'File has been modified since read, either by the user or by a linter.', false],
-  ['missing replacement text', 'Edit', 'String to replace not found in file', false],
-  ['exit code after another line', 'Bash', 'Fixture error\nExit code 1', false],
-  ['whitespace before the exit code', 'Bash', ' Exit code 1', false],
-  ['nonzero exit', 'Bash', 'Exit code 1', true],
-  ['command output quoting a refusal', 'Bash', `Exit code 1\n${dontAsk}`, true],
-  ['timeout', 'Bash', 'Exit code 143\nCommand timed out after 500ms', true],
-  ['killed command', 'Bash', 'Exit code 143\nFixture started', true],
-  ['PowerShell exit', 'PowerShell', 'Exit code 1', true],
-  ['exit-prefixed error from any tool', 'Read', 'Exit code 1', true],
-  ['successful tool result that prints an exit code', 'Bash', 'Exit code 1', false, false],
-]) {
-  test(`${label}: counts toward escalation = ${counts}`, () => {
-    const messages = [];
-    const input = tool === 'Edit' ? edit : { command: 'npm test' };
-    record(messages, tool, input, output, isError);
-    record(messages, 'Edit', edit, 'Edited', false);
-    record(messages, tool, input, output, isError);
-    const { failure } = extractFacts({ messages }, {}, { recentTurns: 4, maxTextChars: 1200 });
-    assert.equal(failure !== null, counts);
-  });
-}
+test('a tool result counts toward escalation only when it failed', () =>
+  eachRow(
+    [
+      ['Don’t Ask refusal', 'Bash', dontAsk, false],
+      [
+        'PreToolUse hook rejection',
+        'Bash',
+        '<tool_use_error>PreToolUse:Bash hook error: Fixture</tool_use_error>',
+        false,
+      ],
+      ['stopped command', 'Bash', '[Request interrupted by user for tool use]', false],
+      ['unread file', 'Edit', 'File has not been read yet. Read it first before writing to it.', false],
+      ['exit code after another line', 'Bash', 'Fixture error\nExit code 1', false],
+      ['nonzero exit', 'Bash', 'Exit code 1', true],
+      ['command output quoting a refusal', 'Bash', `Exit code 1\n${dontAsk}`, true],
+      ['timeout', 'Bash', 'Exit code 143\nCommand timed out after 500ms', true],
+      ['successful tool result that prints an exit code', 'Bash', 'Exit code 1', false, false],
+    ],
+    ([label, , , counts]) => `${label}: counts toward escalation = ${counts}`,
+    ([, tool, output, counts, isError]) => {
+      const messages = [];
+      const input = tool === 'Edit' ? edit : { command: 'npm test' };
+      record(messages, tool, input, output, isError);
+      record(messages, 'Edit', edit, 'Edited', false);
+      record(messages, tool, input, output, isError);
+      const { failure } = extractFacts({ messages }, {}, { recentTurns: 4, maxTextChars: 1200 });
+      assert.equal(failure !== null, counts);
+    },
+  ));

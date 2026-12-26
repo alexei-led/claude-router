@@ -72,7 +72,7 @@ No result over time exists. A parent can respawn on purpose, and **vs CC** estim
 | [`subagent-routing-live.json`](../experiments/mod-router/results/subagent-routing-live.json)        | One live `on` run: Explore ran on Haiku, a pinned agent and an explicit `opus` passed |
 | [`workflow-subagent-models.json`](../experiments/mod-router/results/workflow-subagent-models.json)  | 22 of 24 workflow subagents in one maintainer session answered on Opus                |
 
-Tests: `test/subagents.test.mjs`, `test/hook-subagents.test.mjs`, `test/usage-view.test.mjs`, `test/hook-band-agents.test.mjs`.
+Tests: `test/subagents.test.mjs`, `test/hook-subagents.test.mjs`, `test/usage-view.test.mjs`, `test/hook-band.test.mjs`.
 
 ## Activity routing
 

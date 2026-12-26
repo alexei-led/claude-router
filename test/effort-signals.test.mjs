@@ -4,6 +4,7 @@ import { initialAutoState, proposeAutoRoute } from '../lib/auto-engine.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
 import { advice, jevResponse, T0, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 // Extra answers model possible annotations, not classifier inputs or a proposed policy.
 async function observe(text, extra = {}, route = 'low') {
@@ -35,29 +36,32 @@ function served(result) {
   };
 }
 
-for (const [field, value] of [
-  ['operation', 'describe'],
-  ['operation', 'apply'],
-  ['operation', 'design'],
-  ['operation', 'unknown'],
-  ['difficultyDuration', 'one-request'],
-  ['difficultyDuration', 'bounded'],
-  ['difficultyDuration', 'unknown'],
-  ['remainingWork', 'one-request'],
-  ['remainingWork', 'bounded'],
-  ['remainingWork', 'unknown'],
-  ['operation', 'invalid'],
-  ['difficultyDuration', -1],
-  ['remainingWork', null],
-]) {
-  test(`synthetic ${field}=${value} does not change existing advice or serving`, async () => {
-    const baseline = await observe('Design a synthetic lock.');
-    const annotated = await observe('Design a synthetic lock.', { [field]: value });
-    assert.equal(baseline.calls.length, 1);
-    assert.deepEqual(annotated.calls, baseline.calls);
-    assert.deepEqual(served(annotated), served(baseline));
-  });
-}
+test('synthetic signal fields do not change existing advice or serving', async () =>
+  eachRow(
+    [
+      ['operation', 'describe'],
+      ['operation', 'apply'],
+      ['operation', 'design'],
+      ['operation', 'unknown'],
+      ['difficultyDuration', 'one-request'],
+      ['difficultyDuration', 'bounded'],
+      ['difficultyDuration', 'unknown'],
+      ['remainingWork', 'one-request'],
+      ['remainingWork', 'bounded'],
+      ['remainingWork', 'unknown'],
+      ['operation', 'invalid'],
+      ['difficultyDuration', -1],
+      ['remainingWork', null],
+    ],
+    ([field, value]) => `synthetic ${field}=${value} does not change existing advice or serving`,
+    async ([field, value]) => {
+      const baseline = await observe('Design a synthetic lock.');
+      const annotated = await observe('Design a synthetic lock.', { [field]: value });
+      assert.equal(baseline.calls.length, 1);
+      assert.deepEqual(annotated.calls, baseline.calls);
+      assert.deepEqual(served(annotated), served(baseline));
+    },
+  ));
 
 test('the same topic with describe and design actions keeps the route when existing advice is fixed', async () => {
   const describe = await observe('Describe the synthetic lock.');

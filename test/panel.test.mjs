@@ -6,10 +6,10 @@ import { renderPanel } from '../lib/panel.mjs';
 import { isSameModel } from '../lib/route.mjs';
 import { bandSegments } from '../lib/ui/model/band.mjs';
 import { routeDraftOf, routingChanges } from '../lib/ui/model/draft.mjs';
-import { TIER_COLOR, toneColor } from '../lib/ui/tokens.mjs';
+import { toneColor } from '../lib/ui/tokens.mjs';
 import { controls, ELEMENTS, find, quiet, recorder, screen, texts, unboxed } from './harness.mjs';
+import { CHAINED, GLM, KEYS_SET, PLAN_HELD } from './ui-states.mjs';
 
-const KEYS_SET = { jev: null, clef: null, 'clef-flash': null, 'clef-omni': null };
 const view = (props = {}) => ({ mode: 'auto', phase: 'routed', credentials: KEYS_SET, tab: 'now', ...props });
 const pane = (props, usage = null, paneActions = quiet) =>
   renderPanel(ELEMENTS, DEFAULTS, view(props), usage, paneActions);
@@ -39,70 +39,26 @@ test('the band, the pane and the router agree on which served model is a fallbac
 });
 
 test('the pane header is one line: the on/off pair with its o and f hotkeys, then the classifier state', () => {
-  for (const [mode, expected] of [
-    [
-      'auto',
-      [
-        ['auto', '◉ on', 'o', 'primary'],
-        ['manual', '○ off', 'f', 'secondary'],
-      ],
-    ],
-    [
-      'manual',
-      [
-        ['auto', '○ on', 'o', 'secondary'],
-        ['manual', '◉ off', 'f', 'primary'],
-      ],
-    ],
+  for (const [mode, on, off] of [
+    ['auto', ['◉ on', 'primary'], ['○ off', 'secondary']],
+    ['manual', ['○ on', 'secondary'], ['◉ off', 'primary']],
   ]) {
     const pressed = [];
     const tree = pane({ mode, adviceMs: 347 }, null, { ...quiet, mode: (to) => pressed.push(to) });
     const pair = controls(tree).filter((c) => c.key === 'auto' || c.key === 'manual');
     assert.deepEqual(
-      pair.map((c) => [c.key, c.label, c.hotkey, c.variant]),
-      expected,
+      pair.map((c) => [c.label, c.variant, c.hotkey]),
+      [
+        [...on, 'o'],
+        [...off, 'f'],
+      ],
       mode,
     );
     for (const c of pair) c.onPress();
     assert.deepEqual(pressed, ['auto', 'manual'], mode);
-    const [first] = screen(tree);
-    assert.equal(
-      first,
-      `ROUTER  [ ${expected[0][1]} ] [ ${expected[1][1]} ]  engine [ table ] [ auto ]  Jev ready · 347 ms`,
-      mode,
-    );
+    const header = `ROUTER  [ ${on[0]} ] [ ${off[0]} ]  engine [ table ] [ auto ]  Jev ready · 347 ms`;
+    assert.equal(screen(tree)[0], header, mode);
   }
-});
-
-test('five tabs take the digits 1 to 5, and a draft marks the tab whose settings it changes', () => {
-  const tabs = (props) =>
-    controls(pane(props))
-      .filter((c) => c.key.startsWith('tab-'))
-      .map((c) => [c.key, c.label, c.hotkey]);
-  assert.deepEqual(tabs({}), [
-    ['tab-now', '1 Now', '1'],
-    ['tab-routes', '2 Routes', '2'],
-    ['tab-policy', '3 Policy', '3'],
-    ['tab-classifier', '4 Classifier', '4'],
-    ['tab-usage', '5 Usage', '5'],
-  ]);
-  const config = loadConfig();
-  const routeEdit = editActivity(routeDraftOf(config, {}), config, 'code', 'high', 'add');
-  const labels = (props) => tabs(props).map(([, label]) => label);
-  assert.deepEqual(
-    labels({ routeDraft: { ...routeEdit, activities: { code: { high: { model: 'opus', effort: 'max' } } } } }).slice(
-      1,
-      3,
-    ),
-    ['2 Routes ●', '3 Policy'],
-  );
-  assert.deepEqual(labels({ tuning: { horizon: 10 } }).slice(1, 3), ['2 Routes', '3 Policy ●']);
-  assert.deepEqual(labels({ routeDraft: { ...routeDraftOf(config, {}), baselineTier: 'micro' } }).slice(1, 3), [
-    '2 Routes',
-    '3 Policy ●',
-  ]);
-  // A tab saved by an older version falls back to Now.
-  assert.equal(unboxed(screen(pane({ tab: 'routing' })))[3], 'CURRENT ROUTE');
 });
 
 test('while routing is unavailable the header says why and offers no on/off or pins', () => {
@@ -121,51 +77,13 @@ test('while routing is unavailable the header says why and offers no on/off or p
   }
 });
 
-test('help explains what the numbers are and that savings are not measured', () => {
-  const lines = texts(pane({ help: true }));
-  const at = lines.indexOf('ABOUT THESE NUMBERS');
-  // Whole paragraphs, which the terminal wraps to the pane.
-  assert.deepEqual(lines.slice(at, at + 7), [
-    'ABOUT THESE NUMBERS',
-    '≈$ is tokens × configured API rates in router.json (list/custom).',
-    'These are estimates, not invoices or measured plan-quota savings.',
-    'No routing: your model on the main thread, Claude Code’s pick per agent, same tokens and output length. Answer quality is not measured.',
-    'For the whole session cost, with side calls such as titles and compaction that the router does not see, run /cost.',
-    'Plan bars are Claude Code’s 5-hour and 7-day readings.',
-    'Tiers show as bars ▂▄▆█, low to high; a route never moves past 80% of its window.',
-  ]);
-  assert.ok(lines.indexOf('ABOUT THESE NUMBERS') < lines.indexOf('CURRENT ROUTE'), 'help sits above the tab');
-  assert.ok(!texts(pane({ help: false })).includes('ABOUT THESE NUMBERS'));
-});
-
-test('the Now tab says what ran and why: the tier, the model, the support it weighed and the switch cost', () => {
-  const estimate = { threshold: 0.82, upgradeMass: 0.88, taxUsd: 0.476 };
-  const routed = { tier: 'high', selectedModel: 'claude-opus-5-6', effort: 'xhigh', reason: 'jump', estimate };
-  assert.deepEqual(unboxed(screen(pane(routed))).slice(3, 6), [
-    'CURRENT ROUTE',
-    '  ▂▄▆█  Opus 5.6 · xhigh · plan',
-    '  why   ↑ clearly stronger   Jev 88% ≥ 82% · switch ≈ $0.48',
-  ]);
-  const down = { ...routed, reason: 'downgrade', estimate: { threshold: 0.9, downgradeMass: 0.93 } };
-  assert.equal(unboxed(screen(pane(down)))[5], '  why   ↓ cheaper fits   Jev 93% ≥ 90%');
-  // Routing off: the /model choice runs, no support line, and the pins say what they need.
-  const off = unboxed(
-    screen(
-      pane({ ...routed, mode: 'manual', selectedModel: null, nativeModel: 'claude-opus-5-6', nativeEffort: 'xhigh' }),
-    ),
-  );
-  assert.deepEqual(off.slice(4, 6), [
-    '  ○ Opus 5.6 · xhigh   routing off · /model choice',
-    '  pin   needs routing on (o)',
-  ]);
-  assert.ok(!off.some((line) => line.includes('82%')));
-});
-
 const sonnetLow = { tier: 'low', selectedModel: 'claude-sonnet-5-6', effort: 'high', activity: 'code' };
 const haikuLow = { tier: 'low', selectedModel: 'claude-haiku-5-5', effort: 'high', activity: 'code' };
 const reading = { activityChoice: 'code', activityProbabilities: { code: 0.81, ops: 0.09, explore: 0.06, plan: 0 } };
 
 test('the Now tab names the activity with its share and marks an override with the tier’s own route', () => {
+  const lines = (mode, props, options) =>
+    unboxed(screen(renderPanel(ELEMENTS, { ...DEFAULTS, activityRouting: mode }, view(props), null, quiet, options)));
   for (const [mode, props, first, override] of [
     [
       'on',
@@ -176,19 +94,11 @@ test('the Now tab names the activity with its share and marks an override with t
     ['on', { ...haikuLow, activity: 'ops' }, '  ▂▄  Haiku 5.5 · high · plan   code 81%  ops 9%', null],
     ['off', haikuLow, '  ▂▄  Haiku 5.5 · high · plan', null],
   ]) {
-    const config = { ...DEFAULTS, activityRouting: mode };
-    const lines = unboxed(screen(renderPanel(ELEMENTS, config, view({ ...props, ...reading }), null, quiet)));
-    const name = `${mode} ${JSON.stringify(props)}`;
-    assert.equal(lines[4], first, name);
-    assert.equal(lines.includes(override), override !== null, name);
+    const shown = lines(mode, { ...props, ...reading });
+    assert.equal(shown[4], first, mode);
+    assert.equal(shown.includes(override), override !== null, mode);
   }
-  const narrow = unboxed(
-    screen(
-      renderPanel(ELEMENTS, { ...DEFAULTS, activityRouting: 'on' }, view({ ...sonnetLow, ...reading }), null, quiet, {
-        columns: 40,
-      }),
-    ),
-  );
+  const narrow = lines('on', { ...sonnetLow, ...reading }, { columns: 40 });
   const routeStart = narrow.indexOf('CURRENT ROUTE') + 1;
   assert.deepEqual(narrow.slice(routeStart, routeStart + 5), [
     '  ▂▄  Sonnet 5.6 · high · plan',
@@ -197,23 +107,7 @@ test('the Now tab names the activity with its share and marks an override with t
     '        high · tier route Haiku 5.5 ·',
     '        high',
   ]);
-  const why = unboxed(
-    screen(renderPanel(ELEMENTS, DEFAULTS, view({ ...sonnetLow, reason: 'activity-up' }), null, quiet)),
-  );
-  assert.ok(why.includes('  why   ↑ code'));
-  const unsure = { activityChoice: 'uncertain', activityProbabilities: { uncertain: 0.94, explore: 0.03 } };
-  const nodes = [];
-  (function walk(node) {
-    if (node?.type === 'Text') nodes.push(node.props);
-    if (Array.isArray(node?.props?.children)) node.props.children.forEach(walk);
-  })(renderPanel(ELEMENTS, DEFAULTS, view({ ...haikuLow, activity: null, ...unsure }), null, quiet));
-  assert.deepEqual(
-    nodes.find((n) => n.children === 'uncertain'),
-    { children: 'uncertain', dimColor: true },
-    'uncertain is not drawn as an activity',
-  );
-  const verb = texts(renderPanel(ELEMENTS, DEFAULTS, view({ ...sonnetLow, ...reading }), null, quiet));
-  assert.ok(verb.includes('code'), 'the activity is its own orange italic Text');
+  assert.ok(lines('on', { ...sonnetLow, reason: 'activity-up' }).includes('  why   ↑ code'));
 });
 
 const routesTab = (config, routeDraft = null, props = {}, paneActions = quiet, options = {}) =>
@@ -246,77 +140,39 @@ test('the Routes grid fits normal narrow panes for every provider', () => {
     }
 });
 
-test('shortened route labels keep selection and unsaved markers', () => {
+test('shortened route labels keep the selection, built-in and unsaved markers', () => {
   const alias = 'a-very-long-custom-model-alias';
   const config = loadConfig({ userFile: { models: { [alias]: DEFAULTS.models.opus } } });
   const draft = { ...routeDraftOf(config, {}), routes: { ...config.routes, high: { model: alias, effort: 'max' } } };
   const picked = [];
-  const tree = routesTab(
-    config,
-    draft,
-    { routeCell: 'tier.high' },
-    { ...quiet, selectCell: (cell) => picked.push(cell) },
-    { columns: 62 },
-  );
+  const actions = { ...quiet, selectCell: (cell) => picked.push(cell) };
+  const tree = routesTab(config, draft, { routeCell: 'tier.high' }, actions, { columns: 62 });
   const cell = controls(tree).find((c) => c.key === 'cell-tier-high');
-  assert.ok(cell.label.startsWith('▸'));
-  assert.ok(cell.label.includes('…'));
-  assert.ok(cell.label.endsWith('●'));
+  assert.match(cell.label, /^▸.*….*●$/);
   assert.ok(cell.label.length <= 12);
   cell.onPress();
   assert.deepEqual(picked, ['tier.high']);
-});
-
-test('truncated cells retain both built-in and unsaved markers', () => {
   const file = { activities: { code: { low: { model: 'opus', effort: 'max' } } } };
-  const config = loadConfig({ userFile: file });
-  const draft = editActivity(routeDraftOf(config, file), config, 'code', 'low', 'add');
-  const tree = routesTab(config, draft, { routeCell: 'code.low' }, quiet, { columns: 50 });
-  const cell = controls(tree).find((c) => c.key === 'cell-code-low');
-  assert.ok(cell.label.includes('…'));
-  assert.ok(cell.label.endsWith('°●'));
-  assert.ok(cell.label.length <= 9);
+  const own = loadConfig({ userFile: file });
+  const added = editActivity(routeDraftOf(own, file), own, 'code', 'low', 'add');
+  const narrow = controls(routesTab(own, added, { routeCell: 'code.low' }, quiet, { columns: 50 }));
+  const both = narrow.find((c) => c.key === 'cell-code-low');
+  assert.match(both.label, /….*°●$/);
+  assert.ok(both.label.length <= 9);
 });
 
-test('the Routes tab is one grid: the tiers’ own models on top, built-in overrides marked, one cache per model', () => {
-  const tree = routesTab(DEFAULTS);
-  assert.deepEqual(grid(tree), [
-    '              micro           low             medium          high',
-    'every turn    haiku·medium    haiku·high      opus·medium     opus·xhigh',
-    'code          ·               sonnet·high°    ·               ·',
-    'debug         ·               sonnet·high°    ·               ·',
-    'explore       ·               ·               ·               ·',
-    'plan          ·               sonnet·high°    ·               ·',
-    'review        ·               sonnet·high°    ·               ·',
-    'ops           ·               ·               haiku·high°     ·',
-    'docs          ·               ·               ·               ·',
-    '  · runs the tier’s model   ° built-in default   ● unsaved',
-  ]);
-  const lines = screen(tree);
-  assert.ok(lines.includes('Select a cell to change its model and effort.'));
-  assert.equal(
-    lines.find((l) => l.includes('prompt cache')),
-    '3 prompt caches in use: one per model; effort changes keep it. A switch to a',
-  );
+test('the Routes tab counts the prompt caches in use, one per model or per model and effort', () => {
+  const count = (config) => screen(routesTab(config)).find((line) => line.includes('prompt cache'));
+  assert.equal(count(DEFAULTS), '3 prompt caches in use: one per model; effort changes keep it. A switch to a');
   // A model that caches nothing holds no cache, and an override on it adds none.
-  const uncached = {
-    ...DEFAULTS,
-    models: { ...DEFAULTS.models, haiku: { ...DEFAULTS.models.haiku, cache: { mode: 'disabled' } } },
-  };
-  const without = screen(routesTab(uncached));
-  assert.match(without.find((l) => l.includes('prompt cache')) ?? '', /^2 prompt caches in use: one per model;/);
-  assert.ok(!without.some((line) => line.includes('one more cache')), without.join('\n'));
-  // Where the provider caches each effort apart, each tier and override route is its own cache.
-  const split = screen(routesTab({ ...DEFAULTS, effortSplitsCache: true }));
+  const haiku = { ...DEFAULTS.models.haiku, cache: { mode: 'disabled' } };
+  const uncached = { ...DEFAULTS, models: { ...DEFAULTS.models, haiku } };
+  assert.match(count(uncached), /^2 prompt caches in use: one per model;/);
+  assert.ok(!screen(routesTab(uncached)).some((line) => line.includes('one more cache')));
   assert.equal(
-    split.find((l) => l.includes('prompt cache')),
+    count({ ...DEFAULTS, effortSplitsCache: true }),
     '5 prompt caches in use: one per model + effort. A switch to a cold cache',
   );
-  assert.ok(!lines.some((line) => line.startsWith('!')));
-  // A narrow pane shortens the efforts and keeps a space between the cells.
-  const narrow = grid(routesTab(DEFAULTS, null, {}, quiet, { columns: 70 }));
-  assert.equal(narrow[1], 'every turn    haiku·med     haiku·high    opus·med      opus·xh');
-  assert.equal(narrow[2], 'code          ·             sonnet·high°  ·             ·');
 });
 
 test('the activity mode leads the Routes tab, and a line says when the overrides do not run', () => {
@@ -351,42 +207,6 @@ test('the activity mode leads the Routes tab, and a line says when the overrides
   }
 });
 
-test('a selected activity cell edits its model and effort, says what it is, and offers the ways back', () => {
-  const config = loadConfig();
-  let draft = routeDraftOf(config, {});
-  draft = editActivity(draft, config, 'review', 'low', 'model', 'opus');
-  const reviewing = routesTab(config, draft, { routeCell: 'review.low' });
-  assert.equal(grid(reviewing)[6], 'review        ·              ▸opus·high●      ·               ·');
-  assert.deepEqual(editor(reviewing), [
-    'review at low         opus ▾        high ▾      ●',
-    '                      your override',
-    '                      [ Use tier model: Haiku 5.5 · high ] [ Restore default: Sonnet 5.6 · high ]',
-    '                      ! stronger than the tier above',
-  ]);
-  // Opus at a new effort is one more cache only where the provider caches each effort apart.
-  const split = { ...config, effortSplitsCache: true };
-  assert.deepEqual(
-    editor(
-      routesTab(split, editActivity(routeDraftOf(split, {}), split, 'review', 'low', 'model', 'opus'), {
-        routeCell: 'review.low',
-      }),
-    ).slice(3),
-    [
-      '                      ! stronger than the tier above',
-      '                      ! a model + effort only this cell uses: one more cache',
-    ],
-  );
-  assert.deepEqual(editor(routesTab(config, null, { routeCell: 'code.low' })), [
-    'code at low           sonnet ▾      high ▾',
-    '                      built-in default',
-    '                      [ Use tier model: Haiku 5.5 · high ]',
-  ]);
-  assert.deepEqual(editor(routesTab(config, null, { routeCell: 'docs.high' })), [
-    'docs at high          opus ▾        xhigh ▾',
-    '                      runs the tier’s model',
-  ]);
-});
-
 test('a removed built-in override shows the tier’s model and can be restored', () => {
   const config = loadConfig({ userFile: { activities: { code: { low: { model: 'haiku', effort: 'high' } } } } });
   const tree = routesTab(config, null, { routeCell: 'code.low' });
@@ -397,23 +217,6 @@ test('a removed built-in override shows the tier’s model and can be restored',
     '                      [ Use tier model: Haiku 5.5 · high ] [ Restore default: Sonnet 5.6 · high ]',
   ]);
   assert.equal(routingChanges(config, view()).count, 0);
-});
-
-test('a selected tier cell edits the tier’s own model and shows its prices, and identical tiers are flagged', () => {
-  const tree = routesTab(DEFAULTS, null, { routeCell: 'tier.medium' });
-  assert.deepEqual(editor(tree), [
-    'medium · every turn   opus ▾        medium ▾',
-    '                      $4 in · $20 out per M tokens · 1M window',
-  ]);
-  const same = {
-    ...routeDraftOf(DEFAULTS, {}),
-    routes: { ...DEFAULTS.routes, micro: { model: 'haiku', effort: 'high' } },
-  };
-  assert.ok(
-    screen(routesTab(DEFAULTS, same)).includes(
-      '! micro and low run the same model and effort: that step changes nothing',
-    ),
-  );
 });
 
 test('a route that leaves the effort to the session reads inherit in the grid', () => {
@@ -506,71 +309,30 @@ test('the draft lists activity edits and the mode in the router.json diff on Rou
     ['code', 'high'],
     ['review', 'low'],
   ]);
-  assert.equal(changes.mode, true);
-  assert.equal(changes.count, 3);
-  for (const tab of ['routes', 'policy']) {
-    const lines = screen(renderPanel(ELEMENTS, config, view({ tab, routeDraft: draft }), null, quiet));
-    const at = lines.indexOf('Project routing changes:');
-    assert.deepEqual(
-      lines.slice(at + 1, at + 8),
-      [
-        '- activities.code.high           no override',
-        '+ activities.code.high           Opus 5.6 · max',
-        '- activities.review.low          Sonnet 5.6 · high',
-        '+ activities.review.low          tier model (explicit)',
-        '- activityRouting                on',
-        '+ activityRouting                off',
-        '● 3 unsaved routing changes  [ Save ] [ Discard ]',
-      ],
-      tab,
-    );
-  }
-  const now = screen(renderPanel(ELEMENTS, config, view({ routeDraft: draft }), null, quiet));
-  assert.ok(!now.includes('Project routing changes:'));
-  assert.ok(now.includes('● 3 unsaved routing changes  [ Save ] [ Discard ]  listed on Routes and Policy'));
+  assert.deepEqual([changes.mode, changes.count], [true, 3]);
   assert.equal(routingChanges(config, view()).count, 0);
+  const on = (tab) => screen(renderPanel(ELEMENTS, config, view({ tab, routeDraft: draft }), null, quiet));
+  for (const tab of ['routes', 'policy'])
+    assert.ok(on(tab).includes('+ activities.code.high           Opus 5.6 · max'), tab);
+  assert.ok(!on('now').includes('Project routing changes:'));
+  assert.ok(on('now').includes('● 3 unsaved routing changes  [ Save ] [ Discard ]  listed on Routes and Policy'));
 });
 
-test('the Policy tab puts each control in its sentence and names the default beside a changed value', () => {
-  const policy = (props = {}, config = DEFAULTS, paneActions = quiet) =>
-    renderPanel(ELEMENTS, config, view({ tab: 'policy', ...props }), null, paneActions);
-  const lines = unboxed(screen(policy()));
-  const at = lines.indexOf('POLICY · how readily the router changes models · edit, then Save');
-  assert.deepEqual(lines.slice(at + 2, at + 14), [
-    'Mode         balanced ▾  saved at once',
-    '             each tier runs its route as configured',
-    'Start tier   at low ▾',
-    '             when the session’s model is no tier’s model',
-    'Going down   after 2 ▾ agreeing turns',
-    '             if a cache write pays back within 5 ▾',
-    'Going up     needs Jev support of 75%, up to 90% as the switch costs more',
-    'Activities   apply at 0.6 ▾ certainty or more',
-    '             else a new task runs its tier’s model; a continuation keeps it',
-    'Credits      cap one cold cache write at 2 ▾',
-    '             no model in router.json bills credits, so this has no effect',
-    'Consultant   [ ○ on ] [ ◉ off ]  saved at once',
-  ]);
-  const changed = unboxed(
-    screen(
-      policy({ tuning: { downgradeVotes: 3 }, routeDraft: { ...routeDraftOf(DEFAULTS, {}), baselineTier: 'micro' } }),
-    ),
-  );
-  assert.ok(changed.includes('Start tier   at micro ▾ ● default low'));
-  const overridden = unboxed(screen(policy({ routingMode: { mode: 'cost', source: 'session' } })));
-  assert.ok(overridden.includes('             this session runs cost (session)'));
-  assert.ok(changed.includes('Going down   after 3 ▾ agreeing turns ● default 2'));
-  const credits = {
-    ...DEFAULTS,
-    models: { ...DEFAULTS.models, opus: { ...DEFAULTS.models.opus, billing: 'credits' } },
-  };
-  assert.ok(unboxed(screen(policy({}, credits))).includes('             on a model that bills credits'));
+test('the Policy tab’s controls call with their values, and Credits says when a model bills them', () => {
+  const policy = (config = DEFAULTS, paneActions = quiet) =>
+    renderPanel(ELEMENTS, config, view({ tab: 'policy' }), null, paneActions);
+  const opus = { ...DEFAULTS.models.opus, billing: 'credits' };
+  const credits = { ...DEFAULTS, models: { ...DEFAULTS.models, opus } };
+  assert.ok(unboxed(screen(policy(credits))).includes('             on a model that bills credits'));
   const { calls, actions: recorded } = recorder();
-  const found = (key) => controls(policy({}, DEFAULTS, recorded)).find((c) => c.key === key);
+  const found = (key) => controls(policy(DEFAULTS, recorded)).find((c) => c.key === key);
+  found('routing-mode').onSelect('cost');
   found('baseline').onSelect('medium');
   found('horizon').onSelect('10');
   found('activityMass').onSelect('0.8');
   found('reset-policy').onPress();
   assert.deepEqual(calls, [
+    ['routingMode', 'cost'],
     ['baseline', 'medium'],
     ['tune', 'horizon', 10],
     ['tune', 'activityMass', 0.8],
@@ -601,7 +363,7 @@ const ACROSS_LINES = [
   BACK_UP_LINE,
   'Misses             code → read ×3 · ops → code ×1',
 ];
-test('the Now tab keeps Claude’s readings on one line, and details show them with the trend and the estimates', () => {
+test('the Now tab keeps Claude’s readings on one line, and details show them with the estimates', () => {
   const comparison = { incumbent: 'low', candidate: 'high', minUsd: -0.0123, maxUsd: 0.5, paybackTurns: 3 };
   const props = {
     comparison,
@@ -627,26 +389,6 @@ test('the Now tab keeps Claude’s readings on one line, and details show them w
     .find((c) => c.key === 'usage-detail')
     .onPress();
   assert.deepEqual(calls, [['usageDetail']]);
-  const nodes = [];
-  (function walk(node) {
-    if (node?.type === 'Text') nodes.push(node.props);
-    if (Array.isArray(node?.props?.children)) node.props.children.forEach(walk);
-  })(tree);
-  const trend = nodes.findIndex((n) => n.children === '▁');
-  assert.deepEqual(
-    nodes.slice(trend, trend + 3).map((n) => [n.children, n.color ?? null]),
-    [
-      ['▁', TIER_COLOR.low],
-      ['█', TIER_COLOR.high],
-      ['  1.0K … 5.0K', null],
-    ],
-  );
-});
-
-test('the Usage tab shows no plan quota and no Claude readings: the status line and the Now tab have them', () => {
-  const usage = { rateLimits: [{ kind: 'five_hour', percentUsed: 48 }], cost: { usd: 18.003 } };
-  const lines = screen(renderPanel(ELEMENTS, DEFAULTS, view({ tab: 'usage' }), usage, quiet));
-  assert.ok(!lines.some((line) => /PLAN QUOTA|five hour|CLAUDE READINGS|\$18\.003/.test(line)));
 });
 
 // The wide layout's lines: a pane under 80 columns, or one with no width, puts each classifier on two lines.
@@ -659,31 +401,42 @@ const acrossLines = (lines, count) => {
   return at < 0 ? [] : lines.slice(at, at + count);
 };
 
-for (const [name, activityStore, expected] of [
-  ['counts from earlier sessions', STORE, ACROSS_LINES],
-  ['nothing recorded', null, []],
-  ['a corrupted store', 'garbage', []],
-  [
-    'few labelled turns',
-    { ...STORE, confusion: { debug: { code: 2, talk: 1 } } },
-    [
-      'ACROSS SESSIONS · 3 turns since the last reset',
-      'Label fits tools   ███████░░░  67%  2 of 3 · too few to judge',
-      BACK_UP_LINE,
-      'Misses             debug → talk ×1',
-    ],
-  ],
-  [
-    'labelled turns that name no activity',
-    { ...STORE, confusion: { uncertain: { talk: 1 } } },
-    ['ACROSS SESSIONS · 1 turn since the last reset', BACK_UP_LINE],
-  ],
-  ['a store saved with the retired shadow readout', { ...STORE, shadow: { differs: 6, turns: 18 } }, ACROSS_LINES],
-])
-  test(`the Classifier tab across sessions with ${name}`, () => {
-    const lines = classifierLines({ activityStore, activityMetrics: expected.length ? METRICS : null });
-    assert.deepEqual(acrossLines(lines, expected.length || 1), expected);
+test('the Classifier tab shows the counts across sessions that the store holds', () => {
+  const moved = (moves, escalated, overridden, interrupted) => ({
+    ...METRICS,
+    afterDown: { moves, escalated, overridden, interrupted },
   });
+  const few = [
+    'ACROSS SESSIONS · 3 turns since the last reset',
+    'Label fits tools   ███████░░░  67%  2 of 3 · too few to judge',
+    BACK_UP_LINE,
+    'Misses             debug → talk ×1',
+  ];
+  const outcomes = 'Cheaper → back up  █░░░░░░░░░   8%  3 of 40 cheaper moves · 2 by you · 1 interrupted';
+  const none = 'Cheaper → back up  ░░░░░░░░░░   0%  0 of 12 cheaper moves';
+  const shown = {};
+  const expected = {};
+  for (const [name, activityStore, activityMetrics, lines] of [
+    ['counts from earlier sessions', STORE, METRICS, ACROSS_LINES],
+    ['nothing recorded', null, null, []],
+    ['a corrupted store', 'garbage', null, []],
+    ['few labelled turns', { ...STORE, confusion: { debug: { code: 2, talk: 1 } } }, METRICS, few],
+    [
+      'labelled turns that name no activity',
+      { ...STORE, confusion: { uncertain: { talk: 1 } } },
+      METRICS,
+      ['ACROSS SESSIONS · 1 turn since the last reset', BACK_UP_LINE],
+    ],
+    ['the retired shadow readout', { ...STORE, shadow: { differs: 6, turns: 18 } }, METRICS, ACROSS_LINES],
+    ['cheaper moves alone', null, moved(40, 1, 2, 1), ['ACROSS SESSIONS', outcomes]],
+    ['a share of nothing', STORE, moved(12, 0, 0, 0), [...ACROSS_LINES.slice(0, 2), none, ACROSS_LINES[3]]],
+    ['no cheaper move', STORE, null, [...ACROSS_LINES.slice(0, 2), ACROSS_LINES[3]]],
+  ]) {
+    shown[name] = acrossLines(classifierLines({ activityStore, activityMetrics }), lines.length || 1);
+    expected[name] = lines;
+  }
+  assert.deepEqual(shown, expected);
+});
 
 // A store of `total` labelled turns, `matched` of which fit their tools.
 const fitStore = (matched, total) => ({ ...STORE, confusion: { code: { code: matched, read: total - matched } } });
@@ -695,67 +448,55 @@ const verdict = (label, props) => {
   return { color: filled?.props.color ?? null, line: texts(row).join('') };
 };
 
-for (const [matched, total, tone, shown, doubt] of [
-  [10, 10, 'success', '100%', false],
-  [16, 20, 'success', '80%', false],
-  [79, 100, 'warning', '79%', false],
-  [12, 20, 'warning', '60%', false],
-  [59, 100, 'danger', '59%', false],
-  // Rounding would carry these over a bound the share has not reached.
-  [43, 54, 'warning', '79%', false],
-  [31, 52, 'danger', '59%', false],
-  [9, 9, 'muted', '100%', true],
-  [1, 9, 'muted', '11%', true],
-])
-  test(`the fit of ${matched} in ${total} turns is judged ${tone}`, () => {
-    const { color, line } = verdict('Label fits tools', { activityStore: fitStore(matched, total) });
-    assert.equal(color, toneColor(tone, 'terminal'));
-    assert.ok(line.includes(`${shown}  ${matched} of ${total}`), line);
-    assert.equal(line.endsWith(' · too few to judge'), doubt, line);
-  });
-
-for (const [escalations, moves, tone, shown, doubt] of [
-  [1, 10, 'success', '10%', false],
-  [11, 100, 'warning', '11%', false],
-  [5, 20, 'warning', '25%', false],
-  [26, 100, 'danger', '26%', false],
-  // Rounding would carry these under a bound the share is over.
-  [5, 48, 'warning', '11%', false],
-  [14, 55, 'danger', '26%', false],
-  [9, 9, 'muted', '100%', true],
-  [1, 1, 'muted', '100%', true],
-])
-  test(`${escalations} escalations in ${moves} cheaper moves are judged ${tone}`, () => {
-    const activityMetrics = { ...METRICS, afterDown: { moves, escalated: escalations, overridden: 0, interrupted: 0 } };
-    const { color, line } = verdict('Cheaper → back up', { activityStore: STORE, activityMetrics });
-    assert.equal(color, toneColor(tone, 'terminal'));
-    assert.ok(line.includes(`${shown}  ${escalations} of ${moves} cheaper move`), line);
-    assert.equal(line.endsWith(' · too few to judge'), doubt, line);
-  });
-
-test('cheaper moves alone show Across sessions without the labelled-turn hint', () => {
-  const activityMetrics = { ...METRICS, afterDown: { moves: 40, escalated: 1, overridden: 2, interrupted: 1 } };
-  const lines = classifierLines({ activityStore: null, activityMetrics });
-  assert.deepEqual(acrossLines(lines, 2), [
-    'ACROSS SESSIONS',
-    'Cheaper → back up  █░░░░░░░░░   8%  3 of 40 cheaper moves · 2 by you · 1 interrupted',
-  ]);
-});
-
-test('a share of nothing draws an empty bar, and no cheaper move draws no back-up row', () => {
-  const none = { ...METRICS, afterDown: { moves: 12, escalated: 0, overridden: 0, interrupted: 0 } };
-  const lines = classifierLines({ activityStore: STORE, activityMetrics: none });
-  assert.ok(lines.includes('Cheaper → back up  ░░░░░░░░░░   0%  0 of 12 cheaper moves'), lines.join('\n'));
-  const unmoved = classifierLines({ activityStore: STORE, activityMetrics: null });
-  assert.ok(!unmoved.some((line) => line.startsWith('Cheaper')));
-});
-
-test('a narrow pane puts a bar’s note under it', () => {
-  const props = view({ tab: 'classifier', activityStore: STORE });
-  const lines = screen(renderPanel(ELEMENTS, DEFAULTS, props, null, quiet, { columns: 40 }));
-  const at = lines.indexOf('Label fits tools   ████████░░  80%');
-  assert.ok(at >= 0, lines.join('\n'));
-  assert.equal(lines[at + 1], '                   16 of 20');
+// The last two rows of each table: rounding would carry them over, or under, a bound the share has not reached.
+test('the fit and the escalation shares are judged by their bounds, and doubted under ten', () => {
+  const shown = {};
+  const expected = {};
+  const row = (name, label, props, tone, text, doubt) => {
+    const { color, line } = verdict(label, props);
+    shown[name] = [color, line.includes(text), line.endsWith(' · too few to judge')];
+    expected[name] = [toneColor(tone, 'terminal'), true, doubt];
+  };
+  for (const [matched, total, tone, share, doubt] of [
+    [10, 10, 'success', '100%', false],
+    [16, 20, 'success', '80%', false],
+    [79, 100, 'warning', '79%', false],
+    [12, 20, 'warning', '60%', false],
+    [59, 100, 'danger', '59%', false],
+    [43, 54, 'warning', '79%', false],
+    [31, 52, 'danger', '59%', false],
+    [9, 9, 'muted', '100%', true],
+    [1, 9, 'muted', '11%', true],
+  ])
+    row(
+      `fit ${matched}/${total}`,
+      'Label fits tools',
+      { activityStore: fitStore(matched, total) },
+      tone,
+      `${share}  ${matched} of ${total}`,
+      doubt,
+    );
+  for (const [escalated, moves, tone, share, doubt] of [
+    [1, 10, 'success', '10%', false],
+    [11, 100, 'warning', '11%', false],
+    [5, 20, 'warning', '25%', false],
+    [26, 100, 'danger', '26%', false],
+    [5, 48, 'warning', '11%', false],
+    [14, 55, 'danger', '26%', false],
+    [9, 9, 'muted', '100%', true],
+    [1, 1, 'muted', '100%', true],
+  ]) {
+    const activityMetrics = { ...METRICS, afterDown: { moves, escalated, overridden: 0, interrupted: 0 } };
+    row(
+      `back up ${escalated}/${moves}`,
+      'Cheaper → back up',
+      { activityStore: STORE, activityMetrics },
+      tone,
+      `${share}  ${escalated} of ${moves} cheaper move`,
+      doubt,
+    );
+  }
+  assert.deepEqual(shown, expected);
 });
 
 test('a note under its bar breaks between its parts, and inside one only where the part is wider than the pane', () => {
@@ -799,13 +540,6 @@ test('the deadline line compares the active classifier’s wait with its deadlin
   assert.equal(deadline({ activityMetrics: METRICS }, config), 'Deadline    1500 ▾      no wait measured yet');
 });
 
-test('a classifier on this machine says so where the prompt goes', () => {
-  const lines = classifierLines({}, { ...DEFAULTS, classifier: 'ollama' });
-  assert.ok(lines.some((line) => /^\[ ◉ Ollama\s+\] this machine/.test(line)));
-  assert.ok(lines.includes('Sends       prompt + 6 recent turns → this machine'));
-  assert.ok(lines.includes('Health      not paused · 0 recent failures'));
-});
-
 test('where the prompt goes names the host the request reaches', () => {
   const at = (endpoint) => {
     const ollama = { ...DEFAULTS.classifiers.ollama, endpoint };
@@ -836,66 +570,24 @@ test('this session’s tool agreement has its own block until there are counts a
   assert.ok(across.includes('Label fits tools   ████████░░  80%  16 of 20 · this session 86%'), across.join('\n'));
 });
 
-const HOUR = 3_600_000;
-const ROUTES_NOW = Date.parse('2026-11-19T10:00:00Z');
-const GLM = {
-  id: 'glm-5.4[1m]',
-  input: 1,
-  output: 2,
-  cacheRead: 0.1,
-  contextWindow: 1_000_000,
-  billing: 'credits',
-  efforts: ['high', 'max'],
-  account: 'zai',
-};
-const CHAINED = loadConfig({
-  userFile: { models: { glm: GLM }, fallbacks: { opus: ['glm@max', 'sonnet'], sonnet: ['glm@high'] } },
-});
-const planHeld = {
-  kind: 'window',
-  window: 'five_hour',
-  error: 'rate_limit',
-  since: ROUTES_NOW,
-  until: ROUTES_NOW + 3 * HOUR,
-  streak: 1,
-};
+const ROUTES_NOW = PLAN_HELD.since;
+
 const fallbackLines = (config, props = {}, columns = 80) => {
   const lines = unboxed(screen(routesTab(config, null, props, quiet, { columns, now: ROUTES_NOW })));
   const at = lines.findIndex((line) => line.startsWith('FALLBACKS'));
   return at < 0 ? [] : lines.slice(at, lines.indexOf('', at));
 };
 
-test('the Routes tab lists each chain read-only under the editor, a model that is not held ready', () => {
-  assert.deepEqual(fallbackLines(CHAINED), [
-    'FALLBACKS  read-only · router.json → fallbacks',
-    '  opus      ready',
-    '            1 glm·max   2 sonnet',
-    '  sonnet    ready',
-    '            1 glm·high',
-  ]);
+test('the Routes tab offers no control over the chains, and draws none where there is none', () => {
   assert.deepEqual(fallbackLines(DEFAULTS), []);
+  assert.equal(fallbackLines(CHAINED)[0], 'FALLBACKS  read-only · router.json → fallbacks');
   const tree = routesTab(CHAINED, null, {}, quiet, { columns: 80, now: ROUTES_NOW });
   assert.ok(!controls(tree).some((c) => /fallback|chain/i.test(`${c.key} ${c.label ?? ''}`)));
 });
 
-test('a held model shows its cause and end, a held target ✕, and the target standing in ◀ runs', () => {
-  const holds = { accounts: { plan: planHeld }, models: {} };
-  const back = new Date(ROUTES_NOW + 3 * HOUR).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  assert.deepEqual(
-    fallbackLines(CHAINED, { holds, reason: 'model-held', fallback: { from: 'opus', step: 1, of: 2 } }),
-    [
-      'FALLBACKS  read-only · router.json → fallbacks',
-      `  opus      held · 5h limit · back ${back}`,
-      '            1 glm·max ◀ runs   2 sonnet ✕',
-      `  sonnet    held · 5h limit · back ${back}`,
-      '            1 glm·high',
-    ],
-  );
-});
-
 test('with every target held the status says so, and a held target of another account is marked', () => {
   const zai = { kind: 'balance', error: 'billing_error', since: ROUTES_NOW, until: null, streak: 1 };
-  const holds = { accounts: { plan: planHeld, zai }, models: {} };
+  const holds = { accounts: { plan: PLAN_HELD, zai }, models: {} };
   const lines = fallbackLines(CHAINED, { holds });
   assert.match(lines[1] ?? '', /^ {2}opus {6}held · 5h limit · back \d\d:\d\d · every target held$/);
   assert.equal(lines[2], '            1 glm·max ✕   2 sonnet ✕');
@@ -908,15 +600,10 @@ test('a model key wider than the FALLBACKS column is cut with an ellipsis and ke
   assert.match(row, /^ {2}a-very-l… ready$/);
 });
 
-test('the FALLBACKS lines fit a 60 column pane', () => {
-  const holds = { accounts: { plan: planHeld }, models: {} };
-  for (const line of fallbackLines(CHAINED, { holds }, 60)) assert.ok(line.length <= 60, line);
-});
-
 test('a held model’s cells in the grid get ↷, those that only run the tier’s model do not, and the legend says it', () => {
   const holds = {
     accounts: {},
-    models: { 'claude-opus-5-6': { ...planHeld, kind: 'availability', error: 'overloaded' } },
+    models: { 'claude-opus-5-6': { ...PLAN_HELD, kind: 'availability', error: 'overloaded' } },
   };
   const lines = screen(routesTab(CHAINED, null, { holds }, quiet, { columns: 100, now: ROUTES_NOW }));
   const row = lines.find((line) => line.startsWith('every turn')) ?? '';

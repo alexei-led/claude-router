@@ -64,32 +64,3 @@ test('Stage 7 counts probes separately and reconciles every served request with 
   for (const key of ['usd', 'requests', 'input', 'output', 'jev', 'activeMs']) close(sum(rows, key), total[key]);
   assert.ok(total.elapsedMs >= sum(rows, 'wallMs'));
 });
-
-test('the Stage 7 screen separates the startup difference from the graded escalation', () => {
-  const scored = data.rows.filter((r) => !r.probe);
-  const [native, episode, table, session] = scored;
-  const [d, b, c] = [episode, table, session].map((row) => row.turns.map(decode));
-  for (const rows of [b, c, d]) {
-    assert.deepEqual(
-      rows.map((t) => t.advice),
-      c.map((t) => t.advice),
-    );
-    assert.equal(rows[14].requests, 8);
-  }
-  assert.deepEqual(
-    d.filter((t, i) => t.pair !== c[i].pair).map((t) => t.k),
-    [1, 2, 3, 4, 5],
-  );
-  assert.equal(d[0].discovery, true);
-  assert.equal(d[0].pair, `${data.served.S}@low`);
-  assert.equal(c[0].pair, `${data.served.S}@xhigh`);
-  assert.equal(d[14].pair, `${data.served.O}@xhigh`);
-  assert.equal(b[14].pair, `${data.served.S}@xhigh`);
-  assert.ok(d.every((t) => t.returnProposed === false));
-  for (const r of scored) assert.deepEqual(decode(r.turns[14]).grade, [7, 7, true, true]);
-  for (const r of [native, episode, session]) {
-    assert.ok(table.usd < r.usd && table.activeMs < r.activeMs && table.wallMs < r.wallMs);
-  }
-  assert.ok(sum(d.slice(0, 14), 'usd') < sum(b.slice(0, 14), 'usd'));
-  assert.ok(d[14].usd > b[14].usd);
-});

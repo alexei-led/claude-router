@@ -4,83 +4,92 @@ import { buildRequest } from '../lib/classifier-apis.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { CLIP_MARKER, clip } from '../lib/facts.mjs';
 import { redactSecrets } from '../lib/redact.mjs';
+import { eachRow } from './table.mjs';
 
-for (const [name, token] of [
-  ['an Anthropic token', `sk-ant-api03-${'x'.repeat(90)}`],
-  ['an OpenAI token', `sk-proj-${'x'.repeat(48)}`],
-  ['an OpenAI legacy token', `sk-${'x'.repeat(48)}`],
-  ['a GitHub personal token', `ghp_${'x'.repeat(36)}`],
-  ['a GitHub OAuth token', `gho_${'x'.repeat(36)}`],
-  ['a GitHub fine-grained token', `github_pat_${'x'.repeat(82)}`],
-  ['a GitLab token', `glpat-${'x'.repeat(20)}`],
-  ['a Slack token', `xoxb-${'0'.repeat(10)}-${'0'.repeat(10)}-${'x'.repeat(24)}`],
-  ['an AWS access key ID', `AKIA${'X'.repeat(16)}`],
-  ['a Google API key', `AIza${'x'.repeat(35)}`],
-  ['a GitHub app installation token', `ghs_${'x'.repeat(36)}`],
-  ['a GitHub user-to-server token', `ghu_${'x'.repeat(36)}`],
-  ['a GitHub refresh token', `ghr_${'x'.repeat(36)}`],
-  ['a Stripe live secret key', `sk_live_${'x'.repeat(24)}`],
-  ['a Stripe restricted key', `rk_live_${'x'.repeat(24)}`],
-  ['an npm token', `npm_${'x'.repeat(36)}`],
-  ['an AWS temporary access key ID', `ASIA${'X'.repeat(16)}`],
-  ['a JSON web token', `eyJ${'x'.repeat(20)}.eyJ${'y'.repeat(20)}.${'z'.repeat(20)}`],
-]) {
-  test(`redacts ${name} without consuming punctuation`, () => {
-    assert.equal(redactSecrets(`Check (${token}), then retry.`), 'Check ([redacted]), then retry.');
-  });
-}
+test('each token format is redacted without consuming punctuation', async () =>
+  eachRow(
+    [
+      ['an Anthropic token', `sk-ant-api03-${'x'.repeat(90)}`],
+      ['an OpenAI token', `sk-proj-${'x'.repeat(48)}`],
+      ['an OpenAI legacy token', `sk-${'x'.repeat(48)}`],
+      ['a GitHub personal token', `ghp_${'x'.repeat(36)}`],
+      ['a GitHub OAuth token', `gho_${'x'.repeat(36)}`],
+      ['a GitHub fine-grained token', `github_pat_${'x'.repeat(82)}`],
+      ['a GitLab token', `glpat-${'x'.repeat(20)}`],
+      ['a Slack token', `xoxb-${'0'.repeat(10)}-${'0'.repeat(10)}-${'x'.repeat(24)}`],
+      ['an AWS access key ID', `AKIA${'X'.repeat(16)}`],
+      ['a Google API key', `AIza${'x'.repeat(35)}`],
+      ['a GitHub app installation token', `ghs_${'x'.repeat(36)}`],
+      ['a GitHub user-to-server token', `ghu_${'x'.repeat(36)}`],
+      ['a GitHub refresh token', `ghr_${'x'.repeat(36)}`],
+      ['a Stripe live secret key', `sk_live_${'x'.repeat(24)}`],
+      ['a Stripe restricted key', `rk_live_${'x'.repeat(24)}`],
+      ['an npm token', `npm_${'x'.repeat(36)}`],
+      ['an AWS temporary access key ID', `ASIA${'X'.repeat(16)}`],
+      ['a JSON web token', `eyJ${'x'.repeat(20)}.eyJ${'y'.repeat(20)}.${'z'.repeat(20)}`],
+    ],
+    ([name]) => `redacts ${name} without consuming punctuation`,
+    async ([, token]) => {
+      assert.equal(redactSecrets(`Check (${token}), then retry.`), 'Check ([redacted]), then retry.');
+    },
+  ));
 
-for (const [input, expected] of [
-  [
-    '{"client-certificate-data":"QQ==","header":"Bearer 0123456789abcdef"}',
-    '{"client-certificate-data":[redacted],"header":"Bearer [redacted]"}',
-  ],
-  ['client-key-data: >-\n  LS0tsynthetic\nname: a', 'client-key-data: [redacted]\nname: a'],
-  ['Authorization: Basic fake-fixture\r\nAccept: text/plain', 'Authorization: [redacted]\r\nAccept: text/plain'],
-  ['{"Authorization": "Basic dXNlcjpwYXNz"}', '{"Authorization": [redacted]'],
-  ["{'Authorization': 'Token abc'}", "{'Authorization': [redacted]"],
-  ["headers: { Authorization: 'Basic ' + btoa('user:fake-value') }", 'headers: { Authorization: [redacted]'],
-  ['Authorization: "Bearer " + fakeToken', 'Authorization: [redacted]'],
-  ['Try "Bearer fake-fixture-value==".', 'Try "Bearer [redacted]".'],
-  ['Try Bearer fake-example-000.', 'Try Bearer [redacted].'],
-  ['Try Bearer head..fake-fixture.payload.tag.', 'Try Bearer [redacted].'],
-  ['- POSTGRES_PASSWORD=fake-value', '- POSTGRES_PASSWORD=[redacted]'],
-  ["* 'clientSecret': 'abc'", "* 'clientSecret': [redacted]"],
-  ['"api_key": "abc"', '"api_key": [redacted]'],
-  ['const API_KEY = "abc"', 'const API_KEY = [redacted]'],
-  ['let ACCESS_TOKEN = "abc"', 'let ACCESS_TOKEN = [redacted]'],
-  ['var CLIENT_SECRET = "abc"', 'var CLIENT_SECRET = [redacted]'],
-  ['ENV API_KEY=abc', 'ENV API_KEY=[redacted]'],
-  ['apiKey: abc', 'apiKey: [redacted]'],
-  [`run-eyJ${'x'.repeat(20)}.eyJ${'y'.repeat(20)}.${'z'.repeat(20)}`, 'run-[redacted]'],
-  ['db.password=abc', 'db.password=[redacted]'],
-  ['db-password=abc', 'db-password=[redacted]'],
-  ['Password: reset emails fail', 'Password: [redacted]'],
-  ['APIKEY=abc', 'APIKEY=[redacted]'],
-  ['authtoken=abc', 'authtoken=[redacted]'],
-  ['clientsecret: abc', 'clientsecret: [redacted]'],
-  ['dbpassword=abc', 'dbpassword=[redacted]'],
-  ['apikey: abc', 'apikey: [redacted]'],
-  ['secretkey=abc', 'secretkey=[redacted]'],
-  ['privatekey=abc', 'privatekey=[redacted]'],
-  ['accesskey=abc', 'accesskey=[redacted]'],
-  ['myapikey=abc', 'myapikey=[redacted]'],
-  ['dbaccesskey: abc', 'dbaccesskey: [redacted]'],
-  ['appsecretkey=abc', 'appsecretkey=[redacted]'],
-  ['sshprivatekey=abc', 'sshprivatekey=[redacted]'],
-  ['export EXAMPLE_KEY="not a real key"', 'export EXAMPLE_KEY=[redacted]'],
-  ['  example_Token: nope', '  example_Token: [redacted]'],
-  ['EXAMPLE_SECRET=nope', 'EXAMPLE_SECRET=[redacted]'],
-  ['PASSWORD=nope', 'PASSWORD=[redacted]'],
-  ['EXAMPLE_CREDENTIALS: nope', 'EXAMPLE_CREDENTIALS: [redacted]'],
-  ['DB_PASSWD=nope', 'DB_PASSWD=[redacted]'],
-  ['Connect to postgres://app:fake-pass@db:5432/app now', 'Connect to postgres://app:[redacted]@db:5432/app now'],
-  ['git clone https://user:fake-token@example.test/r.git', 'git clone https://user:[redacted]@example.test/r.git'],
-]) {
-  test(`redacts the value in ${expected.replace('[redacted]', '…')}`, () => {
-    assert.equal(redactSecrets(input), expected);
-  });
-}
+test('a secret value is redacted and its name kept', async () =>
+  eachRow(
+    [
+      [
+        '{"client-certificate-data":"QQ==","header":"Bearer 0123456789abcdef"}',
+        '{"client-certificate-data":[redacted],"header":"Bearer [redacted]"}',
+      ],
+      ['client-key-data: >-\n  LS0tsynthetic\nname: a', 'client-key-data: [redacted]\nname: a'],
+      ['Authorization: Basic fake-fixture\r\nAccept: text/plain', 'Authorization: [redacted]\r\nAccept: text/plain'],
+      ['{"Authorization": "Basic dXNlcjpwYXNz"}', '{"Authorization": [redacted]'],
+      ["{'Authorization': 'Token abc'}", "{'Authorization': [redacted]"],
+      ["headers: { Authorization: 'Basic ' + btoa('user:fake-value') }", 'headers: { Authorization: [redacted]'],
+      ['Authorization: "Bearer " + fakeToken', 'Authorization: [redacted]'],
+      ['Try "Bearer fake-fixture-value==".', 'Try "Bearer [redacted]".'],
+      ['Try Bearer fake-example-000.', 'Try Bearer [redacted].'],
+      ['Try Bearer head..fake-fixture.payload.tag.', 'Try Bearer [redacted].'],
+      ['- POSTGRES_PASSWORD=fake-value', '- POSTGRES_PASSWORD=[redacted]'],
+      ["* 'clientSecret': 'abc'", "* 'clientSecret': [redacted]"],
+      ['"api_key": "abc"', '"api_key": [redacted]'],
+      ['const API_KEY = "abc"', 'const API_KEY = [redacted]'],
+      ['let ACCESS_TOKEN = "abc"', 'let ACCESS_TOKEN = [redacted]'],
+      ['var CLIENT_SECRET = "abc"', 'var CLIENT_SECRET = [redacted]'],
+      ['ENV API_KEY=abc', 'ENV API_KEY=[redacted]'],
+      ['apiKey: abc', 'apiKey: [redacted]'],
+      [`run-eyJ${'x'.repeat(20)}.eyJ${'y'.repeat(20)}.${'z'.repeat(20)}`, 'run-[redacted]'],
+      ['db.password=abc', 'db.password=[redacted]'],
+      ['db-password=abc', 'db-password=[redacted]'],
+      ['Password: reset emails fail', 'Password: [redacted]'],
+      ['APIKEY=abc', 'APIKEY=[redacted]'],
+      ['authtoken=abc', 'authtoken=[redacted]'],
+      ['clientsecret: abc', 'clientsecret: [redacted]'],
+      ['dbpassword=abc', 'dbpassword=[redacted]'],
+      ['apikey: abc', 'apikey: [redacted]'],
+      ['secretkey=abc', 'secretkey=[redacted]'],
+      ['privatekey=abc', 'privatekey=[redacted]'],
+      ['accesskey=abc', 'accesskey=[redacted]'],
+      ['myapikey=abc', 'myapikey=[redacted]'],
+      ['dbaccesskey: abc', 'dbaccesskey: [redacted]'],
+      ['appsecretkey=abc', 'appsecretkey=[redacted]'],
+      ['sshprivatekey=abc', 'sshprivatekey=[redacted]'],
+      ['SSHKEY=abc', 'SSHKEY=[redacted]'],
+      ['accountKey=abc', 'accountKey=[redacted]'],
+      ['export EXAMPLE_KEY="not a real key"', 'export EXAMPLE_KEY=[redacted]'],
+      ['  example_Token: nope', '  example_Token: [redacted]'],
+      ['EXAMPLE_SECRET=nope', 'EXAMPLE_SECRET=[redacted]'],
+      ['PASSWORD=nope', 'PASSWORD=[redacted]'],
+      ['EXAMPLE_CREDENTIALS: nope', 'EXAMPLE_CREDENTIALS: [redacted]'],
+      ['DB_PASSWD=nope', 'DB_PASSWD=[redacted]'],
+      ['Connect to postgres://app:fake-pass@db:5432/app now', 'Connect to postgres://app:[redacted]@db:5432/app now'],
+      ['git clone https://user:fake-token@example.test/r.git', 'git clone https://user:[redacted]@example.test/r.git'],
+    ],
+    ([, expected]) => `redacts the value in ${expected.replace('[redacted]', '…')}`,
+    async ([input, expected]) => {
+      assert.equal(redactSecrets(input), expected);
+    },
+  ));
 
 const begin = '-----BEGIN OPENSSH PRIVATE KEY-----';
 const end = '-----END OPENSSH PRIVATE KEY-----';

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { replayAuto, replayTable } from '../lib/replay.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const MODELS = {
   haiku: { capability: { low: 0, medium: 0.5, high: 1, xhigh: 1.5, max: 1.5 } },
@@ -115,39 +116,42 @@ test('an observed route switch records the branch prefix beyond the first prompt
   assert.equal(replayAuto(record, table.rows).at(-1).generation, 1);
 });
 
-for (const replace of [false, true]) {
-  test(`Auto rechecks the cold-write cap and votes on history replacement (replace=${replace})`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(
-      CONFIG,
-      JSON.stringify({
-        routingEngine: 'auto',
-        activityRouting: 'off',
-        models: {
-          opus: { billing: 'credits', input: 1, capability: { xhigh: 3 } },
-          haiku: { capability: { medium: 1 } },
-        },
-        policy: { reviewEveryRequests: 0, cashCapUsd: 0.1 },
-      }),
-    );
-    h.settings({ availableModels: ['opus', 'haiku'] });
-    answering(h, jevResponse('high', { high: 1 }));
-    await h.event('session.start', { cwd: '/fixture' });
-    let messages = [user('A')];
-    h.messages(async () => messages);
-    await h.event('turn.start', { turnId: 'first', text: 'A' });
-    await drain(h.step({ ...step, turnId: 'first' }));
-    await h.event('turn.complete', { turnId: 'first' });
-    assert.equal(h.requests[0].model, 'claude-opus-5-6');
-    const generation = h.loop().generation;
-    h.usage({ context: { tokens: 200000, breakdown: { totalTokens: 200000 } }, rateLimits: [] });
-    messages = [user(replace ? 'B' : 'A'), assistant('reply'), user('Next')];
-    await h.event('turn.start', { turnId: 'next', text: 'Next' });
-    await drain(h.step({ ...step, turnId: 'next', messageCount: messages.length }));
-    assert.equal(h.requests[1].model, replace ? step.model : 'claude-opus-5-6');
-    assert.equal(h.loop().decision.auto.outcome, replace ? 'cash-capped' : 'meets-demand');
-    assert.equal(h.loop().generation, generation + Number(replace));
-    assert.deepEqual(h.loop().auto.state.votes, replace ? [3] : [3, 3]);
-    assert.equal(h.loop().hasRoutedDecision, true);
-  });
-}
+test('Auto rechecks the cold-write cap and votes on history replacement', async () =>
+  eachRow(
+    [false, true],
+    (replace) => `Auto rechecks the cold-write cap and votes on history replacement (replace=${replace})`,
+    async (replace) => {
+      const h = harness(JEV_KEY);
+      h.files.set(
+        CONFIG,
+        JSON.stringify({
+          routingEngine: 'auto',
+          activityRouting: 'off',
+          models: {
+            opus: { billing: 'credits', input: 1, capability: { xhigh: 3 } },
+            haiku: { capability: { medium: 1 } },
+          },
+          policy: { reviewEveryRequests: 0, cashCapUsd: 0.1 },
+        }),
+      );
+      h.settings({ availableModels: ['opus', 'haiku'] });
+      answering(h, jevResponse('high', { high: 1 }));
+      await h.event('session.start', { cwd: '/fixture' });
+      let messages = [user('A')];
+      h.messages(async () => messages);
+      await h.event('turn.start', { turnId: 'first', text: 'A' });
+      await drain(h.step({ ...step, turnId: 'first' }));
+      await h.event('turn.complete', { turnId: 'first' });
+      assert.equal(h.requests[0].model, 'claude-opus-5-6');
+      const generation = h.loop().generation;
+      h.usage({ context: { tokens: 200000, breakdown: { totalTokens: 200000 } }, rateLimits: [] });
+      messages = [user(replace ? 'B' : 'A'), assistant('reply'), user('Next')];
+      await h.event('turn.start', { turnId: 'next', text: 'Next' });
+      await drain(h.step({ ...step, turnId: 'next', messageCount: messages.length }));
+      assert.equal(h.requests[1].model, replace ? step.model : 'claude-opus-5-6');
+      assert.equal(h.loop().decision.auto.outcome, replace ? 'cash-capped' : 'meets-demand');
+      assert.equal(h.loop().generation, generation + Number(replace));
+      assert.deepEqual(h.loop().auto.state.votes, replace ? [3] : [3, 3]);
+      assert.equal(h.loop().hasRoutedDecision, true);
+    },
+  ));

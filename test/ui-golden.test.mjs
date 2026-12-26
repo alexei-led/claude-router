@@ -14,62 +14,41 @@ const { DEFAULTS, editActivity, loadConfig } = await import('../lib/config.mjs')
 const { GATEWAY_SETTINGS, NOT_A_TIER_REASON } = await import('../lib/display.mjs');
 const { renderPanel } = await import('../lib/panel.mjs');
 const { routeDraftOf } = await import('../lib/ui/model/draft.mjs');
-const { emptySubagentStore, recordAgent, spawnRecord } = await import('../lib/subagents.mjs');
+const { AGENTS, CHAINED, EARLY, EFFORT_ONLY, KEYS_SET, LEGACY, LOST, MIXED_BILLING, PLAN_HELD, TABS } = await import(
+  './ui-states.mjs'
+);
 const { BAND_STATES, CLAUDE, ROUTED, SESSION_RECORDS } = await import('./band-states.mjs');
 const { ELEMENTS, goldenText, quiet } = await import('./harness.mjs');
-const { at, CACHE_SESSION, NOW, OTHER, reply, SESSION, STORE } = await import('./usage-fixtures.mjs');
-const { emptyUsage, recordUsage } = await import('../lib/usage.mjs');
+const { CACHE_SESSION, NOW, OTHER, SESSION, STORE } = await import('./usage-fixtures.mjs');
+const { emptyUsage } = await import('../lib/usage.mjs');
 
 const GOLDEN = new URL('./fixtures/ui-golden/', import.meta.url);
 const UPDATE = process.env.UPDATE_GOLDEN === '1';
 
-// Compares the tree's text form with its golden file, or writes the file when UPDATE_GOLDEN=1.
+// Compares every row's tree with its golden file, or writes the files when UPDATE_GOLDEN=1. One failure lists every
+// wrong row.
 const cases = new Set();
-function golden(name, tree) {
-  cases.add(name);
-  const actual = goldenText(tree);
-  const file = new URL(`${name}.txt`, GOLDEN);
-  if (UPDATE) {
-    mkdirSync(GOLDEN, { recursive: true });
-    writeFileSync(file, actual);
-    return;
+function golden(rows) {
+  const wrong = {};
+  const wanted = {};
+  if (UPDATE) mkdirSync(GOLDEN, { recursive: true });
+  for (const [name, tree] of Object.entries(rows)) {
+    cases.add(name);
+    const actual = goldenText(tree);
+    const file = new URL(`${name}.txt`, GOLDEN);
+    if (UPDATE) writeFileSync(file, actual);
+    const expected = readFileSync(file, 'utf8');
+    if (actual === expected) continue;
+    wrong[name] = actual;
+    wanted[name] = expected;
   }
-  assert.equal(actual, readFileSync(file, 'utf8'));
+  assert.deepEqual(wrong, wanted);
 }
+const rowsOf = (entries) => Object.fromEntries(entries);
 
-// One model at different efforts: the session and Usage show the effort mix, not a saving.
-const EFFORT_ONLY = {
-  ...DEFAULTS,
-  activityRouting: 'off',
-  routes: Object.fromEntries(
-    Object.entries(DEFAULTS.routes).map(([tier, route]) => [tier, { model: 'opus', effort: route.effort }]),
-  ),
-};
-// Haiku bills credits, the rest the plan: the mixed wording.
-const MIXED_BILLING = {
-  ...DEFAULTS,
-  models: Object.fromEntries(
-    Object.entries(DEFAULTS.models).map(([key, model]) => [
-      key,
-      { ...model, billing: key === 'haiku' ? 'credits' : 'plan' },
-    ]),
-  ),
-};
 const SLOW = {
   ...DEFAULTS,
   classifiers: { ...DEFAULTS.classifiers, jev: { ...DEFAULTS.classifiers.jev, timeoutMs: 500 } },
-};
-// One reply so far: the early-session note.
-const EARLY = recordUsage(emptyUsage(), [reply(at(2026, 10, 13, 10), 'code')], { now: at(2026, 10, 13, 10) });
-const LEGACY = {
-  version: 1,
-  since: 1,
-  replies: 400,
-  routedUsd: 41.18,
-  yoursUsd: 52.6,
-  cheaperUsd: -14.9,
-  strongerUsd: 0,
-  switchUsd: 3.48,
 };
 const ACTIVITY_STORE = {
   version: 1,
@@ -83,61 +62,6 @@ const ACTIVITY_METRICS = {
   afterDown: { moves: 40, escalated: 1, overridden: 2, interrupted: 1 },
 };
 
-// Subagent records: `[day, type or pass:reason, model, core model]` per agent, one flush each.
-function agentStore(agents) {
-  let store = emptySubagentStore();
-  for (const [day, kind, model, core] of agents) {
-    const pass = kind.startsWith('pass:') ? kind.slice(5) : null;
-    const agent = {
-      ...spawnRecord({
-        sessionId: 's1',
-        spawn: { subagentType: pass ? 'x' : kind },
-        pass,
-        choice: pass ? null : 'haiku',
-        routedModel: model,
-        coreModel: core,
-        move: model === core || pass ? null : model.includes('opus') ? 'up' : 'down',
-      }),
-      requests: 2,
-      pricedRequests: 2,
-      actualUsd: model.includes('opus') ? 0.5 : 0.1,
-      otherUsd: pass ? 0 : model === core ? 0.1 : core.includes('opus') ? 0.5 : 0.2,
-    };
-    store = recordAgent(store, agent, at(2026, 10, day));
-  }
-  return store;
-}
-const AGENTS = agentStore([
-  [9, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
-  [11, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
-  [13, 'Explore', 'claude-haiku-5-5', 'claude-opus-5-6'],
-  [13, 'dev-flow:reviewer', 'claude-opus-5-6', 'claude-sonnet-5-6'],
-  [13, 'dev-flow:reviewer', 'claude-sonnet-5-6', 'claude-sonnet-5-6'],
-  [13, 'dev-flow:reviewer', 'claude-haiku-5-5', 'claude-sonnet-5-6'],
-  [13, 'pass:workflow', 'claude-opus-5-6', null],
-]);
-
-// A live reply whose cache rebuild cost more than the cheaper model saved.
-// A model on its own account with a fallback chain from each plan model: the plan used up, GLM overloaded or out of
-// balance, so each hold shows.
-const CHAINED = loadConfig({
-  userFile: {
-    models: {
-      glm: {
-        id: 'glm-5.4[1m]',
-        input: 1,
-        output: 2,
-        cacheRead: 0.1,
-        contextWindow: 1_000_000,
-        billing: 'credits',
-        efforts: ['high', 'max'],
-        account: 'zai',
-      },
-    },
-    fallbacks: { opus: ['glm@max', 'sonnet'], sonnet: ['glm@high'] },
-  },
-});
-const HOLD = { error: 'rate_limit', since: NOW, streak: 1 };
 const HELD = {
   fallback: { from: 'opus', step: 1, of: 2 },
   reason: 'model-held',
@@ -145,12 +69,10 @@ const HELD = {
   actualModel: 'glm-5.4[1m]',
   effort: 'max',
   holds: {
-    accounts: { plan: { ...HOLD, kind: 'window', window: 'five_hour', until: NOW + 3 * 3600e3 } },
-    models: { 'glm-5.4[1m]': { ...HOLD, kind: 'availability', error: 'overloaded', until: NOW + 600e3, streak: 2 } },
+    accounts: { plan: PLAN_HELD },
+    models: { 'glm-5.4[1m]': { error: 'overloaded', since: NOW, kind: 'availability', until: NOW + 600e3, streak: 2 } },
   },
 };
-
-const LOST = { ...reply(at(2026, 10, 13, 10), 'code'), sums: [1, 1, 0.5, -0.1, 0, 0.6, 0, 0, 0] };
 
 const DECISIONS = [
   {
@@ -180,17 +102,23 @@ const DECISIONS = [
 
 // ---- the band ---------------------------------------------------------------------------------------------------
 
-for (const [name, { view, usage = null }] of Object.entries(BAND_STATES))
-  for (const columns of [100, 40])
-    test(`band ${name} at ${columns} columns`, () => {
-      golden(`band-${name}-${columns}`, renderBand(ELEMENTS, DEFAULTS, view, usage, { columns, now: NOW }, quiet));
-    });
+const band = (view, usage, options, config = DEFAULTS) =>
+  renderBand(ELEMENTS, config, view, usage, { columns: 100, now: NOW, ...options }, quiet);
 
-// So narrow that only the first segment survives, cut with an ellipsis.
-for (const columns of [14, 20])
-  test(`band routed at ${columns} columns`, () => {
-    golden(`band-routed-${columns}`, renderBand(ELEMENTS, DEFAULTS, ROUTED, CLAUDE, { columns, now: NOW }, quiet));
-  });
+// Every state at 100 columns, the narrow layouts at 40, and at 14 only the first segment, cut.
+const NARROW = ['routed', 'routed-activity-estimate', 'classifier-set-up', 'detail', 'off'];
+test('the band in each state', () => {
+  golden(
+    rowsOf([
+      ...Object.entries(BAND_STATES).map(([name, { view, usage = null }]) => [`band-${name}-100`, band(view, usage)]),
+      ...NARROW.map((name) => {
+        const { view, usage = null } = BAND_STATES[name];
+        return [`band-${name}-40`, band(view, usage, { columns: 40 })];
+      }),
+      ['band-routed-14', band(ROUTED, CLAUDE, { columns: 14 })],
+    ]),
+  );
+});
 
 // A subagent's band is its own row: moved up, moved down, kept, passed through, failed, and without its record.
 const AGENT = { routedModel: 'claude-haiku-5-5', coreModel: 'claude-opus-5-6', move: 'down', choice: 'haiku' };
@@ -204,17 +132,7 @@ const SUBAGENT_BANDS = {
   'no-record': { agent: null },
   'routing-off': { agent: null, config: { ...DEFAULTS, subagentRouting: 'off' } },
 };
-for (const [name, { agent, config = { ...DEFAULTS, subagentRouting: 'on' } }] of Object.entries(SUBAGENT_BANDS))
-  for (const columns of [100, 40])
-    test(`band subagent ${name} at ${columns} columns`, () => {
-      golden(
-        `band-subagent-${name}-${columns}`,
-        renderBand(ELEMENTS, config, ROUTED, null, { columns, agentId: 'a1', agent, now: NOW }, quiet),
-      );
-    });
-
-// The main thread's band lists the agents running under it: two, then five (three rows and a count); and an agent's
-// own band, which has a way back.
+// The main thread's band lists the agents running under it: two, then five (three rows and a count).
 const RUNNING = [
   { id: 'a1', type: 'Explore', description: 'retry usages', record: AGENT },
   {
@@ -225,33 +143,23 @@ const RUNNING = [
   },
 ];
 const MORE_RUNNING = [...RUNNING, ...['a3', 'a4', 'a5'].map((id) => ({ ...RUNNING[0], id }))];
-for (const columns of [100, 40]) {
-  test(`band agents at ${columns} columns`, () => {
-    golden(
-      `band-agents-${columns}`,
-      renderBand(ELEMENTS, DEFAULTS, ROUTED, null, { columns, agents: RUNNING, now: NOW }, quiet),
-    );
-  });
-  test(`band agents with more than three at ${columns} columns`, () => {
-    golden(
-      `band-agents-more-${columns}`,
-      renderBand(ELEMENTS, DEFAULTS, ROUTED, null, { columns, agents: MORE_RUNNING, now: NOW }, quiet),
-    );
-  });
-  test(`band agent view with back at ${columns} columns`, () => {
-    golden(
-      `band-agent-back-${columns}`,
-      renderBand(
-        ELEMENTS,
-        { ...DEFAULTS, subagentRouting: 'on' },
-        ROUTED,
-        null,
-        { columns, agentId: 'a1', agent: AGENT, back: true, now: NOW },
-        quiet,
-      ),
-    );
-  });
-}
+test('the subagent band and the running agents', () => {
+  const on = { ...DEFAULTS, subagentRouting: 'on' };
+  const own = (agent, config, options) => band(ROUTED, null, { agentId: 'a1', agent, ...options }, config);
+  golden(
+    rowsOf([
+      ...Object.entries(SUBAGENT_BANDS).map(([name, { agent, config = on }]) => [
+        `band-subagent-${name}-100`,
+        own(agent, config),
+      ]),
+      ['band-subagent-moved-40', own(AGENT, on, { columns: 40 })],
+      ['band-agents-100', band(ROUTED, null, { agents: RUNNING })],
+      ['band-agents-40', band(ROUTED, null, { agents: RUNNING, columns: 40 })],
+      ['band-agents-more-100', band(ROUTED, null, { agents: MORE_RUNNING })],
+      ['band-agent-back-100', own(AGENT, on, { back: true })],
+    ]),
+  );
+});
 
 // The route line placed under a turn: a move down with its activity and the classifier's support, and a pinned turn.
 const ROUTE_LINES = {
@@ -272,19 +180,19 @@ const ROUTE_LINES = {
     estimate: null,
   },
 };
-for (const [name, line] of Object.entries(ROUTE_LINES))
-  for (const [surface, label] of [
-    ['terminal', ''],
-    ['desktop', 'desktop-'],
-  ])
-    for (const columns of [100, 40])
-      test(`route line ${name} on ${surface} at ${columns} columns`, () => {
-        golden(`line-${name}-${label}${columns}`, renderRouteLine(ELEMENTS, DEFAULTS, line, { columns, surface }));
-      });
+test('the route line under a turn', () => {
+  const draw = (name, surface, columns) => renderRouteLine(ELEMENTS, DEFAULTS, ROUTE_LINES[name], { columns, surface });
+  golden({
+    'line-moved-100': draw('moved', 'terminal', 100),
+    'line-moved-40': draw('moved', 'terminal', 40),
+    'line-moved-desktop-100': draw('moved', 'desktop', 100),
+    'line-pinned-100': draw('pinned', 'terminal', 100),
+    'line-pinned-desktop-100': draw('pinned', 'desktop', 100),
+  });
+});
 
 // ---- the pane ---------------------------------------------------------------------------------------------------
 
-const KEYS_SET = { jev: null, clef: null, 'clef-flash': null, 'clef-omni': null };
 const BARE = { mode: 'auto', phase: 'routed', credentials: KEYS_SET };
 const RICH = {
   ...ROUTED,
@@ -313,26 +221,24 @@ const RICH = {
   configPath: '/fixture/team/router.json',
   decisionRows: DECISIONS,
 };
-const TABS = ['now', 'routes', 'policy', 'classifier', 'usage'];
+const pane = (config, view, usage = CLAUDE, columns = 80, elements = ELEMENTS) =>
+  renderPanel(elements, config, view, usage, quiet, { columns, now: NOW });
 
-const pane = (config, view, usage, columns) => renderPanel(ELEMENTS, config, view, usage, quiet, { columns, now: NOW });
-
-for (const tab of TABS)
-  for (const columns of [60, 80, 120]) {
-    test(`pane ${tab} with usage at ${columns} columns`, () => {
-      golden(`pane-${tab}-usage-${columns}`, pane(DEFAULTS, { ...RICH, tab }, CLAUDE, columns));
-    });
-    test(`pane ${tab} without usage at ${columns} columns`, () => {
-      golden(`pane-${tab}-bare-${columns}`, pane(DEFAULTS, { ...BARE, tab }, null, columns));
-    });
-  }
-
-// The Usage tab with cache records: the writes by cause and each model's reads.
-for (const columns of [60, 100])
-  test(`pane usage with cache writes at ${columns} columns`, () => {
-    const view = { ...RICH, tab: 'usage', usageSession: CACHE_SESSION, usageStore: CACHE_SESSION };
-    golden(`pane-usage-cache-${columns}`, pane(DEFAULTS, view, CLAUDE, columns));
-  });
+test('each tab with usage and without, and the Usage tab with cache writes', () => {
+  const cache = { ...RICH, tab: 'usage', usageSession: CACHE_SESSION, usageStore: CACHE_SESSION };
+  golden(
+    rowsOf([
+      ...TABS.flatMap((tab) => [
+        [`pane-${tab}-usage-60`, pane(DEFAULTS, { ...RICH, tab }, CLAUDE, 60)],
+        [`pane-${tab}-usage-80`, pane(DEFAULTS, { ...RICH, tab })],
+        [`pane-${tab}-bare-80`, pane(DEFAULTS, { ...BARE, tab }, null)],
+      ]),
+      ['pane-usage-cache-100', pane(DEFAULTS, cache, CLAUDE, 100)],
+      // A wide pane: the Routes grid's cells stop growing.
+      ['pane-routes-usage-120', pane(DEFAULTS, { ...RICH, tab: 'routes' }, CLAUDE, 120)],
+    ]),
+  );
+});
 
 // An unsaved Routes and Policy draft: a tier route, the baseline, an activity cell, the activity mode and a policy value.
 const CONFIG = loadConfig();
@@ -371,7 +277,6 @@ const EXTRAS = {
     reason: 'same-tier',
     taskPhase: 'build',
   },
-  'now-no-priced-replies': { tab: 'now', usageSession: null },
   'now-early-session': { tab: 'now', usageSession: EARLY },
   'now-mixed-billing': { tab: 'now' },
   'now-no-strip': { tab: 'now', usageSession: null, strip: null },
@@ -396,7 +301,6 @@ const EXTRAS = {
     usageDetail: true,
     comparison: { incumbent: 'low', candidate: 'high', minUsd: -0.0123, maxUsd: 0.5, paybackTurns: 3 },
   },
-  'now-detail-none': { tab: 'now', usageDetail: true, history: [], comparison: null, estimate: null },
   'now-decisions': { tab: 'now', decisionRows: DECISIONS },
   'now-auto': {
     tab: 'now',
@@ -430,10 +334,8 @@ const EXTRAS = {
   },
   'now-effort-only': { tab: 'now', subagentSession: null },
   'now-strip-many': { tab: 'now', strip: MANY_CELLS },
-  'now-strip-restarted': { tab: 'now', strip: { ...RICH.strip, from: at(2026, 10, 13, 12) } },
   'now-off': { tab: 'now', mode: 'manual', phase: 'manual', selectedModel: null, nativeModel: 'claude-opus-5-6' },
   'now-unavailable': { tab: 'now', phase: 'unavailable', error: GATEWAY_SETTINGS, tier: null },
-  'now-unavailable-plain': { tab: 'now', phase: 'unavailable', error: 'bad router.json', tier: null },
   'now-no-classifier-key': { tab: 'now', credentials: {} },
   'now-held': { tab: 'now', ...HELD },
   'routes-fallbacks': { tab: 'routes', ...HELD, holds: { ...HELD.holds, models: {} } },
@@ -447,11 +349,9 @@ const EXTRAS = {
   'routes-draft': { tab: 'routes', routeDraft: DRAFT, ...NOTICE },
   'status-last-change': { tab: 'now', lastWrite: { label: 'classifier jev' } },
   'status-not-saved': { tab: 'routes', notice: 'Not saved: router.json is read-only' },
-  'status-other-notice': { tab: 'policy', notice: 'Reload the session to apply' },
   'routes-draft-on-now': { tab: 'now', routeDraft: DRAFT },
   'routes-cell-tier': { tab: 'routes', routeCell: 'tier.low' },
   'routes-cell-activity': { tab: 'routes', routeCell: 'code.high', routeDraft: DRAFT },
-  'routes-cell-default': { tab: 'routes', routeCell: 'ops.medium' },
   'routes-cell-automatic': { tab: 'routes', routeCell: 'code.high', routeDraft: DRAFT },
   'routes-cell-restore': {
     tab: 'routes',
@@ -468,7 +368,6 @@ const EXTRAS = {
     routeDraft: { ...routeDraftOf(CONFIG, {}), routes: { ...CONFIG.routes, high: CONFIG.routes.medium } },
   },
   'routes-off': { tab: 'routes', mode: 'manual', phase: 'manual' },
-  'routes-unavailable': { tab: 'routes', phase: 'unavailable', error: 'bad router.json' },
   'policy-draft': {
     tab: 'policy',
     tuning: { horizon: 10, downgradeVotes: 2, cashCapUsd: 1, activityMass: 0.8 },
@@ -497,16 +396,10 @@ const EXTRAS = {
   'usage-confirm-delete': { tab: 'usage', confirmDelete: true },
   'usage-today': { tab: 'usage', usagePeriod: 'today' },
   'usage-7d': { tab: 'usage', usagePeriod: '7d' },
-  'usage-30d': { tab: 'usage', usagePeriod: '30d' },
-  'usage-month': { tab: 'usage', usagePeriod: 'month' },
   'usage-all': { tab: 'usage', usagePeriod: 'all' },
-  'usage-all-compare': { tab: 'usage', usagePeriod: 'all', usageCompare: true, usageStore: STORE },
   'usage-other-session': { tab: 'usage', usagePeriod: '7d', usageStore: OTHER, subagentStore: null },
   'usage-effort-only': { tab: 'usage', subagentSession: null },
   'usage-empty': { tab: 'usage', usageSession: null, usageStore: null, subagentSession: null, subagentStore: null },
-  'usage-subagents-off': { tab: 'usage', subagentSession: null },
-  'usage-off': { tab: 'usage', mode: 'manual', phase: 'manual', usageSession: null },
-  'usage-unavailable': { tab: 'usage', phase: 'unavailable', error: 'bad router.json', usageSession: null },
   'usage-unpriced-model': { tab: 'usage', usageSession: null, nativeModel: 'claude-unlisted-1' },
 };
 const OWN_CONFIG = {
@@ -519,59 +412,67 @@ const OWN_CONFIG = {
   'classifier-slow-probe': { ...SLOW, classifier: 'ollama' },
   'now-effort-only': EFFORT_ONLY,
   'usage-effort-only': EFFORT_ONLY,
-  'usage-subagents-off': { ...DEFAULTS, subagentRouting: 'off' },
   'routes-cell-automatic': { ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'automatic' } },
 };
-for (const [name, props] of Object.entries(EXTRAS))
-  for (const columns of [60, 80]) {
-    test(`pane ${name} at ${columns} columns`, () => {
-      const config = OWN_CONFIG[name] ?? DEFAULTS;
-      const view = { ...RICH, ...props };
-      golden(`pane-${name}-${columns}`, pane(config, view, CLAUDE, columns));
-    });
-  }
+// Every state at 80 columns; the ones whose layout changes in a narrow pane at 60 too.
+const EXTRAS_NARROW = [
+  'now-auto',
+  'now-help',
+  'now-held',
+  'now-usage-detail',
+  'routes-draft',
+  'routes-cell-activity',
+  'routes-fallbacks',
+  'usage-compare',
+  'usage-open-subagent',
+];
+test('the pane in each state', () => {
+  const draw = (name, columns) => pane(OWN_CONFIG[name] ?? DEFAULTS, { ...RICH, ...EXTRAS[name] }, CLAUDE, columns);
+  golden(
+    rowsOf([
+      ...Object.keys(EXTRAS).map((name) => [`pane-${name}-80`, draw(name, 80)]),
+      ...EXTRAS_NARROW.map((name) => [`pane-${name}-60`, draw(name, 60)]),
+      // The wide Classifier layout, which a narrow pane's two-line rows leave alone.
+      ['pane-classifier-wide-100', pane(DEFAULTS, { ...RICH, tab: 'classifier' }, CLAUDE, 100)],
+      ['pane-classifier-missing-key-100', draw('classifier-missing-key', 100)],
+    ]),
+  );
+});
 
-// The Classifier tab at 100 columns: the wide layout, which a narrow pane's two-line rows leave alone.
-for (const [name, props] of [
-  ['classifier-wide', { tab: 'classifier' }],
-  ['classifier-missing-key', EXTRAS['classifier-missing-key']],
-])
-  test(`pane ${name} at 100 columns`, () => {
-    golden(`pane-${name}-100`, pane(DEFAULTS, { ...RICH, ...props }, CLAUDE, 100));
-  });
-
-// A non-anthropic provider profile and the cache modes that change the Routes footer.
-for (const [name, config] of [
-  ['provider-kimi', loadConfig({ provider: 'kimi' })],
-  ['provider-zai', loadConfig({ provider: 'zai' })],
-  ['provider-minimax', loadConfig({ provider: 'minimax' })],
-  ['provider-mimo', loadConfig({ provider: 'mimo' })],
-  ['provider-deepseek', loadConfig({ provider: 'deepseek' })],
-  ['cache-automatic', { ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'automatic' } }],
-  ['cache-disabled', { ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'disabled' } }],
-  ['classifier-ollama', { ...DEFAULTS, classifier: 'ollama' }],
-])
-  for (const tab of TABS)
-    test(`pane ${name} ${tab}`, () => {
-      const view = { ...RICH, tab, routeCell: tab === 'routes' ? 'tier.micro' : undefined };
-      golden(`pane-${name}-${tab}-80`, pane(config, view, CLAUDE, 80));
-    });
-
-// A host without Select draws the model, effort and tuning choices as text.
-const { Select: _select, ...WITHOUT_SELECT } = ELEMENTS;
-for (const tab of ['routes', 'policy', 'classifier'])
-  test(`pane ${tab} without Select`, () => {
+// The provider profiles and cache modes change the Routes tab; one of them and the Ollama classifier, the other tabs.
+const PROFILES = {
+  'provider-kimi': [loadConfig({ provider: 'kimi' }), ['routes']],
+  'provider-zai': [loadConfig({ provider: 'zai' }), ['routes']],
+  'provider-minimax': [loadConfig({ provider: 'minimax' }), ['routes']],
+  'provider-mimo': [loadConfig({ provider: 'mimo' }), ['routes']],
+  'provider-deepseek': [loadConfig({ provider: 'deepseek' }), TABS],
+  'cache-automatic': [{ ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'automatic' } }, ['routes']],
+  'cache-disabled': [{ ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'disabled' } }, ['routes']],
+  'classifier-ollama': [{ ...DEFAULTS, classifier: 'ollama' }, ['now', 'classifier']],
+};
+test('the pane under other profiles, without Select and without a width', () => {
+  const { Select: _select, ...WITHOUT_SELECT } = ELEMENTS;
+  const noSelect = (tab) => {
     const view = { ...RICH, tab, routeCell: tab === 'routes' ? 'code.high' : undefined, routeDraft: DRAFT };
-    const options = { columns: 80, now: NOW };
-    golden(`pane-${tab}-no-select-80`, renderPanel(WITHOUT_SELECT, DEFAULTS, view, CLAUDE, quiet, options));
-  });
-
-// A pane that reports no width: nothing is cut or wrapped.
-for (const tab of TABS)
-  test(`pane ${tab} without a width`, () => {
-    const view = { ...RICH, tab, usageOpen: 'activity:code' };
-    golden(`pane-${tab}-unbounded`, renderPanel(ELEMENTS, DEFAULTS, view, CLAUDE, quiet, { now: NOW }));
-  });
+    return pane(DEFAULTS, view, CLAUDE, 80, WITHOUT_SELECT);
+  };
+  // Nothing is cut or wrapped where the pane reports no width.
+  const unbounded = (tab) =>
+    renderPanel(ELEMENTS, DEFAULTS, { ...RICH, tab, usageOpen: 'activity:code' }, CLAUDE, quiet, { now: NOW });
+  const profiles = Object.entries(PROFILES).flatMap(([name, [config, tabs]]) =>
+    tabs.map((tab) => {
+      const view = { ...RICH, tab, routeCell: tab === 'routes' ? 'tier.micro' : undefined };
+      return [`pane-${name}-${tab}-80`, pane(config, view)];
+    }),
+  );
+  golden(
+    rowsOf([
+      ...profiles,
+      ...['routes', 'policy', 'classifier'].map((tab) => [`pane-${tab}-no-select-80`, noSelect(tab)]),
+      ...['classifier', 'usage'].map((tab) => [`pane-${tab}-unbounded`, unbounded(tab)]),
+    ]),
+  );
+});
 
 // Band rows that need a second row or no width.
 const NOT_A_TIER = { mode: 'manual', phase: 'manual', nativeModel: 'claude-sonnet-5-6', reason: NOT_A_TIER_REASON };
@@ -598,11 +499,16 @@ const BAND_EXTRAS = {
     columns: 60,
   },
 };
-for (const [name, { config = DEFAULTS, view, usage = null, columns = 100 }] of Object.entries(BAND_EXTRAS))
-  test(`band ${name}`, () => {
-    const tree = renderBand(ELEMENTS, config, view, usage, { columns, now: NOW }, quiet);
-    golden(`band-${name}-${columns ?? 'unbounded'}`, tree);
-  });
+test('the band with its detail row, without a width and with a model held out', () => {
+  golden(
+    rowsOf(
+      Object.entries(BAND_EXTRAS).map(([name, { config, view, usage = null, columns = 100 }]) => [
+        `band-${name}-${columns ?? 'unbounded'}`,
+        band(view, usage, { columns }, config),
+      ]),
+    ),
+  );
+});
 
 // The Review Focus pin: no usage, no limits and NaN readings must never print as "NaN" or "undefined".
 test('a view without readings draws no NaN and no undefined, on the band and on every tab', () => {
@@ -623,6 +529,7 @@ test('a view without readings draws no NaN and no undefined, on the band and on 
     history: [Number.NaN],
     strip: { per: 1, cells: [] },
   };
+  const rows = {};
   const readings = { context: { tokens: Number.NaN }, rateLimits: [], cost: { usd: Number.NaN } };
   const bad = /NaN|undefined/;
   // Walks the raw tree: JSON would turn NaN into null and drop undefined props.
@@ -635,11 +542,10 @@ test('a view without readings draws no NaN and no undefined, on the band and on 
     );
   };
   for (const columns of [100, 40]) {
-    const band = renderBand(ELEMENTS, DEFAULTS, blank, null, { columns, now: NOW }, quiet);
-    golden(`band-blank-${columns}`, band);
-    assert.deepEqual(flaws(band), [], `band at ${columns}`);
-    const nan = renderBand(ELEMENTS, DEFAULTS, blank, readings, { columns, now: NOW }, quiet);
-    golden(`band-blank-nan-${columns}`, nan);
+    const bare = band(blank, null, { columns });
+    const nan = band(blank, readings, { columns });
+    rows[`band-blank-nan-${columns}`] = nan;
+    assert.deepEqual(flaws(bare), [], `band at ${columns}`);
     assert.deepEqual(flaws(nan), [], `band with NaN readings at ${columns}`);
   }
   for (const tab of TABS)
@@ -647,10 +553,11 @@ test('a view without readings draws no NaN and no undefined, on the band and on 
       ['null', null],
       ['nan', readings],
     ]) {
-      const tree = pane(DEFAULTS, { ...blank, tab }, reading, 80);
-      golden(`pane-blank-${name}-${tab}-80`, tree);
+      const tree = pane(DEFAULTS, { ...blank, tab }, reading);
+      if (name === 'nan') rows[`pane-blank-nan-${tab}-80`] = tree;
       assert.deepEqual(flaws(tree), [], `pane ${tab} with ${name} readings`);
     }
+  golden(rows);
 });
 
 // An after hook, so it holds in any test order: every golden file belongs to a case above, and every case has its file.

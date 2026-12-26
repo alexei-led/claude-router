@@ -297,6 +297,8 @@ test('an auto row shows only the shares the classifier gave, not the ones counte
   const advice = withoutMicro({ choice: 'micro', probabilities: { micro: 0.9, low: 0.08, medium: 0.02, high: 0 } });
   const row = decisionRow({ at: 1, kind: 'start', engine: 'auto', advice, decision: { auto: { demand: 1 } } });
   assert.deepEqual([row.cls, row.auto.tiers], ['micro', [0.9, 0.08, 0.02, 0]]);
+  const { micro, low } = advice.probabilities;
+  assert.deepEqual([advice.choice, micro, low.toFixed(2)], ['low', 0, '0.98']);
 });
 
 test('a file is named by its extension, without the punctuation and line number around it', () => {

@@ -6,6 +6,7 @@ import { applyBundledEvidence } from '../lib/evidence-apply.mjs';
 import { PROVIDER_DEFAULTS } from '../lib/providers.mjs';
 import { observeResponse, resetHistory } from '../lib/route.mjs';
 import { advice, T0 } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const home = { model: 'sonnet', effort: 'low' };
 const away = { model: 'opus', effort: 'medium' };
@@ -93,38 +94,42 @@ test('a rebound below the episode peak cannot send a cheaper return through the 
 });
 
 // The return filters the whole catalog itself, so it has its own `max` and Fable guard.
-for (const [name, routes, expected] of [
-  ['is not taken into a max nobody wrote', {}, 'opus'],
-  ['is taken into a written max route', { low: { model: 'sonnet', effort: 'max' } }, 'sonnet'],
-])
-  test(`an episode return ${name}`, () => {
-    const input = fixture();
-    const models = {
-      ...input.config.models,
-      sonnet: { ...input.config.models.sonnet, capability: { low: 0, max: 1 } },
-    };
+test('an episode return goes to `max` only where the person wrote it', () => {
+  const input = fixture();
+  const models = {
+    ...input.config.models,
+    sonnet: { ...input.config.models.sonnet, capability: { low: 0, max: 1 } },
+  };
+  const returned = (routes) => {
     const cfg = { ...input.config, models, routes: { ...input.config.routes, ...routes } };
-    assert.equal(proposeAutoRoute({ ...input, config: cfg }).move.route.model, expected);
-  });
+    return proposeAutoRoute({ ...input, config: cfg }).move.route.model;
+  };
+  assert.equal(returned({}), 'opus');
+  assert.equal(returned({ low: { model: 'sonnet', effort: 'max' } }), 'sonnet');
+});
 
-for (const [testCase, patch] of Object.entries({
-  'no fresh checkpoint': { downAllowed: false },
-  'activity shortcut only': { verified: false },
-  'short dwell': { dwellAllowed: false },
-  progress: { progress: true },
-  'tool continuation': { midTurn: true },
-  'unmeasured prefix': { historyMeasured: false },
-  'near compaction': { contextTokens: 755000 },
-  'invalid cursor': { requests: 100 },
-  'missing record': { episode: null },
-})) {
-  test(`a discretionary episode return waits: ${testCase}`, () => {
-    const input = fixture();
-    const proposal = proposeAutoRoute({ ...input, facts: { ...input.facts, ...patch } });
-    assert.notEqual(proposal.target.reason, 'episode');
-    assert.equal(proposal.move.route.model, 'opus');
-  });
-}
+test('a discretionary episode return waits for every piece of its evidence', () =>
+  eachRow(
+    Object.entries({
+      'no fresh checkpoint': { downAllowed: false },
+      'activity shortcut only': { verified: false },
+      'short dwell': { dwellAllowed: false },
+      progress: { progress: true },
+      'tool continuation': { midTurn: true },
+      'unmeasured prefix': { historyMeasured: false },
+      'near compaction': { contextTokens: 755000 },
+      'invalid cursor': { requests: 100 },
+      'missing record': { episode: null },
+    }),
+    ([name]) => name,
+    ([, patch]) => {
+      const input = fixture();
+      const proposal = proposeAutoRoute({ ...input, facts: { ...input.facts, ...patch } });
+      assert.notEqual(proposal.target.reason, 'episode');
+      assert.equal(proposal.move.route.model, 'opus');
+    },
+  ));
+
 test('authorization, weak signals and hard failures take precedence over optional returns', () => {
   const input = fixture();
   for (const patch of [
@@ -175,8 +180,8 @@ test('manual steps, substitutions, incomplete replies and compaction discard ret
   assert.ok(!resetHistory(loop).episode);
 });
 
-for (const mode of ['cost', 'balanced', 'quality']) {
-  test(`episode fits a split micro/low vote only if the pair covers both in ${mode}`, () => {
+test('episode fits a split micro/low vote only if the pair covers both, in every mode', () => {
+  for (const mode of ['cost', 'balanced', 'quality']) {
     const cfg = loadConfig({
       userFile: {
         routingEngine: 'auto',
@@ -211,12 +216,12 @@ for (const mode of ['cost', 'balanced', 'quality']) {
     const spec = cfg.models[result.move.route.model];
     spec.capability[result.move.route.effort] = mode === 'quality' ? 0.5 : 0;
     assert.notEqual(proposeAutoRoute(input).target.reason, 'session');
-  });
-}
+  }
+});
 
-for (const provider of Object.keys(PROVIDER_DEFAULTS))
-  for (const mode of ['cost', 'balanced', 'quality']) {
-    test(`episode never invents a Claude route in ${provider} / ${mode}`, () => {
+test('episode never invents a Claude route for any provider or mode', () => {
+  for (const provider of Object.keys(PROVIDER_DEFAULTS))
+    for (const mode of ['cost', 'balanced', 'quality']) {
       const config = applyBundledEvidence(
         loadConfig({ provider, userFile: { routingEngine: 'auto', autoPolicy: 'episode', mode } }),
       );
@@ -237,8 +242,8 @@ for (const provider of Object.keys(PROVIDER_DEFAULTS))
         true,
       );
       assert.notEqual(result.target.reason, 'session');
-    });
-  }
+    }
+});
 
 test('a held below-demand upgrade leaves the stronger effort pending in adaptive Auto', () => {
   const input = fixture();

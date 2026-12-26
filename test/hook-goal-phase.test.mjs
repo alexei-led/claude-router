@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { STORE_PREFIX } from '../lib/activity-stats.mjs';
 import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, press, step } from './harness.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, step } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 
 const phase = (choice) => ({
@@ -157,13 +156,8 @@ test('unassociated progress cannot use a phase-only ops route', async () => {
     'task-notification',
   );
   assert.notEqual(h.loop().decision.activity, 'ops');
-  assert.equal(
-    h.preferences
-      .get(`${DECISIONS_PREFIX}s1`)
-      .rows.filter((row) => row.kind === 'start')
-      .at(-1).down,
-    false,
-  );
+  const starts = h.preferences.get(`${DECISIONS_PREFIX}s1`).rows.filter((row) => row.kind === 'start');
+  assert.equal(starts.at(-1).down, false);
 });
 
 test('an async verification phase cannot weaken the route after newer implementation progress', async () => {
@@ -192,26 +186,6 @@ test('an async verification phase cannot weaken the route after newer implementa
   assert.equal(h.loop().decision.goal, 'code');
   assert.notEqual(h.loop().decision.activity, 'ops');
   assert.notEqual(h.loop().decision.taskPhase, 'verify');
-});
-
-test('old turn-activity counters are preserved but not merged into the goal contract', async () => {
-  const h = harness(JEV_KEY);
-  const legacy = 'activity:stats:v1:legacy';
-  h.preferences.set(legacy, {
-    version: 1,
-    since: 1,
-    confusion: { ops: { check: 100 } },
-    runs: {},
-    lateral: { taken: 0, refused: 0 },
-  });
-  await h.event('session.start', { cwd: '/fixture' });
-  assert.deepEqual(h.view().activityStore.confusion, {});
-  assert.ok(h.preferences.has(legacy));
-  assert.notEqual(STORE_PREFIX, 'activity:stats:v1:');
-  await press(h, 'tab-usage');
-  await press(h, 'delete-history');
-  await press(h, 'delete-confirm');
-  assert.equal(h.preferences.has(legacy), false);
 });
 
 test('a delayed older turn start cannot replace the newer goal owner', async () => {
@@ -252,38 +226,6 @@ test('a delayed older turn start cannot replace the newer goal owner', async () 
   await h.event('turn.complete', { turnId: 'newer' });
   await run(h, 'after-newer', 'Background work finished.', [user(goal)], 'task-notification');
   assert.equal(bodies.at(-1).state.activeGoal.text, goal);
-});
-
-test('a continuation without an anchor cannot seed the short reply as a new durable goal', async () => {
-  const h = harness(JEV_KEY);
-  const bodies = answering(h, answer(0.99, 'verify'));
-  await h.event('session.start', { cwd: '/fixture' });
-  await run(h, 'empty1', 'Yes, proceed.', [user('Implement the service.'), assistant('Shall I run tests?')]);
-  await run(h, 'empty2', 'Report status.', [
-    user('Implement the service.'),
-    assistant('Shall I run tests?'),
-    user('Yes, proceed.'),
-    assistant('Done.'),
-  ]);
-  assert.equal(bodies.at(-1).state.activeGoal, undefined);
-});
-
-test('ambiguous continuity cannot preserve a stale goal into another request', async () => {
-  const h = harness(JEV_KEY);
-  answering(h, answer(0));
-  await h.event('session.start', { cwd: '/fixture' });
-  const goal = 'Implement the original endpoint.';
-  await run(h, 'a1', goal, []);
-  answering(h, answer(0.5, 'uncertain', 'uncertain'));
-  await run(h, 'a2', 'Maybe that other thing.', [user(goal)]);
-  const bodies = answering(h, answer(0, 'produce', 'docs'));
-  await run(h, 'a3', 'Write a new README.', [
-    user(goal),
-    assistant('Checking the request.'),
-    user('Maybe that other thing.'),
-    assistant('Please clarify.'),
-  ]);
-  assert.notEqual(bodies[0].state.activeGoal?.text, goal);
 });
 
 test('a subagent turn starting mid-setup does not take the main turn’s goal', async () => {

@@ -19,7 +19,7 @@ const calc = (patch = {}, config = DEFAULTS) =>
   episodeCost(config, { from, to, facts, now, horizon: 40, outputTokens: 178, ...patch });
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
 
-test('Stage 6 public aggregate direction: apparent saving reverses with cold re-entry', () => {
+test('Stage 6 public aggregate direction: apparent saving reverses with cold re-entry, whatever a past answer’s size', () => {
   const result = calc();
   assert.equal(result.status, 'keep');
   assert.ok(result.noReturnUsd < 0);
@@ -28,6 +28,9 @@ test('Stage 6 public aggregate direction: apparent saving reverses with cold re-
   assert.ok(Math.abs(result.noReturnUsd - -0.4711) < 0.0002);
   near(result.noReturnUsd, -0.4712);
   near(result.coldReentryUsd, 0.3088);
+  const large = calc({ outputTokens: 100_000 });
+  assert.equal(large.status, 'keep');
+  assert.ok(large.expiryUsd > 0);
 });
 
 test('a positive synthetic case beats stay even with no output and disabled caching', () => {
@@ -47,7 +50,7 @@ test('cold entry is charged once and uncertain lookback cannot get a free warm p
   near(calc({ facts: missing, horizon: 1, outputTokens: 0 }).noReturnUsd, expected);
 });
 
-test('invalid/ambiguous inputs and unsupported cache or price return unknown', () => {
+test('invalid, ambiguous or unattested inputs, and unsupported cache or price, return unknown', () => {
   for (const patch of [
     { horizon: null },
     { horizon: 0 },
@@ -56,12 +59,37 @@ test('invalid/ambiguous inputs and unsupported cache or price return unknown', (
     { now: NaN },
     { to: { model: 'sonnet', effort: null } },
     { facts: {} },
+    { from: { model: 'opus', effort: 0 } },
+    { to: { model: 'sonnet', effort: 'invalid' } },
+    { to: { model: 'sonnet' } },
   ])
-    assert.equal(calc(patch).status, 'unknown');
+    assert.equal(calc(patch).status, 'unknown', JSON.stringify(patch));
+  for (const field of ['input', 'cacheRead', 'output']) {
+    const bad = {
+      ...DEFAULTS,
+      models: { ...DEFAULTS.models, sonnet: { ...DEFAULTS.models.sonnet, [field]: undefined } },
+    };
+    assert.equal(calc({}, bad).status, 'unknown', field);
+  }
   const noPrice = { ...DEFAULTS, models: { ...DEFAULTS.models, sonnet: { ...DEFAULTS.models.sonnet, output: 0 } } };
   assert.equal(calc({}, noPrice).status, 'unknown');
-  const automatic = { ...DEFAULTS, cache: { ...DEFAULTS.cache, mode: 'automatic' } };
-  assert.equal(calc({}, automatic).status, 'unknown');
+  for (const cache of [
+    { ...DEFAULTS.cache, mode: 'automatic' },
+    { ...DEFAULTS.cache, effortScope: 'unknown' },
+    { ...DEFAULTS.cache, effortScope: undefined },
+    { ...DEFAULTS.cache, writeMultiplier: {} },
+    { ...DEFAULTS.cache, writeMultiplier: { '5m': 0 } },
+    { ...DEFAULTS.cache, ttlMs: {} },
+    { ...DEFAULTS.cache, lookbackRequests: -1 },
+  ])
+    assert.equal(calc({}, { ...DEFAULTS, cache }).status, 'unknown', JSON.stringify(cache));
+  const key = routeCacheKey(DEFAULTS, to);
+  for (const state of [
+    { prefixTokens: 100, lastAt: now + 1, requests: 9 },
+    { prefixTokens: 100, lastAt: now, requests: 11 },
+    { prefixTokens: 100, lastAt: now, requests: 9, ttl: 'invalid' },
+  ])
+    assert.equal(calc({ facts: { ...facts, models: { ...facts.models, [key]: state } } }).status, 'unknown');
 });
 
 test('disabled caches have no re-entry premium; shared effort caches cannot be charged twice', () => {
@@ -93,31 +121,6 @@ test('partial and expired entries, lookback, and shorter work are distinct', () 
   assert.ok(calc().shortColdReentryUsd > 0);
 });
 
-test('unattested scope, corrupt cache parameters and inconsistent facts return unknown', () => {
-  for (const cache of [
-    { ...DEFAULTS.cache, effortScope: 'unknown' },
-    { ...DEFAULTS.cache, effortScope: undefined },
-    { ...DEFAULTS.cache, writeMultiplier: {} },
-    { ...DEFAULTS.cache, writeMultiplier: { '5m': 0 } },
-    { ...DEFAULTS.cache, ttlMs: {} },
-    { ...DEFAULTS.cache, lookbackRequests: -1 },
-  ])
-    assert.equal(calc({}, { ...DEFAULTS, cache }).status, 'unknown');
-  const key = routeCacheKey(DEFAULTS, to);
-  for (const state of [
-    { prefixTokens: 100, lastAt: now + 1, requests: 9 },
-    { prefixTokens: 100, lastAt: now, requests: 11 },
-    { prefixTokens: 100, lastAt: now, requests: 9, ttl: 'invalid' },
-  ])
-    assert.equal(calc({ facts: { ...facts, models: { ...facts.models, [key]: state } } }).status, 'unknown');
-});
-
-test('no effort field on an effort-bearing model is never silently clamped', () => {
-  assert.equal(calc({ from: { model: 'opus', effort: 0 } }).status, 'unknown');
-  assert.equal(calc({ to: { model: 'sonnet', effort: 'invalid' } }).status, 'unknown');
-  assert.equal(calc({ to: { model: 'sonnet' } }).status, 'unknown');
-});
-
 test('effort-separated caches add a cold re-entry while shared caches do not', () => {
   const config = { ...DEFAULTS, effortSplitsCache: true };
   const a = { model: 'sonnet', effort: 'high' },
@@ -134,17 +137,4 @@ test('the function is deterministic and never mutates caller facts', () => {
   const before = structuredClone(facts);
   assert.deepEqual(calc(), calc());
   assert.deepEqual(facts, before);
-  for (const field of ['input', 'cacheRead', 'output']) {
-    const bad = {
-      ...DEFAULTS,
-      models: { ...DEFAULTS.models, sonnet: { ...DEFAULTS.models.sonnet, [field]: undefined } },
-    };
-    assert.equal(calc({}, bad).status, 'unknown', field);
-  }
-});
-
-test('a large past answer cannot hide a cold start and a short next reply', () => {
-  const cost = calc({ outputTokens: 100000 });
-  assert.equal(cost.status, 'keep');
-  assert.ok(cost.expiryUsd > 0);
 });

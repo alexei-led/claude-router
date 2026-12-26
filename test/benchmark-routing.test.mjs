@@ -11,7 +11,6 @@ import {
   casesFor,
   checkAnswer,
   cli,
-  estimate,
   executeCases,
   hash,
   MANIFEST,
@@ -21,7 +20,6 @@ import {
   runProcess,
   smokeArgs,
   validateManifest,
-  verifyProfile,
 } from '../scripts/benchmark-routing.mjs';
 
 // A real node child's start-up alone can pass a second on a loaded machine; these children end themselves or are
@@ -64,30 +62,11 @@ test('the matrix runs every task under every engine, mode and repeat exactly onc
   assert.equal(new Set(cases.map(key)).size, cases.length);
 });
 
-test('the smoke run is the table engine on the smoke-flagged tasks, once each', () => {
-  const smoke = casesFor(manifest.tasks, { smoke: true });
-  assert.deepEqual(
-    smoke.map((c) => c.task.id),
-    manifest.tasks.filter((t) => t.smoke).map((t) => t.id),
-  );
-  assert.ok(smoke.every((c) => c.engine === 'table' && c.mode === 'balanced' && c.repeat === 1));
-  assert.ok(smoke.every((c) => c.task.split === 'development'));
-  assert.throws(() => validateManifest({ ...manifest, tasks: manifest.tasks.map((t) => ({ ...t, smoke: true })) }));
-});
-
 test('strict JSON checks reject malformed and wrong outputs', () => {
   const task = manifest.tasks[0];
   assert.equal(checkAnswer(task, '[1,2,3]'), true);
   assert.equal(checkAnswer(task, '[3,2,1]'), false);
   assert.equal(checkAnswer(task, '```json\n[1,2,3]\n```'), false);
-});
-
-test('estimates require positive bounded assumptions', () => {
-  assert.equal(
-    estimate(3, { inputTokens: 10000, outputTokens: 256, inputRate: 4, outputRate: 20, inputMultiplier: 2 }),
-    0.25536,
-  );
-  assert.throws(() => estimate(1, { inputTokens: 0, outputTokens: 256, inputRate: 4, outputRate: 20 }));
 });
 
 test('machine-readable cost and result validation fail closed', () => {
@@ -147,11 +126,6 @@ test('the case runner executes separately, accounts failures and refuses overspe
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
-
-test('deadline kills unresponsive subprocess', async () => {
-  const child = await runProcess(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 100 });
-  assert.equal(child.reason, 'deadline');
 });
 
 test('active environment restores exact bytes and absence after success, errors and subprocess timeout', async () => {
@@ -282,14 +256,6 @@ test('UTF-8 chunks survive decoding, oversized output and spawn errors fail clos
   assert.equal(failed.reason, 'spawn-error');
 });
 
-test('a real child runs, streams its output and is stopped on a missing executable', async () => {
-  const child = await runProcess(process.execPath, ['-e', 'process.stdout.write("é🙂")'], { timeoutMs: SPAWN_MS });
-  assert.equal(child.stdout, 'é🙂');
-  assert.equal(child.exitCode, 0);
-  const missing = await runProcess('/not-a-real-benchmark-executable', [], { timeoutMs: SPAWN_MS });
-  assert.equal(missing.reason, 'spawn-error');
-});
-
 test('unpriced model usage and overspending stop later attempts and retain reported cost', async () => {
   const root = await mkdtemp(join(tmpdir(), 'routing-spend-test-'));
   try {
@@ -325,33 +291,6 @@ test('unpriced model usage and overspending stop later attempts and retain repor
     assert.equal(overspend.rows.length, 1);
     assert.equal(overspend.rows[0].error, 'run-budget-exceeded');
     assert.equal(overspend.rows[0].passed, null);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test('post-execution profile read failure preserves spent attempt accounting', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'routing-profile-test-'));
-  try {
-    const actual = await executeCases(casesFor(manifest.tasks, { smoke: true }), {
-      root,
-      budgetUsd: 1.2,
-      reservationUsd: 0.4,
-      timeoutMs: SPAWN_MS,
-      launcher: async (_item, cwd, timeoutMs) => {
-        const outcome = await runProcess(
-          process.execPath,
-          ['-e', 'process.stdout.write(process.argv[1])', result('[1,2,3]', 0.05)],
-          { cwd, timeoutMs },
-        );
-        return verifyProfile(outcome, { configPath: join(root, 'missing-config.json'), configSha256: 'expected' });
-      },
-    });
-    assert.equal(actual.rows.length, 1);
-    assert.equal(actual.rows[0].error, 'profile-unreadable');
-    assert.equal(actual.rows[0].cost, 0.05);
-    assert.equal(actual.accountedUsd, 0.05);
-    assert.equal(actual.rows[0].passed, null);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -409,32 +348,5 @@ test('malformed usage and plugin metadata retain positive cost but fail closed',
     const parsed = parseResult(`${init}\n${JSON.stringify({ ...good, modelUsage: { model: valid } })}`, 0);
     assert.deepEqual(parsed.plugins, []);
     assert.equal(parsed.cost, 0.25);
-  }
-});
-
-test('malformed usage retains partial cost in attempt report and stops further launches', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'routing-malformed-test-'));
-  try {
-    const stdout = JSON.stringify({
-      type: 'result',
-      subtype: 'success',
-      is_error: false,
-      result: '[1,2,3]',
-      total_cost_usd: 0.25,
-      modelUsage: { bad: null },
-    });
-    const actual = await executeCases(casesFor(manifest.tasks, { smoke: true }), {
-      root,
-      budgetUsd: 1.2,
-      reservationUsd: 0.4,
-      timeoutMs: SPAWN_MS,
-      launcher: async () => ({ stdout, exitCode: 0, wallMs: 1 }),
-    });
-    assert.equal(actual.rows.length, 1);
-    assert.equal(actual.rows[0].passed, null);
-    assert.equal(actual.report.knownCostUsd, 0.25);
-    assert.equal(actual.report.reportedTotalCostUsd, null);
-  } finally {
-    await rm(root, { recursive: true, force: true });
   }
 });

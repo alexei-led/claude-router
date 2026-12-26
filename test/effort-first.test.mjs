@@ -75,12 +75,13 @@ test('a downgrade uses the lowest rated adequate effort only after dwell and che
   }
 });
 
-for (const effortScope of ['separate', 'unknown'])
-  test(`an optional effort drop stays put for cache scope ${effortScope}`, () => {
+test('an optional effort drop stays put where efforts may not share a cache', () => {
+  for (const effortScope of ['separate', 'unknown']) {
     const input = downgrade();
     input.config.cache.effortScope = effortScope;
-    assert.deepEqual(proposeAutoRoute(input).move.route, high);
-  });
+    assert.deepEqual(proposeAutoRoute(input).move.route, high, effortScope);
+  }
+});
 
 test('missing same-model capability and a hold cannot be bypassed', () => {
   const input = fixture();
@@ -91,18 +92,19 @@ test('missing same-model capability and a hold cannot be bypassed', () => {
   assert.deepEqual(proposeAutoRoute(forced).move.route, cheap);
 });
 
-for (const [name, override] of [
-  ['startup', { startup: true }],
-  ['tier pin', { pin: 'high' }],
-  ['catalog change', { changeCause: 'catalog' }],
-  ['mode change', { changeCause: 'mode' }],
-  ['external fallback', { incumbentOrigin: 'external-fallback' }],
-])
-  test(`${name} keeps the classic target`, () => {
+test('startup, a tier pin, a catalog or mode change and an external fallback keep the classic target', () => {
+  for (const override of [
+    { startup: true },
+    { pin: 'high' },
+    { changeCause: 'catalog' },
+    { changeCause: 'mode' },
+    { incumbentOrigin: 'external-fallback' },
+  ]) {
     const result = proposeAutoRoute(fixture(override));
-    assert.deepEqual(result.target.route, cheap);
-    assert.notEqual(result.target.reason, 'effort-first');
-  });
+    assert.deepEqual(result.target.route, cheap, JSON.stringify(override));
+    assert.notEqual(result.target.reason, 'effort-first', JSON.stringify(override));
+  }
+});
 
 test('a repeated failure keeps the escalation choice and hold', () => {
   const input = fixture();
@@ -142,13 +144,13 @@ test('a second alias cannot qualify the incumbent with a conflicting rating for 
   assert.equal(result.candidates.filter((c) => c.requestKey === incumbent.requestKey).length, 1);
 });
 
-for (const [preferred, credits, mode, pressure] of [
-  ['prefer-plan', 'opus', 'balanced', false],
-  ['plan-pressure', 'haiku', 'balanced', true],
-  ['credit-gap', 'haiku', 'balanced', false],
-  ['quality-headroom', null, 'quality', false],
-]) {
-  test(`${preferred} takes priority over keeping an adequate incumbent`, () => {
+test('plan preference, plan pressure, the credit gap and quality headroom beat keeping an adequate incumbent', () => {
+  for (const [preferred, credits, mode, pressure] of [
+    ['prefer-plan', 'opus', 'balanced', false],
+    ['plan-pressure', 'haiku', 'balanced', true],
+    ['credit-gap', 'haiku', 'balanced', false],
+    ['quality-headroom', null, 'quality', false],
+  ]) {
     const input = fixture({ mode, advice: advice('medium', { medium: 1 }) });
     const { models } = input.config;
     models.opus.capability = { medium: mode === 'quality' ? 2.5 : 2 };
@@ -157,8 +159,8 @@ for (const [preferred, credits, mode, pressure] of [
     const result = proposeAutoRoute(input);
     assert.deepEqual(result.target.route, cheap);
     assert.equal(result.target.reason, preferred);
-  });
-}
+  }
+});
 
 test('an unsupported native effort does not displace a valid default on a model without effort levels', () => {
   const config = loadConfig({ provider: 'mimo', userFile: { routingEngine: 'auto', autoPolicy: 'effort-first' } });

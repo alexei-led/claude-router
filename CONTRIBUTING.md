@@ -101,12 +101,13 @@ Rules that keep the layers apart:
 
 - Name a test as a sentence of behaviour: `a resumed subagent keeps its first spawn's model`.
 - One area per file, named after the unit: `test/<unit>.test.mjs`.
-- A matrix is one `test()` per row, not a loop in one test.
+- A matrix is one test over a table with `eachRow` from `test/table.mjs`, which runs every row and names each wrong one.
+- A test must earn its place: it catches a fault a user would notice that no other test, golden, type check or lint rule catches. No styling props and no restated constants. Do not test one rule both in `lib/` and again through the hook without a reason. Keep one golden per state, not per width.
 - Use the helpers in `test/harness.mjs`: `harness()` (the engine stand-in), `recorder`, `quiet`, `find`, `texts`, `press`. Its element stubs refuse what the engine refuses; do not hand-roll your own.
 - Mock only boundaries: network, files, clock, processes. Inject `now`; never wait on a real timer, and never depend on the time zone or machine load. A test with a real child process needs a generous deadline.
 - A bug fix starts with a regression test that fails for the right reason. Run it before the fix and read the failure.
-- Assert what a person sees: the label equals what pressing the button runs. Do not assert styling props.
-- Goldens pin terminal output (`test/fixtures/ui-golden/*.txt`) and routing decisions (`test/fixtures/route-golden.json`). Change them only for an intended UI or routing change: `UPDATE_GOLDEN=1 node --test test/ui-golden.test.mjs test/route-golden.test.mjs`, and name the changed files in the PR.
+- Assert what a person sees: the label equals what pressing the button runs.
+- Goldens pin terminal output (`test/fixtures/ui-golden/*.txt`) and routing decisions (`test/fixtures/route-golden.json`). Each row of the routing golden pins a decision that no other row pins. Change them only for an intended UI or routing change: `UPDATE_GOLDEN=1 node --test test/ui-golden.test.mjs test/route-golden.test.mjs`, and name the changed files in the PR.
 
 ## Lessons from review
 
@@ -117,7 +118,7 @@ Rules that keep the layers apart:
 - `turn.start` also fires for subagents. Check `agentId` (the hook starts a main turn only when it is undefined).
 - A resumed subagent's spawn can only be refused: it keeps the model of its first spawn.
 - A workflow agent's own type does not apply: it is always `workflow-subagent` (`lib/subagents.mjs`).
-- `$.store` is one JSON file per plugin: every `get`, `set`, `delete` and `keys` re-reads and parses all of it, and one plugin's store calls run one at a time. A store read in `ui.press`, `ui.render`, `session.start` or `turn.step` holds every other store call behind it, and a 3,000-key store once made `session.start` take 18 s. Keep reads off those paths, read in slices, and never scan every key per turn; `test/hook-store-calls.test.mjs` counts the calls.
+- `$.store` is one JSON file per plugin: every `get`, `set`, `delete` and `keys` re-reads and parses all of it, and one plugin's store calls run one at a time. A store read in `ui.press`, `ui.render`, `session.start` or `turn.step` holds every other store call behind it, and a 3,000-key store once made `session.start` take 18 s. Keep reads off those paths, read in slices, and never scan every key per turn; `test/hook-ledger-fold.test.mjs` counts the calls.
 - Model slots (routes, fallbacks, classifier pins, docs and tests) name only the newest model of each family. Replace a superseded model instead of keeping it beside the new one, and prefer another family's newest over an older model of the same family. Model IDs that Claude Code itself sends stay as the engine sends them.
 - Before you delete a `lib/` export or parameter, grep `experiments/` as well. `experiments/mod-router/scripts/trace-eval.mjs` passes `decide()`'s `costs` parameter, and `npm test` runs its tests; removing that parameter once broke two of them.
 

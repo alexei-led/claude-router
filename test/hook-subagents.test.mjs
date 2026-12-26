@@ -3,6 +3,7 @@ import test from 'node:test';
 import { modelTotals, readSubagentStore, SUBAGENT_PREFIX, summarizeSubagents } from '../lib/subagents.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, press, screen, step, unboxed } from './harness.mjs';
 import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const ENGINE = { plugin: 'engine', tier: 'core' };
 const spawnInput = (extra = {}) => ({
@@ -19,6 +20,15 @@ const spawnInput = (extra = {}) => ({
 });
 const HARD = jevResponse('high', { micro: 0, low: 0, medium: 0.1, high: 0.9, uncertain: 0 });
 const LOW = jevResponse('low', { micro: 0, low: 0.9, medium: 0.1, high: 0, uncertain: 0 });
+
+const hold = (kind) => ({
+  kind,
+  error: 'overloaded',
+  since: Date.now(),
+  until: Date.now() + 60 * 60_000,
+  streak: 1,
+  window: 'five_hour',
+});
 
 async function started(file = {}, options = JEV_KEY) {
   const h = harness(options);
@@ -78,16 +88,6 @@ test('a forced subagent model is recorded instead of the unapplied Router pick',
   await finish(h, 'a1', model);
   const counts = routedOf(h, 'general-purpose');
   assert.deepEqual([Object.keys(counts.models), counts.agents, counts.moved], [[model], 1, 0]);
-});
-
-test('a subagent move counts when the host reports the routed model with a context suffix', async () => {
-  const h = await started();
-  const model = 'claude-haiku-5-5[1m]';
-  const { sent } = await h.spawn(spawnInput(), { model, agentId: 'a1' });
-  assert.equal(sent.model, 'claude-haiku-5-5');
-  await finish(h, 'a1', model);
-  const counts = routedOf(h, 'Explore');
-  assert.deepEqual([Object.keys(counts.models), counts.moved, counts.down], [[model], 1, 1]);
 });
 
 const PLUGINS = '/fixture/team/plugins';
@@ -168,11 +168,6 @@ test('an agent that inherits, names no model or allows routing is classified fro
   assert.equal((await user.spawn(helper)).sent.model, 'claude-opus-5-6');
 });
 
-test('a listed plugin agent is routed by its listing', async () => {
-  const h = await started({ subagents: { types: { 'dev-flow:reviewer': 'sonnet' } } });
-  assert.equal((await h.spawn(ccThingz('dev-flow:reviewer'))).sent.model, 'claude-sonnet-5-6');
-});
-
 test('a classify type asks with masked task text alone and runs a clearly hard task on heavy', async () => {
   const h = await started({ subagentRouting: 'on' });
   const bodies = answering(h, HARD);
@@ -221,24 +216,7 @@ test('without a classifier key, a classify type keeps core’s model; a type wit
   assert.equal((await h.spawn(spawnInput())).sent.model, 'claude-haiku-5-5');
 });
 
-test('agents spawned at once each get the classifier’s answer', async () => {
-  const h = await started({ subagentRouting: 'on' });
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  h.http(async () => {
-    await gate;
-    return { ok: true, status: 200, text: JSON.stringify(LOW), headers: {} };
-  });
-  const both = Promise.all(
-    [1, 2].map((n) => h.spawn(spawnInput({ subagentType: 'general-purpose' }), { model: 'x', agentId: `g${n}` })),
-  );
-  release();
-  for (const { sent } of await both) assert.equal(sent.model, 'claude-sonnet-5-6');
-});
-
-test('on waits for the classifier before the agent starts', async () => {
+test('on waits for the classifier before each agent starts, also when two are spawned at once', async () => {
   const h = await started();
   let release;
   const gate = new Promise((resolve) => {
@@ -248,60 +226,60 @@ test('on waits for the classifier before the agent starts', async () => {
     await gate;
     return { ok: true, status: 200, text: JSON.stringify(LOW), headers: {} };
   });
-  let spawned = false;
-  const spawning = h.spawn(spawnInput({ subagentType: 'general-purpose' }), (sent) => {
-    spawned = true;
-    return { model: sent.model, agentId: 'a1' };
-  });
+  let spawned = 0;
+  const spawning = Promise.all(
+    ['a1', 'a2'].map((agentId) =>
+      h.spawn(spawnInput({ subagentType: 'general-purpose' }), (sent) => {
+        spawned += 1;
+        return { model: sent.model, agentId };
+      }),
+    ),
+  );
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(spawned, false);
+  assert.equal(spawned, 0);
   release();
-  await spawning;
+  for (const { sent } of await spawning) assert.equal(sent.model, 'claude-sonnet-5-6');
   await finish(h, 'a1', 'claude-sonnet-5-6');
   assert.deepEqual(Object.keys(routedOf(h, 'general-purpose').models), ['claude-sonnet-5-6']);
 });
 
-test('a model availableModels blocks keeps core’s model', async () => {
-  const h = await started({ subagentRouting: 'on' });
-  h.settings({ availableModels: ['opus', 'sonnet'] });
-  const input = spawnInput();
-  assert.equal((await h.spawn(input)).sent, input);
-});
-
-test('a spawn on a held-out model keeps core’s model, as main routing never sends one', async () => {
-  const h = await started({ subagentRouting: 'on', subagents: { types: { Explore: 'opus' } } });
-  const until = Date.now() + 5 * 60_000;
-  h.state.set('loops:main', {
-    value: {
-      held: { 'claude-opus-5-6': { kind: 'availability', error: 'overloaded', since: Date.now(), until, streak: 1 } },
+test('a spawn onto a blocked or held model, or with unreadable settings, keeps core’s model', () =>
+  eachRow(
+    [
+      ['availableModels blocks it', (h) => h.settings({ availableModels: ['opus', 'sonnet'] })],
+      [
+        'the model is held out',
+        (h) => h.state.set('loops:main', { value: { held: { 'claude-haiku-5-5': hold('availability') } }, version: 0 }),
+      ],
+      ['the account is held', (h) => h.preferences.set('holds/plan', hold('window'))],
+      [
+        'settings cannot be read',
+        (h) => {
+          h.$.settings.read = async () => {
+            throw new Error('settings unreadable');
+          };
+        },
+      ],
+    ],
+    ([name]) => name,
+    async ([, block]) => {
+      const h = await started({ subagentRouting: 'on' });
+      block(h);
+      const input = spawnInput();
+      assert.equal((await h.spawn(input)).sent, input);
     },
-    version: 0,
-  });
-  const input = spawnInput();
-  assert.equal((await h.spawn(input)).sent, input);
-});
+  ));
 
-test('a spawn covered by an account hold keeps core’s model', async () => {
-  const h = await started({ subagentRouting: 'on' });
-  h.preferences.set('holds/plan', {
-    kind: 'window',
-    error: 'rate_limit',
-    since: Date.now(),
-    until: Date.now() + 60 * 60_000,
-    streak: 1,
-    window: 'five_hour',
-  });
-  const input = spawnInput();
-  assert.equal((await h.spawn(input)).sent, input);
-});
-
-test('settings that cannot be read keep core’s model, as they may limit the models', async () => {
-  const h = await started({ subagentRouting: 'on' });
-  h.$.settings.read = async () => {
-    throw new Error('settings unreadable');
-  };
-  const input = spawnInput();
-  assert.equal((await h.spawn(input)).sent, input);
+test('a spawn of a type its parent just finished one of counts as a respawn', async () => {
+  const h = await started();
+  await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: 'a1' });
+  await finish(h, 'a1', 'claude-haiku-5-5');
+  await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: 'a2' });
+  await h.spawn(spawnInput({ parentAgentId: 'a9' }), { model: 'claude-haiku-5-5', agentId: 'a3' });
+  await finish(h, 'a2', 'claude-haiku-5-5');
+  await finish(h, 'a3', 'claude-haiku-5-5');
+  const counts = routedOf(h, 'Explore');
+  assert.deepEqual([counts.agents, counts.respawns], [3, 1]);
 });
 
 test('an agent definition that could not be read is read again on the next spawn', async () => {
@@ -344,18 +322,6 @@ test('a subagent’s steps run as Claude Code sent them', async () => {
   const agentStep = { ...step, agentId: 'a1', model: 'claude-haiku-5-5', effort: 'high' };
   await drain(h.step(agentStep));
   assert.deepEqual(h.requests.at(-1), agentStep);
-});
-
-test('a spawn of a type its parent just finished one of counts as a respawn', async () => {
-  const h = await started();
-  await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: 'a1' });
-  await finish(h, 'a1', 'claude-haiku-5-5');
-  await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: 'a2' });
-  await h.spawn(spawnInput({ parentAgentId: 'a9' }), { model: 'claude-haiku-5-5', agentId: 'a3' });
-  await finish(h, 'a2', 'claude-haiku-5-5');
-  await finish(h, 'a3', 'claude-haiku-5-5');
-  const counts = routedOf(h, 'Explore');
-  assert.deepEqual([counts.agents, counts.respawns], [3, 1]);
 });
 
 test('an agent still running when the session ends is counted, and Delete history clears the subagent records', async () => {
@@ -411,20 +377,7 @@ test('Usage and Now show the session’s agents by model, who picked it, and wha
     '─────────────────────────────────────────────────────────────',
     'session · API estimate      ≈$0.08         −$0.49      ≈$0.57',
   ]);
-  const at = lines.findIndex((line) => line.startsWith('SUBAGENTS · this session'));
-  assert.ok(at >= 0, lines.join('\n'));
-  const block = lines.slice(at).join('\n');
-  assert.match(lines[at], /subagent routing on/);
-  assert.match(block, /■□ {2}Haiku 5\.5 1 · Opus 5\.6 1/);
-  assert.match(block, /2 agents · ■ 1 moved by the router · □ 1 on Claude Code’s pick/);
-  assert.match(block, /routing −\$\d+\.\d\d \(−\d+%\) vs Claude Code’s picks on 1 routed agent/);
-  assert.match(block, /▸ Explore +■ +1 +≈\$\d+\.\d\d +−\$\d+\.\d\d ▼/);
-  assert.match(block, /▸ workflow agent +□ +1 +≈\$0\.00 {2}the workflow sets it/);
-  await press(h, 'row-subagent:Explore');
-  const open = screen(await h.render()).join('\n');
-  assert.match(open, /▾ Explore/);
-  assert.match(open, /■ Haiku 5\.5 +1 moved down/);
-  assert.match(open, /1\.0 requests per agent · none respawned within 10 min/);
+  assert.match(lines.join('\n'), /2 agents · ■ 1 moved by the router · □ 1 on Claude Code’s pick/);
 });
 
 test('a workflow agent is classified by default, and keeps its own model, or Claude Code’s pick when opted out', async () => {

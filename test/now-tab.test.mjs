@@ -4,6 +4,7 @@ import { DEFAULTS, loadConfig } from '../lib/config.mjs';
 import { renderPanel } from '../lib/panel.mjs';
 import { emptyUsage, recordUsage, replyEntry } from '../lib/usage.mjs';
 import { controls, ELEMENTS, find, recorder, screen, texts, unboxed } from './harness.mjs';
+import { eachRow } from './table.mjs';
 import { at, NOW, reply, SESSION, STORE } from './usage-fixtures.mjs';
 
 const view = (props = {}) => ({
@@ -74,16 +75,20 @@ test('a pending pin is the dropdown’s value, and its no-pin choice reads No pi
   assert.equal(pin.options[0].label, 'No pin');
 });
 
-for (const [value, call] of [
-  ['high', ['pin', 'high']],
-  ['micro', ['pin', 'micro']],
-  ['none', ['unpin']],
-])
-  test(`picking ${value} in the pin dropdown asks for ${call.join(' ')}`, () => {
-    const { calls, actions } = recorder();
-    pinSelect({ pendingPin: 'medium' }, actions).onSelect(value);
-    assert.deepEqual(calls, [call]);
-  });
+test('picking a value in the pin dropdown asks for that pin or unpin', async () =>
+  eachRow(
+    [
+      ['high', ['pin', 'high']],
+      ['micro', ['pin', 'micro']],
+      ['none', ['unpin']],
+    ],
+    ([value, call]) => `picking ${value} in the pin dropdown asks for ${call.join(' ')}`,
+    async ([value, call]) => {
+      const { calls, actions } = recorder();
+      pinSelect({ pendingPin: 'medium' }, actions).onSelect(value);
+      assert.deepEqual(calls, [call]);
+    },
+  ));
 
 test('at 40 columns the current route wraps switch support and the phase without losing either', () => {
   const shown = lines(
@@ -268,35 +273,45 @@ test('context shows the window fill once Claude Code reports it, and the cache r
 
 // The pane draws each Now section in a box from 72 columns and with no width; narrower, the plain lines.
 const bordered = (tree) => find(tree, (node) => node.type === 'Box' && node.props.borderStyle !== undefined);
-for (const [columns, heads] of [
-  [60, []],
-  [64, []],
-  [71, []],
-  [72, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
-  [80, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
-  [88, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
-  [null, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
-])
-  test(`at ${columns ?? 'no'} columns the Now sections draw in ${heads.length ? 'single-line boxes' : 'no box'}`, () => {
-    const tree = render({}, { columns, usage: PLAN });
-    const boxes = bordered(tree);
-    assert.deepEqual(
-      boxes.map((box) => texts(box)[0]),
-      heads,
-    );
-    assert.ok(boxes.every((box) => box.props.borderStyle === 'single'));
-    if (columns === null || !heads.length) return;
-    const wide = screen(tree).filter((line) => [...line].length > columns);
-    assert.deepEqual(wide, [], `${columns} columns`);
-  });
+test('the Now sections draw in single-line boxes from 72 columns, within the width', async () =>
+  eachRow(
+    [
+      [60, []],
+      [64, []],
+      [71, []],
+      [72, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
+      [80, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
+      [88, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
+      [null, ['CURRENT ROUTE', 'PLAN', 'SESSION', 'CONTEXT']],
+    ],
+    ([columns, heads]) =>
+      `at ${columns ?? 'no'} columns the Now sections draw in ${heads.length ? 'single-line boxes' : 'no box'}`,
+    async ([columns, heads]) => {
+      const tree = render({}, { columns, usage: PLAN });
+      const boxes = bordered(tree);
+      assert.deepEqual(
+        boxes.map((box) => texts(box)[0]),
+        heads,
+      );
+      assert.ok(boxes.every((box) => box.props.borderStyle === 'single'));
+      if (columns === null || !heads.length) return;
+      const wide = screen(tree).filter((line) => [...line].length > columns);
+      assert.deepEqual(wide, [], `${columns} columns`);
+    },
+  ));
 
-for (const [columns, main] of [
-  [60, '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.6'],
-  [52, '  main   ≈$4.30  ████████████████'],
-])
-  test(`at ${columns} columns the main cost bar ${main.includes(' vs ') ? 'keeps' : 'drops'} its note against no routing`, () => {
-    assert.ok(lines({}, { columns }).includes(main));
-  });
+test('the main cost bar drops its note against no routing only when too narrow', async () =>
+  eachRow(
+    [
+      [60, '  main   ≈$4.30  ████████████████  −$4.70 vs Opus 5.6'],
+      [52, '  main   ≈$4.30  ████████████████'],
+    ],
+    ([columns, main]) =>
+      `at ${columns} columns the main cost bar ${main.includes(' vs ') ? 'keeps' : 'drops'} its note against no routing`,
+    async ([columns, main]) => {
+      assert.ok(lines({}, { columns }).includes(main));
+    },
+  ));
 
 const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const planWindow = {

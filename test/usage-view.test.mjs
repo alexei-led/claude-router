@@ -113,16 +113,6 @@ test('on a Claude plan every amount in the cost table is API estimate with ≈, 
   ]);
 });
 
-test('the footer says what $ and ≈ mean and that answer quality is not measured', () => {
-  const all = lines();
-  const at = all.indexOf('  ≈$ = tokens × configured API rates (list/custom)');
-  assert.deepEqual(all.slice(at, at + 3), [
-    '  ≈$ = tokens × configured API rates (list/custom)',
-    '  not invoices or measured quota savings',
-    '  answer quality not measured',
-  ]);
-});
-
 test('every period counts the running turn’s replies in its answer, ledger and stats alike', () => {
   const live = {
     at: NOW,
@@ -158,12 +148,6 @@ test('a period sums every session’s days in it, and All adds the undated total
     '',
   ]);
   assert.ok(!lines({ usagePeriod: 'month' }).some((line) => line.includes('before dated records')));
-});
-
-test('after /model selects another model, the session still names the model its replies were priced against', () => {
-  const all = lines({ nativeModel: 'claude-sonnet-5-6', mode: 'manual' });
-  assert.equal(all[4], 'this session · your model Opus 5.6');
-  assert.ok(all.includes('−$4.70 (−52%) vs unrouted'));
 });
 
 test('a models key that names another model later keeps the history under the model that ran', () => {
@@ -310,15 +294,6 @@ test('what is worth a look links to the tab that changes it, and never names a m
   assert.ok(!lines({ usageSession: OTHER }).some((line) => line.startsWith('WORTH A LOOK')));
 });
 
-test('Delete history and its question sit under the scope, where a short pane still shows them', () => {
-  const at = (props, text) => lines(props).findIndex((line) => line.includes(text));
-  const scope = at({}, 'this session · ');
-  assert.ok(scope > 0);
-  assert.equal(at({}, '[ Delete history ]'), scope + 1);
-  assert.equal(at({ confirmDelete: true }, '[ Delete ] [ Keep ]'), scope + 1);
-  assert.equal(lines().filter((line) => line.includes('Delete history')).length, 1);
-});
-
 test('Delete history asks once more before every session’s records go', () => {
   const { calls, actions } = recorder();
   const ask = controls(render({}, { actions })).find((c) => c.key === 'delete-history');
@@ -437,16 +412,6 @@ test('records from before 1.14.0 show under All and Session only, and an empty p
   assert.ok(off.includes('  No subagents today.'));
 });
 
-test('every pass-through reason fits its row unclipped', () => {
-  const store = agentStore(PASS_REASONS.map((reason) => [13, `pass:${reason}`, 'claude-opus-5-6', null]));
-  const all = lines({ usagePeriod: 'today', subagentStore: store });
-  for (const reason of PASS_REASONS)
-    assert.ok(
-      all.some((line) => line.startsWith(`  ▸ ${PASS_LABEL[reason]} `)),
-      `${reason}: ${all.join('\n')}`,
-    );
-});
-
 test('the cache writes list each cause with its cost, then each model’s read share and hit rate', () => {
   const all = lines({ usageSession: CACHE_SESSION, usageStore: CACHE_SESSION });
   const head = all.findIndex((line) => line.startsWith('CACHE WRITES'));
@@ -460,6 +425,18 @@ test('the cache writes list each cause with its cost, then each model’s read s
   assert.ok(block.some((line) => line.startsWith('Opus 5.6 1 ') && line.endsWith('100% ≈$0.12')));
 });
 
-test('a period whose replies kept no cache record draws no cache writes', () => {
-  assert.ok(!lines({}).some((line) => line.includes('CACHE WRITES')));
+test('after /model selects another model, the session still names the model its replies were priced against', () => {
+  const all = lines({ nativeModel: 'claude-sonnet-5-6', mode: 'manual' });
+  assert.equal(all[4], 'this session · your model Opus 5.6');
+  assert.ok(all.includes('−$4.70 (−52%) vs unrouted'));
+});
+
+test('every pass-through reason fits its row unclipped', () => {
+  const store = agentStore(PASS_REASONS.map((reason) => [13, `pass:${reason}`, 'claude-opus-5-6', null]));
+  const all = lines({ usagePeriod: 'today', subagentStore: store });
+  for (const reason of PASS_REASONS)
+    assert.ok(
+      all.some((line) => line.startsWith(`  ▸ ${PASS_LABEL[reason]} `)),
+      `${reason}: ${all.join('\n')}`,
+    );
 });

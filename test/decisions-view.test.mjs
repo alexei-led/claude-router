@@ -24,11 +24,8 @@ test('each turn is one line: when, how long, the tier and route that ran last, t
     [only.took, only.tier, only.route, only.work, only.calls, only.why],
     ['42m', 'high', 'Opus 5.6 · xhigh', 'code', '172 req', '↑ needs stronger'],
   );
-});
-
-test('a turn still running shows … for how long and its requests', () => {
-  const [only] = decisionsOf(DEFAULTS, [start(NOW, OPUS_HIGH)]).turns;
-  assert.deepEqual([only.took, only.calls], ['…', '…']);
+  const [running] = decisionsOf(DEFAULTS, [start(NOW, OPUS_HIGH)]).turns;
+  assert.deepEqual([running.took, running.calls], ['…', '…']);
 });
 
 test('a turn notes at most two things, a failure first, then a classifier error, a shadow proposal, a move', () => {
@@ -77,9 +74,6 @@ test('the summary counts how often shadow proposed the route that ran, each merg
   assert.equal(decisionsOf(DEFAULTS, rows).summary, 'shadow agrees 4/5');
   assert.equal(decisionsOf(DEFAULTS, turn(NOW)).summary, null);
   assert.equal(decisionsOf(DEFAULTS, []), null);
-});
-
-test('shadow agreement compares what auto would serve, and the target only on a row from before that field', () => {
   const row = (alt) => start(NOW, OPUS_HIGH, { engine: 'shadow', alt });
   const cases = [
     ['serves the route that ran', { route: 'sonnet@max', serve: 'opus@high', move: 'dwell-held' }, '1/1'],
@@ -92,8 +86,8 @@ test('shadow agreement compares what auto would serve, and the target only on a 
     assert.equal(decisionsOf(DEFAULTS, [row(alt)]).summary, counted && `shadow agrees ${counted}`, name);
 });
 
-for (const columns of [88, 60, 44])
-  test(`at ${columns} columns every line of the block fits, one line per turn`, () => {
+test('every line of the block fits the pane, one line per turn, wide or narrow', () => {
+  for (const columns of [88, 60, 44]) {
     const rows = [
       start(NOW, OPUS_HIGH, { engine: 'shadow', alt: { route: 'sonnet@max', minUsd: 0.01, maxUsd: 0.38 } }),
       review(NOW + MIN, OPUS_XHIGH),
@@ -117,7 +111,8 @@ for (const columns of [88, 60, 44])
     assert.ok(block.length >= 4, block.join('\n'));
     for (const line of block) assert.ok([...line].length <= inner, `${[...line].length} > ${inner}: ${line}`);
     assert.equal(block.filter((line) => /^\d\d:\d\d /.test(line)).length, 3);
-  });
+  }
+});
 
 test('a failed try the router sent elsewhere notes that it got no reply', () => {
   const rows = [

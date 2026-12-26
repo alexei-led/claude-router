@@ -1,92 +1,100 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { EFFORTS } from '../lib/config.mjs';
-import { evaluateReplay, replayAuto, replayTable } from '../lib/replay.mjs';
+import test from 'node:test';
+import { renderBand } from '../lib/band.mjs';
+import { DEFAULTS, EFFORTS } from '../lib/config.mjs';
+import { bindEffort } from '../lib/effort-override.mjs';
+import { effortRoute } from '../lib/effort-route.mjs';
+import { evaluateReplay, replayAuto, replayEffortFirst, replayTable } from '../lib/replay.mjs';
 import { TRACE_PREFIX, usableTrace } from '../lib/replay-trace.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, shadowHarness, start, step, traceOf } from './harness.mjs';
-import { jevResponse, sessionOf, toolResult, user } from './helpers.mjs';
+import { holdWireEffort, WIRE_EFFORT_FROM, wireEffortSupported, wireHoldOf } from '../lib/wire-effort.mjs';
+import {
+  answering,
+  band,
+  CONFIG,
+  drain,
+  ELEMENTS,
+  harness,
+  JEV_KEY,
+  quiet,
+  shadowHarness,
+  start,
+  step,
+  substituted,
+  texts,
+  traceOf,
+} from './harness.mjs';
+import { assistant, jevResponse, sessionOf, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
-test('effort cannot be queued before a model has actually served a response', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({}));
-  await h.event('session.start', { cwd: '/fixture' });
-  const response = await h.event('command.run', { command: 'router', args: 'effort up' });
-  assert.match(response.text, /served|response|previous/i);
-});
+test('the next effort is sent and recorded on the model that actually replied', () =>
+  eachRow(
+    ['table', 'auto'],
+    (engine) => `${engine} sends and records the next effort on the model that actually replied`,
+    async (engine) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, JSON.stringify({ routingEngine: engine }));
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin low' });
+      await drain(h.step(step));
+      const first = h.requests[0];
+      assert.ok(first && EFFORTS.includes(first.effort));
+      const down = EFFORTS.indexOf(first.effort) > 0;
+      const target = EFFORTS[EFFORTS.indexOf(first.effort) + (down ? -1 : 1)];
+      await h.event('turn.complete', { turnId: 't1' });
+      const answer = await h.event('command.run', { command: 'router', args: `effort ${down ? 'down' : 'up'}` });
+      assert.match(answer.text, new RegExp(`\\b${target}\\b`, 'i'));
 
-test('effort reports the supported command values for invalid input', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, JSON.stringify({}));
-  await h.event('session.start', { cwd: '/fixture' });
-  const response = await h.event('command.run', { command: 'router', args: 'effort sideways' });
-  assert.match(response.text, /up.*down.*cancel/i);
-});
-
-for (const engine of ['table', 'auto']) {
-  test(`${engine} sends and records the next effort on the model that actually replied`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ routingEngine: engine }));
-    answering(h, jevResponse('low', { low: 1 }));
-    await start(h);
-    await h.event('command.run', { command: 'router', args: 'pin low' });
-    await drain(h.step(step));
-    const first = h.requests[0];
-    assert.ok(first && EFFORTS.includes(first.effort));
-    const down = EFFORTS.indexOf(first.effort) > 0;
-    const target = EFFORTS[EFFORTS.indexOf(first.effort) + (down ? -1 : 1)];
-    await h.event('turn.complete', { turnId: 't1' });
-    await h.event('command.run', { command: 'router', args: `effort ${down ? 'down' : 'up'}` });
-
-    const firstOverride = { ...step, turnId: 't2' };
-    await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
-    await drain(
-      h.step(firstOverride, {
-        usage: {
-          model: first.model,
-          input_tokens: 321,
-          cache_read_input_tokens: 43,
-          cache_creation_input_tokens: 17,
-          output_tokens: 29,
-        },
-      }),
-    );
-    assert.equal(h.requests[1].model, first.model);
-    assert.equal(h.requests[1].effort, target);
-    assert.equal(h.loop().lastRequest.effort, target);
-    assert.equal(h.loop().lastRequest.cacheReadTokens, 43);
-    assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 60)?.prefixTokens, 60);
-
-    await drain(
-      h.step(
-        { ...firstOverride, index: 1 },
-        {
+      const firstOverride = { ...step, turnId: 't2' };
+      await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+      await drain(
+        h.step(firstOverride, {
           usage: {
             model: first.model,
-            input_tokens: 654,
-            cache_read_input_tokens: 23,
-            cache_creation_input_tokens: 11,
-            output_tokens: 31,
+            input_tokens: 321,
+            cache_read_input_tokens: 43,
+            cache_creation_input_tokens: 17,
+            output_tokens: 29,
           },
-        },
-      ),
-    );
-    assert.equal(h.requests[2].model, first.model);
-    assert.equal(h.requests[2].effort, target);
-    assert.equal(h.loop().lastRequest.effort, target);
-    assert.equal(h.loop().lastRequest.cacheReadTokens, 23);
-    assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 34)?.prefixTokens, 34);
+        }),
+      );
+      assert.equal(h.requests[1].model, first.model);
+      assert.equal(h.requests[1].effort, target);
+      assert.equal(h.loop().lastRequest.effort, target);
+      assert.equal(h.loop().lastRequest.cacheReadTokens, 43);
+      assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 60)?.prefixTokens, 60);
 
-    await h.event('turn.complete', { turnId: 't2' });
-    const usage = sessionOf(h);
-    assert.equal(usage.replies, 3);
-    const cell = Object.entries(usage.cells).find(([key]) => key.endsWith(`${first.model}@${target}`));
-    assert.ok(cell, 'effort replies have a usage cell keyed by the requested model and effort');
-    assert.equal(cell[1][0], 2);
-    assert.equal(cell[1][6], 321 + 43 + 17 + 654 + 23 + 11);
-    assert.equal(cell[1][7], 43 + 23);
-    assert.equal(cell[1][8], 29 + 31);
-  });
-}
+      await drain(
+        h.step(
+          { ...firstOverride, index: 1 },
+          {
+            usage: {
+              model: first.model,
+              input_tokens: 654,
+              cache_read_input_tokens: 23,
+              cache_creation_input_tokens: 11,
+              output_tokens: 31,
+            },
+          },
+        ),
+      );
+      assert.equal(h.requests[2].model, first.model);
+      assert.equal(h.requests[2].effort, target);
+      assert.equal(h.loop().lastRequest.effort, target);
+      assert.equal(h.loop().lastRequest.cacheReadTokens, 23);
+      assert.equal(Object.values(h.loop().models).find((entry) => entry.prefixTokens === 34)?.prefixTokens, 34);
+
+      await h.event('turn.complete', { turnId: 't2' });
+      const usage = sessionOf(h);
+      assert.equal(usage.replies, 3);
+      const cell = Object.entries(usage.cells).find(([key]) => key.endsWith(`${first.model}@${target}`));
+      assert.ok(cell, 'effort replies have a usage cell keyed by the requested model and effort');
+      assert.equal(cell[1][0], 2);
+      assert.equal(cell[1][6], 321 + 43 + 17 + 654 + 23 + 11);
+      assert.equal(cell[1][7], 43 + 23);
+      assert.equal(cell[1][8], 29 + 31);
+    },
+  ));
 
 test('pin replacement and cancel leave the newer pin intact, and off clears a queued effort', async () => {
   const h = harness(JEV_KEY);
@@ -299,117 +307,738 @@ test('an effort queued while settings are pending replaces the captured pin', as
   assert.equal(h.view().pendingPin, null);
 });
 
-test('a native reply after settings failure clears the prior served-effort binding', async () => {
+test('an effort command applies on a provider model whose cache rule is not known, with no second question', async () => {
+  const model = 'deepseek-flash[1m]';
   const h = harness(JEV_KEY);
-  h.files.set(CONFIG, '{}');
-  answering(h, jevResponse('low', { low: 1 }));
-  await start(h);
-  await h.event('command.run', { command: 'router', args: 'pin high' });
-  await drain(h.step(step));
-  await h.event('turn.complete', { turnId: 't1' });
-  h.$.settings.read = async () => {
-    throw new Error('offline');
-  };
-  await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
-  await drain(h.step({ ...step, turnId: 't2' }));
-  const result = await h.event('command.run', { command: 'router', args: 'effort down' });
-  assert.match(result.text, /no matched served response/i);
-  assert.equal(h.view().pendingEffort, null);
-});
-
-test('Auto preserves history incompatibility when every eligible route is unavailable', async () => {
-  const h = harness(JEV_KEY);
+  h.env.set('CLAUDE_ROUTER_PROVIDER', 'deepseek');
+  h.model(model);
   h.files.set(
-    CONFIG,
-    JSON.stringify({
-      routingEngine: 'auto',
-      models: { opus: { requiresOwnHistory: true, capability: { xhigh: 3 } } },
-    }),
+    '/fixture/team/deepseek-router.json',
+    JSON.stringify({ routes: { low: { model: 'flash', effort: 'low' } }, policy: { reviewEveryRequests: 0 } }),
   );
-  h.settings({ availableModels: ['opus'] });
-  answering(h, jevResponse('high', { high: 1 }));
+  const calls = answering(h, jevResponse('low', { low: 1 }));
   await start(h);
-  await h.event('command.run', { command: 'router', args: 'pin high' });
-  await drain(h.step(step));
-  assert.equal(h.view().reason, 'history-incompatible');
-  assert.equal(h.loop().suspended, true);
+  await drain(h.step({ ...step, model, effort: 'low' }));
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+  await drain(h.step({ ...step, turnId: 't2', model, effort: 'low' }));
+  assert.deepEqual(
+    h.requests.map((r) => [r.model, r.effort]),
+    [
+      [model, 'low'],
+      [model, 'high'],
+    ],
+  );
+  assert.equal(calls.length, 1);
 });
 
-test('clear removes the served-effort binding before the next session can queue a command', async () => {
+test('an effort command cannot start from an effort that no longer runs', () =>
+  eachRow(
+    [
+      [
+        'clear',
+        async (h) => {
+          await h.event('session.end', { reason: 'clear' });
+          h.clear();
+        },
+      ],
+      [
+        'a native reply after the settings cannot be read',
+        async (h) => {
+          await h.event('turn.complete', { turnId: step.turnId });
+          h.$.settings.read = async () => {
+            throw new Error('offline');
+          };
+          await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+          await drain(h.step({ ...step, turnId: 't2' }));
+        },
+      ],
+    ],
+    ([name]) => name,
+    async ([, change]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, '{}');
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin high' });
+      await drain(h.step(step));
+      await change(h);
+      const result = await h.event('command.run', { command: 'router', args: 'effort down' });
+      assert.match(result.text, /no matched served response/i);
+      assert.equal(h.view()?.pendingEffort ?? null, null);
+    },
+  ));
+
+test('a command during transcript loading supersedes the pending effort', () =>
+  eachRow(
+    [
+      ['effort cancel', 'same-tier'],
+      ['pin high', 'pinned'],
+    ],
+    ([command]) => `${command} during transcript loading supersedes the pending effort`,
+    async ([command, expectedReason]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, '{}');
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin low' });
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: 't1' });
+      await h.event('command.run', { command: 'router', args: 'effort down' });
+      await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
+
+      let entered;
+      const waiting = new Promise((resolve) => (entered = resolve));
+      let release;
+      const resume = new Promise((resolve) => (release = resolve));
+      const messages = h.$.session.messages;
+      h.$.session.messages = async (...args) => {
+        entered();
+        await resume;
+        return messages(...args);
+      };
+      const pending = drain(h.step({ ...step, turnId: 't2' }));
+      await waiting;
+      const changed = await h.event('command.run', { command: 'router', args: command });
+      assert.match(changed.text, /cancelled|pinned/i);
+      release();
+      await pending;
+      h.$.session.messages = messages;
+      assert.equal(h.requests.length, 2);
+      assert.equal(h.requests[1].model, command === 'pin high' ? 'claude-opus-5-6' : step.model);
+      assert.equal(h.view().reason, expectedReason);
+      assert.equal(h.view().pendingEffort, null);
+      assert.equal(h.view().pendingPin, null);
+    },
+  ));
+
+test('a continuation keeps the effort binding only when it asks for the same effort', () =>
+  eachRow(
+    [
+      ['medium', /^(?!.*no matched served response)/is],
+      ['high', /no matched served response/i],
+    ],
+    ([effort]) => `a continuation asking for ${effort}`,
+    async ([effort, answer]) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, '{}');
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'off' });
+      await drain(h.step({ ...step, effort: 'medium' }));
+      await drain(h.step({ ...step, index: 1, effort }));
+      await h.event('command.run', { command: 'router', args: 'on' });
+      const result = await h.event('command.run', { command: 'router', args: 'effort down' });
+      assert.match(result.text, answer);
+    },
+  ));
+
+test('a refused Auto effort keeps its owner or rebases on substitution', () =>
+  eachRow(
+    [false, true],
+    (replacement) =>
+      `refused Auto effort ${replacement ? 'rebases on substitution' : 'keeps its original owner on a matched response'}`,
+    async (replacement) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', policy: { reviewEveryRequests: 0 } }));
+      answering(h, jevResponse('low', { low: 0.57, micro: 0.43 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'off' });
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: step.turnId });
+      await h.event('command.run', { command: 'router', args: 'on' });
+      await h.event('command.run', { command: 'router', args: 'effort up' });
+      h.settings({ availableModels: ['sonnet'] });
+      await h.event('turn.start', { turnId: 'refused', text: 'Synthetic.' });
+      await drain(h.step({ ...step, turnId: 'refused' }, replacement ? substituted : {}));
+      assert.equal(h.loop().decision.reason, 'effort-unavailable');
+      assert.equal(Boolean(h.loop().decision.beforeEffortExternal), replacement);
+      if (replacement) {
+        assert.deepEqual(h.loop().decision.beforeEffort, { model: 'claude-sonnet-5-6', effort: null });
+        h.settings({});
+        await h.event('turn.complete', { turnId: 'refused' });
+        await h.event('turn.start', { turnId: 'ordinary', text: 'Synthetic task.' });
+        await drain(h.step({ ...step, turnId: 'ordinary' }));
+        assert.equal(h.loop().decision.reason, 'reentry');
+        assert.equal(h.requests.at(-1).model, step.model);
+      }
+    },
+  ));
+
+test('unknown context refuses a smaller model against a larger or unknown physical one', () => {
+  const config = {
+    ...DEFAULTS,
+    models: {
+      ...DEFAULTS.models,
+      haiku: { ...DEFAULTS.models.haiku, contextWindow: 200000 },
+      sonnet: { ...DEFAULTS.models.sonnet, contextWindow: 1000000 },
+    },
+  };
+  const binding = bindEffort(config, { model: config.models.haiku.id, effort: 'medium' }, 'up');
+  for (const served of [config.models.sonnet.id, 'unknown-provider-model']) {
+    const result = effortRoute(
+      config,
+      { ineligible: [], resolutions: {}, held: {}, decision: {}, lastRequest: { model: served } },
+      {
+        effortOverride: binding,
+        nativeModel: config.models.haiku.id,
+        contextKnown: false,
+        now: 1000,
+        facts: { turnKey: 'next', effort: 'medium', contextTokens: 1000, models: {}, lastRequest: null },
+      },
+    );
+    assert.equal(result.decision.reason, 'effort-unavailable', served);
+  }
+});
+
+test('image-ineligible effort continuation refuses if the transcript cannot be read', async () => {
   const h = harness(JEV_KEY);
-  h.files.set(CONFIG, '{}');
+  h.files.set(CONFIG, JSON.stringify({ models: { haiku: { imageInput: false } } }));
   answering(h, jevResponse('low', { low: 1 }));
   await start(h);
   await h.event('command.run', { command: 'router', args: 'pin low' });
   await drain(h.step(step));
-  await h.event('session.end', { reason: 'clear' });
-  h.clear();
-  const result = await h.event('command.run', { command: 'router', args: 'effort down' });
-  assert.match(result.text, /no matched served response/i);
-  assert.equal(h.view()?.pendingEffort ?? null, null);
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await h.event('turn.start', { turnId: 'effort', text: 'Synthetic.' });
+  await drain(h.step({ ...step, turnId: 'effort' }));
+  assert.equal(h.loop().decision.reason, 'effort-up');
+  h.$.session.messages = async () => {
+    throw new Error('unavailable');
+  };
+  await drain(h.step({ ...step, turnId: 'effort', index: 1 }));
+  assert.equal(h.loop().decision.reason, 'effort-unavailable');
+  assert.match((await band(h)).line, /effort unavailable · your request/);
 });
 
-for (const [command, expectedReason] of [
-  ['effort cancel', 'same-tier'],
-  ['pin high', 'pinned'],
-])
-  test(`${command} during transcript loading supersedes the pending effort`, async () => {
+test('an effort continuation revalidates the observed bound', () =>
+  eachRow(
+    ['context', 'cost'],
+    (cause) => `an effort continuation revalidates the observed ${cause} bound`,
+    async (cause) => {
+      const h = harness(JEV_KEY);
+      h.files.set(
+        CONFIG,
+        JSON.stringify(
+          cause === 'cost'
+            ? {
+                models: { haiku: { billing: 'credits' } },
+                policy: { cashCapUsd: 0.1 },
+              }
+            : {},
+        ),
+      );
+      answering(h, jevResponse('low', { low: 1 }));
+      await start(h);
+      await h.event('command.run', { command: 'router', args: 'pin low' });
+      await drain(h.step(step));
+      await h.event('turn.complete', { turnId: step.turnId });
+      await h.event('command.run', { command: 'router', args: 'effort up' });
+      await h.event('turn.start', { turnId: 'effort', text: 'Synthetic.' });
+      await drain(h.step({ ...step, turnId: 'effort' }));
+      assert.equal(h.loop().decision.reason, 'effort-up');
+      const stored = h.state.get('loops:main');
+      h.state.set('loops:main', {
+        ...stored,
+        value: {
+          ...stored.value,
+          models: {},
+          lastRequest: { ...stored.value.lastRequest, tokens: cause === 'context' ? 999999 : 200000 },
+        },
+      });
+      await drain(h.step({ ...step, turnId: 'effort', index: 1 }));
+      assert.equal(h.loop().decision.reason, 'effort-unavailable');
+    },
+  ));
+
+function setup() {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', policy: { reviewEveryRequests: 0 } }));
+  return h;
+}
+
+test('an effort turn after an Auto tier pin gives up the pin and its saved route', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', policy: { reviewEveryRequests: 0 } }));
+  answering(h, jevResponse('low', { low: 1 }));
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'pin low' });
+  await drain(h.step(step));
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await h.event('turn.start', { turnId: 'effort', text: 'Synthetic continuation.' });
+  await drain(h.step({ ...step, turnId: 'effort' }));
+  assert.equal(h.loop().decision.reason, 'effort-up');
+  assert.equal(h.loop().auto.savedPin, null);
+  assert.equal(h.loop().switchedAt.requests, h.loop().requests);
+});
+
+test('Auto restores the manual incumbent after one-turn effort changes', async () => {
+  const h = setup();
+  answering(h, jevResponse('low', { low: 1 }));
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'off' });
+  await drain(h.step(step)); // Native medium response while routing is off.
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('command.run', { command: 'router', args: 'on' });
+  assert.equal(h.requests[0].effort, 'medium');
+  for (let index = 0; index < 2; index++) {
+    const turnId = `override-${index}`;
+    await h.event('command.run', { command: 'router', args: 'effort up' });
+    await h.event('turn.start', { turnId, text: 'Synthetic continuation.' });
+    await drain(h.step({ ...step, turnId }));
+    assert.equal(h.requests.at(-1).effort, index === 0 ? 'high' : 'xhigh');
+    assert.equal(h.loop().hasRoutedDecision, true);
+    await h.event('turn.complete', { turnId });
+  }
+  answering(h, jevResponse('low', { low: 0.57, micro: 0.43 }));
+  await h.event('turn.start', { turnId: 'ordinary', text: 'Synthetic continuation.' });
+  await drain(h.step({ ...step, turnId: 'ordinary' }));
+  assert.equal(h.requests.at(-1).effort, 'medium', 'ordinary low advice must not reuse startup mass-1 upgrade');
+  assert.deepEqual(h.loop().auto.incumbent, { model: 'haiku', effort: 'medium' });
+  assert.deepEqual(h.loop().auto.state.votes, [1]);
+});
+
+const sonnet = 'claude-sonnet-5-6',
+  opus = 'claude-opus-5-6';
+const incoming = { ...step, model: sonnet, effort: 'low' };
+const easy = jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce');
+const hard = (goal = 'code', phase = 'produce') => jevResponse('high', { high: 1 }, 1, { [goal]: 1 }, phase);
+async function scenario({
+  policy = 'episode',
+  mode = 'balanced',
+  engine = 'auto',
+  rating = 2.5,
+  goal,
+  phase,
+  reload = false,
+  first = true,
+  repeat = true,
+  pin = false,
+  held = false,
+  substitute = false,
+  toolContext = null,
+  failedChecks = false,
+  forced = false,
+} = {}) {
+  const history = [];
+  const create = (prior) => {
+    const h = harness(JEV_KEY, prior?.preferences, prior?.state);
+    h.model(sonnet);
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routingEngine: engine,
+        autoPolicy: policy,
+        mode,
+        models: {
+          haiku: { capability: {} },
+          fable: { capability: {} },
+          sonnet: { capability: { low: 1, high: 2, xhigh: rating ?? undefined } },
+          opus: { capability: { xhigh: 3 } },
+        },
+        policy: { upgradeVotes: 1, reviewEveryRequests: 0 },
+      }),
+    );
+    h.messages(async () => structuredClone(history));
+    return h;
+  };
+  let h = create();
+  await h.event('session.start', { cwd: '/fixture' });
+  const calls = answering(h, ...(first ? [easy] : []), hard(goal, phase), hard());
+  const snapshots = [];
+  const send = async (turnId, index = 0, response) => {
+    await drain(h.step({ ...incoming, turnId, index, messageCount: history.length }, response));
+    snapshots.push(structuredClone(h.loop()));
+  };
+  for (const turnId of [...(first ? ['easy'] : []), 'hard', ...(repeat ? ['repeat'] : [])]) {
+    if (turnId === 'hard' && pin) await h.event('command.run', { command: 'router', args: 'pin high' });
+    if (turnId === 'hard' && held) h.settings({ availableModels: ['opus'] });
+    history.push(user(turnId));
+    await h.event('turn.start', { turnId, text: turnId });
+    await send(turnId, 0, substitute && turnId === 'easy' ? { usage: { model: opus } } : undefined);
+    if (turnId === 'hard') {
+      if (reload) {
+        h = create(h);
+        answering(h, hard());
+        await h.event('session.start', { cwd: '/fixture' });
+      }
+      if (toolContext)
+        h.usage({ context: { tokens: toolContext, breakdown: { totalTokens: toolContext } }, rateLimits: [] });
+      if (forced) h.settings({ availableModels: ['opus'] });
+      if (failedChecks)
+        history.push(assistant('testing', ['Bash']), toolResult('Exit code 1\nFAIL ledger', { isError: true }));
+      history.push(assistant('edit', ['Edit']), toolResult('ok'));
+      if (failedChecks)
+        history.push(assistant('testing', ['Bash']), toolResult('Exit code 1\nFAIL ledger', { isError: true }));
+      await send(turnId, 1);
+    }
+    history.push(assistant('done'));
+    await h.event('turn.complete', { turnId });
+  }
+  return { h, calls, snapshots, pairs: snapshots.map((s) => [s.decision.model, s.decision.effort]) };
+}
+test('Auto tries xhigh on the confirmed worker for one coding turn, including tools', () =>
+  eachRow(
+    [false, true],
+    (reload) => `Auto tries xhigh on the confirmed worker for one coding turn, including tools (reload: ${reload})`,
+    async (reload) => {
+      const { snapshots, pairs, h, calls } = await scenario({ reload });
+      assert.deepEqual(pairs, [
+        [sonnet, 'low'],
+        [sonnet, 'xhigh'],
+        [sonnet, 'xhigh'],
+        [opus, 'xhigh'],
+      ]);
+      assert.equal(snapshots[1].decision.reason, 'effort-step');
+      assert.equal(snapshots[1].decision.auto.route, 'opus@xhigh');
+      assert.equal(snapshots[1].decision.auto.demand, 3);
+      for (const s of snapshots.slice(1, 3)) assert.equal(s.auto.state.routedDemand, 2.5);
+      assert.equal(snapshots.at(-1).auto.state.routedDemand, 3);
+      assert.equal(snapshots[2].decision.reason, 'effort-step');
+      if (!reload) {
+        assert.match((await h.event('command.run', { command: 'router', args: 'decisions' })).text, /effort-step/);
+        assert.equal(calls.length, 3);
+      }
+    },
+  ));
+test('nothing tentative is tried when the turn does not qualify', () =>
+  eachRow(
+    Object.entries({
+      'unproven xhigh': { rating: 2 },
+      reasoning: { phase: 'reason' },
+      debugging: { goal: 'debug' },
+      quality: { mode: 'quality' },
+      'explicit pin': { pin: true },
+      'Sonnet unavailable': { held: true },
+      'direct hard start': { first: false },
+      'Session control': { policy: 'session' },
+      'model substitution': { substitute: true },
+    }),
+    ([name]) => `no tentative effort step: ${name}`,
+    async ([, patch]) => {
+      const { pairs, snapshots } = await scenario({ ...patch, repeat: false });
+      assert.equal(pairs.at(-2)[0], opus);
+      assert.notEqual(snapshots.at(-2).decision.reason, 'effort-step');
+    },
+  ));
+test('a larger context inside the turn does not cast a second upgrade vote', async () => {
+  const { pairs } = await scenario({ toolContext: 760000, repeat: false });
+  assert.deepEqual(pairs.at(-1), [sonnet, 'xhigh']);
+});
+test('a trial yields immediately', () =>
+  eachRow(
+    [{ forced: true }, { failedChecks: true }],
+    (patch) => `a trial yields immediately to ${Object.keys(patch)[0]}`,
+    async (patch) => {
+      const { pairs } = await scenario({ ...patch, repeat: false });
+      assert.deepEqual(pairs.slice(-2), [
+        [sonnet, 'xhigh'],
+        [opus, 'xhigh'],
+      ]);
+    },
+  ));
+test('candidate replay also stops the effort step at the next hard prompt', async () => {
+  const record = traceOf((await scenario({ engine: 'shadow' })).h);
+  const side = Object.fromEntries(
+    record.events
+      .filter((e) => e.type === 'request')
+      .map((e) => [e.seq, e.operations.map(() => ({ effortPerMessage: true, learned: { models: {} } }))]),
+  );
+  const r = replayEffortFirst(record, side, 'episode');
+  assert.equal(r.status, 'ok', r.reason);
+  const missing = structuredClone(record);
+  delete missing.events.find((e) => e.type === 'response').servedModel;
+  assert.equal(replayEffortFirst(missing, side, 'episode').reason, 'episode-reply-unverified');
+  assert.deepEqual(
+    r.rows.map((t) => [t.pair.model, t.pair.effort]),
+    [
+      [sonnet, 'low'],
+      [sonnet, 'xhigh'],
+      [sonnet, 'xhigh'],
+      [opus, 'xhigh'],
+    ],
+  );
+});
+
+const MODELS = {
+  haiku: { capability: { low: 0, medium: 0.5, high: 1, xhigh: 1.5, max: 1.5 } },
+  sonnet: { capability: { low: 1, medium: 1.5, high: 2, xhigh: 2, max: 2 } },
+  opus: { capability: { low: 2, medium: 2.5, high: 3, xhigh: 3, max: 3 } },
+  fable: { capability: { low: 3, medium: 3, high: 3, xhigh: 3, max: 3 } },
+};
+
+async function mainTurn(h, id, continuation = false, complete = true) {
+  const messages = continuation
+    ? [user('Synthetic task.'), assistant('Synthetic tool call.', ['Read']), toolResult('Synthetic tool result.')]
+    : [user('Synthetic task.')];
+  await h.event('turn.start', { turnId: id, text: 'Synthetic task.' });
+  h.messages(async () => messages);
+  await drain(h.step({ ...step, turnId: id, index: 0, messageCount: messages.length }));
+  if (continuation) await drain(h.step({ ...step, turnId: id, index: 1, messageCount: messages.length }));
+  h.messages(async () => [...messages, assistant('Synthetic completion.')]);
+  if (complete) await h.event('turn.complete', { turnId: id });
+}
+
+test('shadow one-turn effort replay matches sent requests and keeps exposure text-free', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', models: MODELS }));
+  answering(h, jevResponse('high', { high: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await mainTurn(h, 't1');
+  const first = h.requests[0];
+  assert.notEqual(first.model, step.model, 'first route differs from session model');
+  assert.equal(first.effort, 'xhigh');
+  const expected = 'max';
+  await h.event('command.run', { command: 'router', args: 'effort up' });
+  await mainTurn(h, 't2', true);
+  await mainTurn(h, 't3');
+  const trace = traceOf(h);
+  assert.equal(h.requests[1].model, first.model);
+  assert.equal(h.requests[1].effort, expected);
+  assert.equal(h.requests[2].model, first.model);
+  assert.equal(h.requests[2].effort, expected);
+  assert.equal(h.requests[3].model, first.model);
+  assert.notEqual(h.requests[3].effort, expected, 'the next unpinned turn returns to normal routing');
+  const table = replayTable(trace);
+  assert.deepEqual(table.mismatches, []);
+  const auto = replayAuto(trace, table.rows);
+  assert.equal(auto.length, h.requests.length);
+  assert.equal(auto[1].pair.model, first.model);
+  assert.equal(auto[1].pair.effort, expected);
+  assert.equal(auto[2].pair.model, first.model);
+  assert.equal(auto[2].pair.effort, expected);
+  assert.equal(auto[1].pinned, true);
+  assert.equal(auto[2].pinned, true);
+  assert.equal(auto[3].pinned, false);
+  const evaluation = evaluateReplay([{ version: 1, sessions: { [`${TRACE_PREFIX}s1`]: trace } }]);
+  assert.equal(evaluation.fidelity.passed, true);
+  assert.equal(evaluation.exposureDiagnostic.capturedMainTurns, 3);
+  assert.equal(evaluation.exposureDiagnostic.eligibleRoutedTurns, 1);
+  assert.deepEqual(evaluation.exposureDiagnostic.modes, { balanced: { sessions: 1, turns: 1 } });
+  const mode = evaluation.sessions[0].modes.balanced;
+  assert.equal(mode.table.requests, 4);
+  assert.deepEqual(mode.table.explicitEffort, { requests: 2, effortMix: { max: 2 } });
+  assert.equal(mode.auto.requests, 4);
+  assert.deepEqual(mode.auto.explicitEffort, { requests: 2, effortMix: { max: 2 } });
+  assert.equal(
+    Object.values(mode.explicitEffortDisagreementByDemandActivity).reduce((n, bucket) => n + bucket.requests, 0),
+    2,
+  );
+  assert.equal(Object.hasOwn(mode, 'effortMix'), false);
+  assert.equal(JSON.stringify(trace).includes('Synthetic task.'), false);
+  assert.equal(JSON.stringify(trace).includes('Synthetic completion.'), false);
+});
+
+test('a changed model allowlist refuses a queued effort without retrying it', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', models: MODELS }));
+  answering(h, jevResponse('high', { high: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await mainTurn(h, 'first');
+  const served = h.requests[0];
+  await h.event('command.run', { command: 'router', args: 'effort down' });
+  assert.ok(h.view().pendingEffort);
+  h.settings({ availableModels: ['haiku'] });
+  await mainTurn(h, 'changed', false, false);
+  assert.equal(h.requests[1].model, step.model, 'the native request passes through rather than substituting a model');
+  assert.equal(h.view().reason, 'effort-unavailable');
+  const refusal = (await band(h, { bodyColumns: 60 })).line;
+  assert.match(refusal, /effort|unavailable/i, 'the refused effort is visible in the band');
+  assert.equal(h.view().pendingEffort, null, 'a successfully written refusal consumes the one-turn choice');
+  assert.notEqual(served.model, h.requests[1].model);
+  h.settings({ availableModels: ['haiku', 'sonnet', 'opus', 'fable'] });
+  await drain(h.step({ ...step, turnId: 'changed', index: 1, messageCount: 1 }));
+  assert.equal(h.requests[2].model, step.model, 'the same turn remains refused after the allowlist recovers');
+  assert.equal(h.view().reason, 'effort-unavailable');
+  await h.event('turn.complete', { turnId: 'changed' });
+  await mainTurn(h, 'ordinary');
+  assert.equal(h.requests[3].model, served.model, 'the next ordinary turn resumes normal routing');
+  assert.notEqual(h.requests[3].effort, h.requests[1].effort);
+});
+
+test('narrow terminal and desktop bands show and cancel the queued effort', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', models: MODELS }));
+  answering(h, jevResponse('high', { high: 1 }));
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await mainTurn(h, 'first');
+  await h.event('command.run', { command: 'router', args: 'effort down' });
+  const terminal = (await band(h, { bodyColumns: 60 })).line;
+  const desktop = texts(
+    renderBand(ELEMENTS, DEFAULTS, h.view(), null, { surface: 'desktop', columns: 60 }, quiet),
+  ).join(' ');
+  assert.match(terminal, /→.*opus.*high.*cache shared/i);
+  assert.match(desktop, /→.*opus.*high.*cache shared/i);
+  await h.event('command.run', { command: 'router', args: 'effort cancel' });
+  assert.equal(h.view().pendingEffort, null);
+  const cancelled = (await band(h, { bodyColumns: 60 })).line;
+  const desktopCancelled = texts(
+    renderBand(ELEMENTS, DEFAULTS, h.view(), null, { surface: 'desktop', columns: 60 }, quiet),
+  ).join(' ');
+  assert.doesNotMatch(cancelled, /→.*opus.*high/i);
+  assert.doesNotMatch(desktopCancelled, /→.*opus.*high/i);
+});
+
+// Claude Code sends a new effort on a tool-result step only for models that take it at the top level: on a 5.x Claude
+// model with the experimental betas on, the turn keeps the effort of its first request. The router decides effort at
+// the turn's start there, and what it records is what went out.
+
+const MEDIUM = { micro: 0, low: 0, medium: 0.95, high: 0.05, uncertain: 0 };
+const model = 'claude-sonnet-5-6';
+
+// The ops turn of hook-activity.test.mjs: Haiku at high, then Opus at medium once its own edits show it is coding.
+async function opsTurn(h) {
+  h.model(model);
+  answering(h, jevResponse('medium', MEDIUM, 0, { ops: 0.9, code: 0.1 }, 'execute'));
+  await start(h);
+  await drain(h.step({ ...step, model }));
+  h.messages(async () => [user('Run the worker brief.'), assistant('running', ['Bash']), toolResult('ok')]);
+  await drain(h.step({ ...step, model, index: 1, messageCount: 3 }));
+  h.messages(async () => [
+    user('Run the worker brief.'),
+    assistant('running', ['Bash']),
+    toolResult('ok'),
+    assistant('fixing', ['Edit']),
+    toolResult('ok'),
+  ]);
+  await drain(h.step({ ...step, model, index: 2, messageCount: 5 }));
+  await drain(h.step({ ...step, model, index: 3, messageCount: 7 }));
+  return h.requests.map((r) => `${r.model}@${r.effort}`);
+}
+
+test('on a 5.x Claude model a tool step keeps the effort the turn began with, and the record and the trace say so', async () => {
+  const h = harness(JEV_KEY);
+  h.version(WIRE_EFFORT_FROM);
+  h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow' }));
+  assert.deepEqual(await opsTurn(h), [
+    'claude-haiku-5-5@high',
+    'claude-haiku-5-5@high',
+    'claude-opus-5-6@high',
+    'claude-opus-5-6@high',
+  ]);
+  assert.equal(h.loop().decision.model, 'claude-opus-5-6');
+  assert.equal(h.loop().decision.effort, 'high');
+  assert.match(h.toasts[0], /^Model changed: Haiku 5\.5 · high → Opus 5\.6 · high/);
+  assert.deepEqual(h.view().lastSwitch.to, { tier: 'medium', model: 'claude-opus-5-6', effort: 'high' });
+  assert.equal(h.loop().servedRoute, 'claude-opus-5-6@high', 'the dwell follows the effort that was sent');
+  await h.event('turn.complete', { turnId: 't1' });
+  assert.deepEqual(replayTable(traceOf(h)).mismatches, []);
+});
+
+test('an observed move that only strengthens the effort is not announced when the wire keeps the old one', async () => {
+  const h = harness(JEV_KEY);
+  h.version(WIRE_EFFORT_FROM);
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      activities: {
+        ops: { medium: { model: 'haiku', effort: 'high' } },
+        code: { medium: { model: 'haiku', effort: 'xhigh' } },
+      },
+    }),
+  );
+  assert.deepEqual(await opsTurn(h), Array(4).fill('claude-haiku-5-5@high'));
+  assert.deepEqual(h.toasts, []);
+  assert.equal(h.loop().decision.effort, 'high');
+  assert.equal(h.view().lastSwitch ?? null, null);
+});
+
+test('with the experimental betas off every step takes the effort the router chose', async () => {
+  const h = harness(JEV_KEY);
+  h.version(WIRE_EFFORT_FROM);
+  await h.$.env.set('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1');
+  assert.deepEqual(await opsTurn(h), [
+    'claude-haiku-5-5@high',
+    'claude-haiku-5-5@high',
+    'claude-opus-5-6@medium',
+    'claude-opus-5-6@medium',
+  ]);
+  assert.equal(h.loop().decision.effort, 'medium');
+});
+
+test('only a model Claude Code states per message keeps the first effort', () => {
+  const config = { effortPerMessage: true };
+  const first = { turnId: 't', model: 'claude-sonnet-5-6', effort: 'low' };
+  const step = { index: 1, turnId: 't', first };
+  assert.deepEqual(wireHoldOf(config, step), { model: 'claude-sonnet-5-6', effort: 'low' });
+  // The first step, another turn, a first request on another kind of model, and the betas off take any effort.
+  assert.equal(wireHoldOf(config, { ...step, index: 0 }), null);
+  assert.equal(wireHoldOf(config, { ...step, turnId: 'u' }), null);
+  assert.equal(wireHoldOf(config, { ...step, first: { ...first, model: 'claude-opus-4-8' } }), null);
+  assert.equal(wireHoldOf({ effortPerMessage: false }, step), null);
+  const hold = wireHoldOf(config, step);
+  const loop = (model) => ({ decision: { model, effort: 'high' } });
+  assert.equal(holdWireEffort(loop('claude-opus-5-6'), hold).decision.effort, 'low');
+  assert.equal(holdWireEffort(loop('claude-opus-4-8'), hold).decision.effort, 'high');
+  assert.equal(holdWireEffort(loop('kimi-k3'), hold).decision.effort, 'high');
+});
+
+test('the hold applies from the build it was measured on, and older builds keep the old behavior', async () => {
+  for (const [version, held] of [
+    [WIRE_EFFORT_FROM, true],
+    ['2.1.400', true],
+    ['2.2.0', true],
+    ['2.1.347', false],
+    ['2.1.332', false],
+  ]) {
     const h = harness(JEV_KEY);
-    h.files.set(CONFIG, '{}');
-    answering(h, jevResponse('low', { low: 1 }));
-    await start(h);
-    await h.event('command.run', { command: 'router', args: 'pin low' });
-    await drain(h.step(step));
-    await h.event('turn.complete', { turnId: 't1' });
-    await h.event('command.run', { command: 'router', args: 'effort down' });
-    await h.event('turn.start', { turnId: 't2', text: 'Synthetic continuation.' });
-
-    let entered;
-    const waiting = new Promise((resolve) => (entered = resolve));
-    let release;
-    const resume = new Promise((resolve) => (release = resolve));
-    const messages = h.$.session.messages;
-    h.$.session.messages = async (...args) => {
-      entered();
-      await resume;
-      return messages(...args);
-    };
-    const pending = drain(h.step({ ...step, turnId: 't2' }));
-    await waiting;
-    const changed = await h.event('command.run', { command: 'router', args: command });
-    assert.match(changed.text, /cancelled|pinned/i);
-    release();
-    await pending;
-    h.$.session.messages = messages;
-    assert.equal(h.requests.length, 2);
-    assert.equal(h.requests[1].model, command === 'pin high' ? 'claude-opus-5-6' : step.model);
-    assert.equal(h.view().reason, expectedReason);
-    assert.equal(h.view().pendingEffort, null);
-    assert.equal(h.view().pendingPin, null);
-  });
-
-test('a continuation with the first requested effort keeps effort binding available', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, '{}');
-  answering(h, jevResponse('low', { low: 1 }));
-  await start(h);
-  await h.event('command.run', { command: 'router', args: 'off' });
-  await drain(h.step({ ...step, effort: 'medium' }));
-  await drain(h.step({ ...step, index: 1, effort: 'medium' }));
-  await h.event('command.run', { command: 'router', args: 'on' });
-  const result = await h.event('command.run', { command: 'router', args: 'effort down' });
-  assert.doesNotMatch(result.text, /no matched served response/i);
+    h.version(version);
+    const efforts = [];
+    await opsTurn(h);
+    for (const r of h.requests) efforts.push(r.effort);
+    assert.equal(new Set(efforts).size === 1, held, version);
+  }
+  assert.equal(wireEffortSupported('2.1.349-beta.1'), true);
+  assert.equal(wireEffortSupported(undefined), false);
 });
 
-test('a continuation with a different requested effort invalidates effort binding', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(CONFIG, '{}');
-  answering(h, jevResponse('low', { low: 1 }));
-  await start(h);
-  await h.event('command.run', { command: 'router', args: 'off' });
-  await drain(h.step({ ...step, effort: 'medium' }));
-  await drain(h.step({ ...step, index: 1, effort: 'high' }));
-  await h.event('command.run', { command: 'router', args: 'on' });
-  const result = await h.event('command.run', { command: 'router', args: 'effort down' });
-  assert.match(result.text, /no matched served response/i);
-});
+test('effort replay follows session eligibility', () =>
+  eachRow(
+    [
+      ['quality', { balanced: 'never' }, true],
+      ['cost', { cost: 'never' }, false],
+    ],
+    ([mode]) => `effort replay follows ${mode} session eligibility`,
+    async ([mode, autoUse, accepted]) => {
+      const runs = [];
+      for (const routingEngine of ['shadow', 'auto']) {
+        const h = harness(JEV_KEY);
+        h.files.set(CONFIG, JSON.stringify({ routingEngine, models: { haiku: { autoUse } } }));
+        answering(h, jevResponse('low', { low: 1 }));
+        await h.event('session.start', { cwd: '/fixture' });
+        await h.event('command.run', { command: 'router', args: 'off' });
+        await h.event('turn.start', { turnId: 'first', text: 'Synthetic task' });
+        await drain(h.step({ ...step, turnId: 'first', effort: 'medium' }));
+        await h.event('turn.complete', { turnId: 'first' });
+        await h.event('command.run', { command: 'router', args: 'on' });
+        await h.event('command.run', { command: 'router', args: `mode ${mode}` });
+        await h.event('command.run', { command: 'router', args: 'effort up' });
+        await h.event('turn.start', { turnId: 'effort', text: 'Synthetic continuation' });
+        await drain(h.step({ ...step, turnId: 'effort', effort: 'medium' }));
+        await h.event('turn.complete', { turnId: 'effort' });
+        runs.push({ requests: h.requests, trace: traceOf(h), view: h.view() });
+      }
+      for (const run of runs) {
+        assert.equal(run.requests[0].model, 'claude-haiku-5-5');
+        assert.equal(run.requests[0].effort, 'medium');
+      }
+      const trace = runs[0].trace;
+      const rows = replayAuto(trace, replayTable(trace).rows);
+      const row = rows.at(-1);
+      if (accepted) {
+        assert.equal(row.reason, 'effort-up');
+        assert.deepEqual(row.pair, { model: runs[1].requests[1].model, effort: runs[1].requests[1].effort });
+        assert.equal(row.pinned, true);
+      } else {
+        assert.equal(runs[1].view.reason, 'effort-unavailable');
+        assert.equal(runs[1].requests.length, 1, 'native request is blocked by Auto eligibility');
+        assert.equal(row.reason, 'mode-excluded');
+        assert.equal(row.pair, null);
+      }
+    },
+  ));

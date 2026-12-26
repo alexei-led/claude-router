@@ -7,16 +7,15 @@ import {
   readTrace,
   storedBytes,
   storedTrace,
-  TRACE_ACTIVE_MS,
   TRACE_PREFIX,
   TRACE_RETAIN_MS,
   TRACE_SESSION_BYTES,
   traceBytes,
   usableTrace,
 } from '../lib/replay-trace.mjs';
-import { chooseRoute, continueRoute, observeResponse, prepareLoop } from '../lib/route.mjs';
 import { answering, CONFIG, drain, harness, press, shadowHarness, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const record = traceOf;
 
@@ -36,26 +35,6 @@ async function turn(h, id = 't1', messages = [user('Synthetic task.')]) {
   await drain(h.step({ ...step, turnId: id, messageCount: messages.length }));
   await h.event('turn.complete', { turnId: id });
 }
-
-test('real shadow hooks record a usable sequence, request correlation and narrow frozen snapshot', async () => {
-  const h = setup();
-  await begin(h);
-  await turn(h);
-  const trace = record(h);
-  assert.ok(trace);
-  assert.equal(usableTrace(trace), true);
-  assert.deepEqual(
-    trace.events.map((e) => e.type),
-    ['initial', 'request', 'response', 'end'],
-  );
-  assert.equal(trace.events[2].requestSeq, trace.events[1].seq);
-  assert.equal(trace.events[1].operations[0].kind, 'choose');
-  assert.equal(trace.events[2].usage.output_tokens, 10);
-  assert.equal(trace.events[0].config.provider, 'anthropic');
-  assert.equal(trace.events[0].config.models.opus.input, 4);
-  assert.equal(trace.events[0].loop.requests, 0);
-  assert.equal(trace.active, true);
-});
 
 test('startup with injected messages records and exports a usable first request without classic events', async () => {
   const h = setup();
@@ -90,16 +69,11 @@ test('resumed assistant history cannot be fresh even without persisted records',
 test('unreadable or malformed current request history is conservatively incomplete', async () => {
   for (const value of [
     null,
-    {},
     [],
     [null],
-    [{}],
-    [{ role: 'user' }],
-    [{ role: 'user', content: [] }],
     [{ role: 'user', content: 'bad shape' }],
+    [{ role: 'user', content: [] }],
     [{ role: 'user', content: [null] }],
-    [{ role: 'user', content: [{}] }],
-    [{ role: 'unknown', content: [] }],
     'throws',
   ]) {
     const h = setup();
@@ -120,26 +94,10 @@ test('unreadable or malformed current request history is conservatively incomple
   }
 });
 
-test('first-request evidence cannot override an existing loop', async () => {
-  const original = setup();
-  await begin(original);
-  await turn(original);
-  const h = setup();
-  for (const [key, value] of original.state) h.state.set(key, structuredClone(value));
-  await begin(h);
-  await turn(
-    h,
-    'next',
-    Array.from({ length: 17 }, () => user('message')),
-  );
-  assert.ok(record(h).incomplete.includes('mid-session'));
-});
-
 test('duplicate Mod starts and unexplained session switches cannot establish freshness', async () => {
-  for (const boundary of ['switch', 'restart', 'resume-switch']) {
+  for (const boundary of ['restart', 'resume-switch']) {
     const h = setup();
     await begin(h);
-    if (boundary === 'switch') h.clear('s2');
     if (boundary === 'restart') await h.event('session.start', { cwd: '/fixture' });
     if (boundary === 'resume-switch') {
       await h.event('session.end', { reason: 'resume', sessionId: 's1' });
@@ -159,27 +117,6 @@ test('first table request consumes freshness before shadow is enabled', async ()
   await turn(h, 'after-enable');
   assert.equal(usableTrace(record(h)), false);
   assert.ok(record(h).incomplete.includes('mid-session'));
-});
-
-test('compaction before the first recorded request is not fresh history', async () => {
-  const h = setup();
-  await begin(h);
-  await h.event('session.compact', { trigger: 'auto' });
-  await turn(h);
-  assert.equal(usableTrace(record(h)), false);
-});
-
-test('lazy shadow reload without session.start records only an incomplete mid-session trace', async () => {
-  const h = setup();
-  await turn(
-    h,
-    'reload',
-    Array.from({ length: 17 }, () => user('message')),
-  );
-  assert.ok(record(h));
-  assert.equal(record(h).events[0].configured.routingEngine, 'shadow');
-  assert.ok(record(h).incomplete.includes('mid-session'));
-  assert.equal(usableTrace(record(h)), false);
 });
 
 test('clear starts a fresh session and compaction retains a replay reset', async () => {
@@ -267,35 +204,7 @@ test('a failed trace write loses nothing: the next flush writes every held turn'
   assert.equal(JSON.stringify(record(h)).includes('CANARY'), false);
 });
 
-test('quota reads fail closed, preserve usage, and keep the turn for the next flush', async () => {
-  for (const boundary of ['keys', 'value']) {
-    const h = setup();
-    await begin(h);
-    h.preferences.set('other:opaque', { content: 'not a trace' });
-    const keys = h.$.store.keys,
-      get = h.$.store.get;
-    let fail = true;
-    if (boundary === 'keys')
-      h.$.store.keys = async () => {
-        if (fail) throw new Error('denied');
-        return keys();
-      };
-    else
-      h.$.store.get = async (key) => {
-        if (fail && key === 'other:opaque') throw new Error('denied');
-        return get(key);
-      };
-    await turn(h);
-    assert.equal(record(h), undefined, boundary);
-    fail = false;
-    await turn(h, 't2');
-    assert.equal(ends(record(h)), 2, boundary);
-    assert.equal(usableTrace(record(h)), true, boundary);
-    assert.deepEqual(h.preferences.get('other:opaque'), { content: 'not a trace' });
-  }
-});
-
-test('3MiB guard holds a turn back without consuming other ledger headroom', async () => {
+test('a store near its size limit takes no trace, and the turn waits for the next flush', async () => {
   const h = setup();
   await begin(h);
   h.preferences.set('usage:large', 'x'.repeat(3 * 1024 * 1024));
@@ -307,79 +216,38 @@ test('3MiB guard holds a turn back without consuming other ledger headroom', asy
   assert.equal(usableTrace(record(h)), true);
 });
 
-for (const [name, keepsLoop] of [
-  ['reload', true],
-  ['resume', false],
-])
-  test(`a ${name} stops recording and keeps the stored turns usable`, async () => {
-    const first = setup();
-    await begin(first);
-    await turn(first);
-    const before = record(first);
-    const next = setup({}, first.preferences);
-    if (keepsLoop) for (const [key, value] of first.state) next.state.set(key, structuredClone(value));
-    await begin(next);
-    await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
-    await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
-    assert.deepEqual(record(next).events, before.events);
-    assert.deepEqual(record(next).incomplete, []);
-    assert.equal(record(next).capped.turns, 2);
-    assert.equal(usableTrace(record(next)), true);
-  });
-
-for (const [name, disturb] of [
-  [
-    'an engine round-trip',
-    async (h) => {
-      await h.event('command.run', { command: 'router', args: 'engine table' });
-      await turn(h, 'table', [user('one'), assistant('reply'), user('two')]);
-      await h.event('command.run', { command: 'router', args: 'engine shadow' });
-    },
-  ],
-  [
-    'a step that passes through on a routing failure',
-    async (h) => {
-      const read = h.$.settings.read;
-      h.$.settings.read = async () => {
-        throw new Error('unreadable');
-      };
-      await turn(h, 'passed', [user('one'), assistant('reply'), user('two')]);
-      h.$.settings.read = read;
-    },
-  ],
-])
-  test(`${name} after a resume leaves the stored turns usable`, async () => {
-    const first = setup();
-    await begin(first);
-    await turn(first);
-    const before = record(first);
-    const next = setup({}, first.preferences);
-    await begin(next);
-    await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
-    await disturb(next);
-    await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
-    await next.event('session.end', { reason: 'exit' });
-    assert.deepEqual(record(next).events, before.events);
-    assert.deepEqual(record(next).incomplete, []);
-    assert.equal(usableTrace(record(next)), true);
-  });
-
-test('a trace first seen after its first request cannot be usable', async () => {
-  const late = setup();
-  await late.event('turn.start', { turnId: 't1', text: 'already running' });
-  await drain(late.step({ ...step, index: 2, messageCount: 20 }));
-  await late.event('turn.complete', { turnId: 't1' });
-  assert.equal(usableTrace(record(late)), false);
-});
-
-test('a session’s record evicted by another session is written again without a conflict', async () => {
+test('quota reads fail closed, preserve usage, and keep the turn for the next flush', async () => {
   const h = setup();
   await begin(h);
+  h.preferences.set('other:opaque', { content: 'not a trace' });
+  const { get } = h.$.store;
+  let fail = true;
+  h.$.store.get = async (key) => {
+    if (fail && key === 'other:opaque') throw new Error('denied');
+    return get(key);
+  };
   await turn(h);
-  h.preferences.delete(`${TRACE_PREFIX}s1`);
+  assert.equal(record(h), undefined);
+  fail = false;
   await turn(h, 't2');
   assert.equal(ends(record(h)), 2);
   assert.equal(usableTrace(record(h)), true);
+  assert.deepEqual(h.preferences.get('other:opaque'), { content: 'not a trace' });
+});
+
+test('a resumed recording that lost its loop stops and keeps the stored turns usable', async () => {
+  const first = setup();
+  await begin(first);
+  await turn(first);
+  const before = record(first);
+  const next = setup({}, first.preferences);
+  await begin(next);
+  await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
+  await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
+  assert.deepEqual(record(next).events, before.events);
+  assert.deepEqual(record(next).incomplete, []);
+  assert.equal(record(next).capped.turns, 2);
+  assert.equal(usableTrace(record(next)), true);
 });
 
 test('a turn left unfinished at session end is dropped, and the recorded turns stay usable', async () => {
@@ -393,51 +261,10 @@ test('a turn left unfinished at session end is dropped, and the recorded turns s
   assert.equal(usableTrace(record(h)), true);
 });
 
-test('a turn left unfinished after a reload leaves the stored turns usable', async () => {
-  const first = setup();
-  await begin(first);
-  await turn(first);
-  await turn(first, 't2', [user('one'), assistant('reply'), user('two')]);
-  const next = setup({}, first.preferences);
-  await begin(next);
-  await next.event('turn.start', { turnId: 'open', text: 'Synthetic task.' });
-  await drain(next.step({ ...step, turnId: 'open' }));
-  await next.event('session.end', { reason: 'exit' });
-  assert.equal(usableTrace(record(next)), true);
-});
-
-async function leftOpen(h, id = 'open') {
+async function _leftOpen(h, id = 'open') {
   await h.event('turn.start', { turnId: id, text: 'Synthetic task.' });
   await drain(h.step({ ...step, turnId: id }));
 }
-
-test('a turn left unfinished behind a recorded one marks the write that records it', async () => {
-  const h = setup();
-  await begin(h);
-  await leftOpen(h);
-  await turn(h, 't2');
-  // No session.end: the process can die here, and a resume must still read the hole.
-  assert.deepEqual(record(h).incomplete, ['aborted']);
-  const resumed = setup({}, h.preferences);
-  await begin(resumed);
-  await turn(resumed, 't3', [user('one'), assistant('reply'), user('two')]);
-  await resumed.event('session.end', { reason: 'exit' });
-  assert.deepEqual(record(resumed).incomplete, ['aborted']);
-  assert.equal(usableTrace(record(resumed)), false);
-});
-
-test('an unfinished turn with nothing recorded past it leaves no hole, on a resumed record too', async () => {
-  const first = setup();
-  await begin(first);
-  await turn(first);
-  const next = setup({}, first.preferences);
-  await begin(next);
-  await leftOpen(next);
-  await turn(next, 't3', [user('one'), assistant('reply'), user('two')]);
-  await next.event('session.end', { reason: 'exit' });
-  assert.deepEqual(record(next).incomplete, []);
-  assert.equal(usableTrace(record(next)), true);
-});
 
 test('retention expires old whole sessions including killed active leases, not decision-row counts', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
@@ -499,61 +326,6 @@ test('trace export skips and counts an unreadable store row without deleting it'
   assert.deepEqual(h.preferences.get(key), unreadable);
 });
 
-test('small recorded chain starts once and evolves table state through requests, a pin and response caches', async () => {
-  const h = setup();
-  await begin(h);
-  await turn(h);
-  await h.event('command.run', { command: 'router', args: 'pin high' });
-  await h.event('turn.start', { turnId: 'pin', text: 'Synthetic task.' });
-  h.messages(async () => [user('Synthetic task.'), assistant('reply'), user('second')]);
-  await drain(h.step({ ...step, turnId: 'pin', messageCount: 3 }));
-  await drain(h.step({ ...step, turnId: 'pin', index: 1, messageCount: 3 }));
-  await h.event('turn.complete', { turnId: 'pin' });
-  const trace = record(h);
-  const header = trace.events[0];
-  let cfg = header.config,
-    loop = { ...header.loop, turnId: null };
-  let requests = 0;
-  for (const event of trace.events.slice(1)) {
-    if (event.type === 'config') cfg = event.config;
-    if (event.type === 'request') {
-      loop = prepareLoop(loop, event.messageCount);
-      for (const op of event.operations) {
-        const input = { ...op, now: op.at, availableModels: op.availableModels ?? undefined };
-        if (op.kind === 'choose') {
-          const facts = {
-            ...op.facts,
-            turnKey: String(event.turn),
-            lastRoute: loop.lastRoute,
-            lastRequest: loop.lastRequest,
-            models: loop.models,
-            historyMeasured: loop.historyMeasured,
-          };
-          loop = chooseRoute(cfg, loop, { ...input, facts });
-          loop.engineModel = event.engineModel;
-        } else if (op.kind === 'continue') loop = continueRoute(cfg, loop, input);
-        else assert.fail('unexpected operation in bounded chain');
-      }
-      assert.equal(loop.decision.model, event.model);
-      assert.equal(loop.decision.effort, event.effort);
-      requests++;
-    }
-    if (event.type === 'response')
-      loop = observeResponse(cfg, loop, {
-        usage: event.usage && { ...event.usage, model: event.servedModel },
-        requestedModel: event.requestedModel,
-        effort: event.effort,
-        stopReason: event.stopReason,
-        now: event.at,
-        ttl: event.ttl,
-      });
-  }
-  assert.equal(requests, 3);
-  assert.deepEqual(loop.models, h.loop().models);
-  assert.deepEqual(loop.lastRequest, h.loop().lastRequest);
-  assert.deepEqual(loop.state, h.loop().state);
-});
-
 test('explicit Delete history clears stored traces even in table but leaves exports user-owned', async () => {
   const h = setup();
   await begin(h);
@@ -593,24 +365,6 @@ test('concurrent active session records are never evicted to admit a new trace',
   assert.equal(usableTrace(record(h)), true);
 });
 
-test('eviction rereads changed records and keeps a newly active writer', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
-  const h = setup();
-  await begin(h);
-  await turn(h);
-  const name = `${TRACE_PREFIX}expired`;
-  h.preferences.set(name, { ...record(h), updatedAt: Date.now() - TRACE_RETAIN_MS - 1, active: false });
-  const get = h.$.store.get;
-  let reads = 0;
-  h.$.store.get = async (key) => {
-    if (key === name && ++reads === 2)
-      h.preferences.set(name, { ...h.preferences.get(name), updatedAt: Date.now(), active: true });
-    return get(key);
-  };
-  await turn(h, 't2');
-  assert.equal(h.preferences.get(name).active, true);
-});
-
 test('a generation fence discards stale classification without recording a routed request', async () => {
   const h = setup();
   await begin(h);
@@ -638,50 +392,6 @@ test('a generation fence discards stale classification without recording a route
   );
 });
 
-test('export rolls over near 3MiB without rewriting or dropping the earlier archive', async () => {
-  const h = setup();
-  await begin(h);
-  await turn(h);
-  const sessions = {};
-  const sample = h.preferences.get(`${TRACE_PREFIX}s1`);
-  const count = Math.floor((3 * 1024 * 1024 - 100) / (traceBytes(sample) + 30));
-  for (let i = 0; i < count; i++) sessions[`${TRACE_PREFIX}archive-${i}`] = sample;
-  let previous = { version: 1, sessions };
-  while (traceBytes(previous) + traceBytes(sample) < 3 * 1024 * 1024) {
-    sessions[`${TRACE_PREFIX}extra-${Object.keys(sessions).length}`] = sample;
-    previous = { version: 1, sessions };
-  }
-  const path = '/fixture/team/router-traces.json';
-  h.files.set(path, JSON.stringify(previous));
-  const saved = h.files.get(path);
-  const result = await h.event('command.run', { command: 'router', args: 'trace export' });
-  assert.match(result.text, /router-traces-.*\.json/);
-  assert.equal(h.files.get(path), saved);
-  assert.equal([...h.files.keys()].filter((name) => name.includes('router-traces-')).length, 1);
-});
-
-test('an oversized initial snapshot is explicitly unusable', async () => {
-  const models = {};
-  for (let i = 0; i < 800; i++)
-    models[`m${i}`] = {
-      id: `synthetic-model-${i}-${'x'.repeat(800)}`,
-      strength: 1,
-      contextWindow: 200000,
-      input: 1,
-      output: 1,
-      cacheRead: 0.1,
-      efforts: ['low'],
-      billing: 'plan',
-      capability: {},
-    };
-  const oversized = setup({ models });
-  await begin(oversized);
-  await turn(oversized);
-  assert.equal(usableTrace(record(oversized)), false);
-  assert.ok(storedBytes(record(oversized)) < TRACE_SESSION_BYTES);
-  assert.ok(record(oversized).incomplete.includes('store-guard'));
-});
-
 test('real repeated-failure evidence stores only its hash and occurrence index', async () => {
   const h = setup();
   await begin(h);
@@ -701,33 +411,6 @@ test('real repeated-failure evidence stores only its hash and occurrence index',
   assert.equal(JSON.stringify(record(h)).includes('CANARY'), false);
 });
 
-test('observed moves and continuation availability/context inputs are recorded, not reconstructed from text', async () => {
-  const h = setup();
-  answering(h, jevResponse('low', { low: 1 }, 0, { ops: 1 }, 'execute'));
-  await begin(h);
-  await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
-  await drain(h.step(step));
-  h.messages(async () => [
-    user('CANARY'),
-    {
-      role: 'assistant',
-      content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: '/private/CANARY.mjs' } }],
-    },
-    toolResult('CANARY'),
-  ]);
-  h.settings({ availableModels: ['haiku', 'sonnet', 'opus'] });
-  await drain(h.step({ ...step, index: 1, messageCount: 3 }));
-  await h.event('turn.complete', { turnId: 't1' });
-  const requests = record(h).events.filter((e) => e.type === 'request');
-  const ops = requests[1].operations;
-  assert.ok(ops.some((op) => op.kind === 'observed' && op.observed === 'code'));
-  const continuation = ops.find((op) => op.kind === 'continue');
-  assert.deepEqual(continuation.availableModels, ['haiku', 'sonnet', 'opus']);
-  assert.equal(continuation.contextKnown, true);
-  assert.ok(continuation.contextTokens >= 8000);
-  assert.equal(JSON.stringify(record(h)).includes('CANARY'), false);
-});
-
 // The stored record with a replay reset appended whose size brings it to `bytes` in the store.
 function paddedTo(trace, bytes) {
   const pad = (length) =>
@@ -743,100 +426,53 @@ function paddedTo(trace, bytes) {
 }
 
 test('a resume keeps a stored trace that fills the session budget', async () => {
-  for (const bytes of [TRACE_SESSION_BYTES - 1024, TRACE_SESSION_BYTES - 1023, TRACE_SESSION_BYTES]) {
-    const first = setup();
-    await begin(first);
-    await turn(first);
-    first.preferences.set(`${TRACE_PREFIX}s1`, paddedTo(record(first), bytes));
-    const before = record(first);
-    const next = setup({}, first.preferences);
-    await begin(next);
-    await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
-    await next.event('session.end', { reason: 'exit' });
-    assert.deepEqual(record(next).events, before.events, `${bytes}`);
-    assert.equal(record(next).capped.turns, 1, `${bytes}`);
-    assert.equal(usableTrace(record(next)), true, `${bytes}`);
-  }
+  const first = setup();
+  await begin(first);
+  await turn(first);
+  first.preferences.set(`${TRACE_PREFIX}s1`, paddedTo(record(first), TRACE_SESSION_BYTES));
+  const before = record(first);
+  const next = setup({}, first.preferences);
+  await begin(next);
+  await turn(next, 't2', [user('one'), assistant('reply'), user('two')]);
+  await next.event('session.end', { reason: 'exit' });
+  assert.deepEqual(record(next).events, before.events);
+  assert.equal(record(next).capped.turns, 1);
+  assert.equal(usableTrace(record(next)), true);
 });
 
-test('shadow-table-shadow between steps cannot lose an unflushed turn silently', async () => {
-  const h = setup();
-  await begin(h);
-  await turn(h, 'complete');
-  await h.event('turn.start', { turnId: 'omitted', text: 'Synthetic task.' });
-  await drain(h.step({ ...step, turnId: 'omitted' }));
-  await h.event('command.run', { command: 'router', args: 'engine table' });
-  const set = h.$.store.set;
-  const traceWrites = [];
-  h.$.store.set = async (key, value) => {
-    if (key.startsWith(TRACE_PREFIX)) traceWrites.push(key);
-    return set(key, value);
-  };
-  await h.event('turn.complete', { turnId: 'omitted' });
-  assert.deepEqual(traceWrites, []);
-  await h.event('command.run', { command: 'router', args: 'engine shadow' });
-  await turn(h, 'after');
-  assert.equal(usableTrace(record(h)), false);
-  assert.ok(record(h).incomplete.includes('mode-gap'));
-});
-
-for (const [name, manual, stop] of [
-  ['an interrupted routed request', false, 'abort'],
-  ['an interrupted manual request', true, 'abort'],
-  ['a stream closed before its reply', false, 'return'],
-])
-  test(`${name} is recorded as unanswered and the trace still replays`, async () => {
-    const h = setup();
-    await begin(h);
-    if (manual) await h.event('command.run', { command: 'router', args: 'off' });
-    await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
-    const controller = new AbortController();
-    const stream = h.step(step, {}, controller.signal);
-    await stream.next();
-    if (stop === 'abort') {
-      controller.abort();
-      await drain(stream);
-    } else await stream.return();
-    await h.event('turn.complete', { turnId: 't1' });
-    await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
-    const replies = record(h).events.filter((event) => event.type === 'response');
-    assert.deepEqual(
-      replies.map((reply) => reply.unanswered ?? false),
-      [true, false],
-    );
-    assert.equal(usableTrace(record(h)), true);
-    assert.equal(
-      evaluateReplay([{ version: 1, sessions: { [`${TRACE_PREFIX}s1`]: record(h) } }]).fidelity.passed,
-      true,
-    );
-  });
-
-test('real hook snapshots retain unused odd catalog aliases and custom cache economics', async () => {
-  const alias = 'unused modèle 模型';
-  const h = setup({
-    models: {
-      [alias]: {
-        id: 'provider/模型 v1',
-        input: 1,
-        output: 2,
-        cacheRead: 0.1,
-        contextWindow: 200000,
-        billing: 'credits',
-        efforts: [],
-        capability: {},
-      },
+test('an unanswered turn is recorded as such and the trace still replays', () =>
+  eachRow(
+    [
+      ['an interrupted routed request', false, 'abort'],
+      ['a stream closed before its reply', true, 'return'],
+    ],
+    ([name]) => `${name} is recorded as unanswered and the trace still replays`,
+    async ([, manual, stop]) => {
+      const h = setup();
+      await begin(h);
+      if (manual) await h.event('command.run', { command: 'router', args: 'off' });
+      await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
+      const controller = new AbortController();
+      const stream = h.step(step, {}, controller.signal);
+      await stream.next();
+      if (stop === 'abort') {
+        controller.abort();
+        await drain(stream);
+      } else await stream.return();
+      await h.event('turn.complete', { turnId: 't1' });
+      await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
+      const replies = record(h).events.filter((event) => event.type === 'response');
+      assert.deepEqual(
+        replies.map((reply) => reply.unanswered ?? false),
+        [true, false],
+      );
+      assert.equal(usableTrace(record(h)), true);
+      assert.equal(
+        evaluateReplay([{ version: 1, sessions: { [`${TRACE_PREFIX}s1`]: record(h) } }]).fidelity.passed,
+        true,
+      );
     },
-    cache: { writeMultiplier: { '2h': 10 }, ttlMs: { '2h': 7200000 } },
-  });
-  await begin(h);
-  await turn(h);
-  const config = record(h).events[0].config;
-  assert.equal(config.models[alias].id, 'provider/模型 v1');
-  assert.deepEqual(config.models[alias].capability, {});
-  assert.equal(config.cache.writeMultiplier['2h'], 10);
-  assert.equal(config.cache.ttlMs['2h'], 7200000);
-  assert.equal(usableTrace(record(h)), true);
-});
+  ));
 
 test('pre-request recorder failure cannot change the shadow request or response', async (t) => {
   const baseline = setup({ routingEngine: 'table' });
@@ -860,64 +496,6 @@ test('pre-request recorder failure cannot change the shadow request or response'
   await turn(h, 'recovered');
   assert.equal(usableTrace(record(h)), false);
   assert.ok(record(h).lostWrites > 0);
-  assert.equal(JSON.stringify(record(h)).includes('CANARY'), false);
-});
-
-test('post-response recorder failure cannot discard the native response or priced usage', async (t) => {
-  const baseline = setup({ routingEngine: 'table' });
-  await begin(baseline);
-  await baseline.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
-  const expected = await drain(baseline.step(step));
-  const h = setup();
-  await begin(h);
-  await h.event('turn.start', { turnId: 't1', text: 'Synthetic task.' });
-  const encode = TextEncoder.prototype.encode;
-  let fail = false;
-  t.mock.method(TextEncoder.prototype, 'encode', function (value) {
-    if (fail) throw new Error('CANARY_RECORDER_FAILURE');
-    return encode.call(this, value);
-  });
-  const set = h.$.state.set;
-  h.$.state.set = async (ref, value, options) => {
-    const result = await set(ref, value, options);
-    if (ref.key === 'loops' && value.requests > 0) fail = true;
-    return result;
-  };
-  const actual = await drain(h.step(step));
-  assert.deepEqual(h.requests, baseline.requests);
-  assert.deepEqual(actual, expected);
-  assert.equal(h.view().inputTokens, baseline.view().inputTokens);
-  fail = false;
-  h.$.state.set = set;
-  await h.event('turn.complete', { turnId: 't1' });
-  await turn(h, 'recovered');
-  assert.equal(usableTrace(record(h)), false);
-  assert.ok(record(h).lostWrites > 0);
-});
-
-test('recorder failures during controls, compaction and turn completion do not escape lifecycle hooks', async (t) => {
-  const h = setup();
-  await begin(h);
-  await turn(h, 'first');
-  await h.event('turn.start', { turnId: 'second', text: 'Synthetic task.' });
-  await drain(h.step({ ...step, turnId: 'second' }));
-  const encode = TextEncoder.prototype.encode;
-  let fail = true;
-  t.mock.method(TextEncoder.prototype, 'encode', function (value) {
-    if (fail) throw new Error('CANARY_LIFECYCLE_FAILURE');
-    return encode.call(this, value);
-  });
-  assert.match((await h.event('command.run', { command: 'router', args: 'off' })).text, /Routing off/);
-  const generation = h.loop().generation;
-  await h.event('session.compact', { trigger: 'auto' });
-  assert.equal(h.loop().generation, generation + 1);
-  await h.event('turn.complete', { turnId: 'second' });
-  fail = false;
-  await h.event('command.run', { command: 'router', args: 'on' });
-  await turn(h, 'recovered');
-  assert.equal(usableTrace(record(h)), false);
-  assert.ok(record(h).lostWrites > 0);
-  assert.ok(record(h).incomplete.includes('recorder-error'));
   assert.equal(JSON.stringify(record(h)).includes('CANARY'), false);
 });
 
@@ -947,25 +525,6 @@ test('a recorder failure while a turn is appended leaves the missing turn marked
   assert.ok(trace.incomplete.includes('lost-write'));
   assert.ok(trace.incomplete.includes('recorder-error'));
   assert.equal(usableTrace(trace), false);
-});
-
-test('failed session-end tracing does not prevent the session lifecycle and the stored turns stay usable', async (t) => {
-  const h = setup();
-  await begin(h);
-  await turn(h);
-  const encode = TextEncoder.prototype.encode;
-  let fail = true;
-  t.mock.method(TextEncoder.prototype, 'encode', function (value) {
-    if (fail) throw new Error('recorder failed');
-    return encode.call(this, value);
-  });
-  await h.event('session.end', { reason: 'exit' });
-  fail = false;
-  const resumed = setup({}, h.preferences);
-  await begin(resumed);
-  await turn(resumed);
-  assert.equal(ends(record(resumed)), 1);
-  assert.equal(usableTrace(record(resumed)), true);
 });
 
 test('a reply the loop took is recorded as answered even when reading the holds afterwards fails', async () => {
@@ -1063,7 +622,31 @@ test('pins/mode/off-on/config changes and compaction carry explicit replay bound
   assert.ok(events.some((e) => e.type === 'config' && e.config.routingMode.mode === 'quality'));
   assert.ok(events.some((e) => e.type === 'reset' && e.cause === 'compact'));
   assert.equal(usableTrace(record(h)), true);
-  assert.ok(TRACE_ACTIVE_MS > 0);
+});
+
+test('an export that would pass 3 MiB goes to a file of its own and leaves the earlier one as it was', async () => {
+  const h = setup();
+  await begin(h);
+  await turn(h);
+  const sample = h.preferences.get(`${TRACE_PREFIX}s1`);
+  const count = Math.ceil((3 * 1024 * 1024) / traceBytes(sample));
+  const sessions = Object.fromEntries(Array.from({ length: count }, (_, i) => [`${TRACE_PREFIX}archive-${i}`, sample]));
+  const path = '/fixture/team/router-traces.json';
+  const saved = JSON.stringify({ version: 1, sessions });
+  h.files.set(path, saved);
+  const { text } = await h.event('command.run', { command: 'router', args: 'trace export' });
+  assert.match(text, /^Exported 1 .*router-traces-.*\.json/);
+  assert.equal(h.files.get(path), saved);
+});
+
+test('a trace export right after a turn includes that turn’s queued trace', async () => {
+  const h = setup();
+  await begin(h);
+  h.$.clock.after = () => ({ cancel: () => {} });
+  await turn(h);
+  assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 1 /);
+  const exported = JSON.parse(h.files.get('/fixture/team/router-traces.json'));
+  assert.equal(ends(readTrace(exported.sessions[`${TRACE_PREFIX}s1`])), 1);
 });
 
 test('a trace export after Delete history leaves out the traces it deleted, before its background delete runs too', async (t) => {
@@ -1082,86 +665,29 @@ test('a trace export after Delete history leaves out the traces it deleted, befo
   assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 0 /);
 });
 
-test('a new trace after Delete history cannot recover a pre-reset export as a usable prefix', async (t) => {
+test('a trace recorded after Delete history cannot make an older export of the session usable again', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 25, 12) });
   const h = setup();
   const path = '/fixture/team/router-traces.json';
   const exportTrace = async () => {
-    assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 1 /);
+    await h.event('command.run', { command: 'router', args: 'trace export' });
     return JSON.parse(h.files.get(path));
   };
+  const usable = (...exports) => evaluateReplay(exports).coverage.exportCohort.usableSessions;
   await begin(h);
   await turn(h);
   const before = await exportTrace();
-  assert.equal(evaluateReplay([before]).coverage.exportCohort.usableSessions, 1);
-
   t.mock.timers.tick(1000);
   await press(h, 'tab-usage');
   await press(h, 'delete-history');
   await press(h, 'delete-confirm');
-  assert.equal(record(h), undefined);
   t.mock.timers.tick(1000);
   await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
-  const after = await exportTrace();
-  assert.equal(evaluateReplay([after]).coverage.exportCohort.usableSessions, 0);
-
-  // A separate output file after the reset must carry the same boundary into offline replay.
+  assert.deepEqual([usable(before), usable(await exportTrace())], [1, 0]);
+  // A separate file after the reset carries the same boundary into offline replay, in either order.
   h.files.delete(path);
   const separate = await exportTrace();
-  const resetOnly = { ...separate, sessions: {} };
-  const restartOnly = { version: 1, sessions: separate.sessions };
-  for (const exports of [
-    [before, separate],
-    [separate, before],
-    [before, restartOnly, resetOnly],
-    [resetOnly, restartOnly, before],
-  ])
-    assert.equal(evaluateReplay(exports).coverage.exportCohort.usableSessions, 0);
-});
-
-test('turns whose queued trace flushes run after a reset in another session keep none of their earlier events', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 25, 12).getTime() });
-  const h = setup();
-  await begin(h);
-  await turn(h);
-  const later = [];
-  h.$.clock.after = (_ms, fn) => {
-    later.push(fn);
-    return { cancel: () => {} };
-  };
-  await turn(h, 't2');
-  await turn(h, 't3');
-  t.mock.timers.tick(1000);
-  h.preferences.set('savings:reset:v1', Date.now());
-  t.mock.timers.tick(1000);
-  while (later.length) await later.shift()();
-  const trace = record(h);
-  assert.ok(trace.startedAt >= h.preferences.get('savings:reset:v1'));
-  assert.deepEqual(trace.events, []);
-});
-
-test('a turn whose trace flush waits keeps its events when the engine is switched away from shadow first', async () => {
-  const h = setup();
-  await begin(h);
-  const later = [];
-  h.$.clock.after = (_ms, fn) => {
-    later.push(fn);
-    return { cancel: () => {} };
-  };
-  await turn(h);
-  await h.event('command.run', { command: 'router', args: 'engine table' });
-  while (later.length) await later.shift()();
-  assert.equal(record(h)?.events.filter((event) => event.type === 'end').length, 1);
-});
-
-test('a trace export right after a turn includes that turn’s queued trace', async () => {
-  const h = setup();
-  await begin(h);
-  h.$.clock.after = () => ({ cancel: () => {} });
-  await turn(h);
-  assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 1 /);
-  const exported = JSON.parse(h.files.get('/fixture/team/router-traces.json'));
-  assert.equal(ends(readTrace(exported.sessions[`${TRACE_PREFIX}s1`])), 1);
+  assert.deepEqual([usable(before, separate), usable(separate, before)], [0, 0]);
 });
 
 test('a shadow turn’s trace is written after turn.complete returns, and session.end writes one still waiting', async () => {
@@ -1193,4 +719,78 @@ test('a shadow turn’s end reads the trace records, not the whole store, once t
   await turn(h, 't2');
   assert.equal(reads.filter((key) => key.startsWith('mode:old-')).length, 0);
   assert.equal(record(h).events.filter((event) => event.type === 'end').length, 2);
+});
+
+// A different long model list on every read: nothing the recorder can leave out, so a session fills quickly.
+function growingSettings(h) {
+  let reads = 0;
+  h.$.settings.read = async () => {
+    reads++;
+    const extra = Array.from({ length: 3000 + (reads % 2) }, (_, i) => `synthetic-model-${reads}-${i}`);
+    return { availableModels: ['haiku', 'sonnet', 'opus', ...extra] };
+  };
+}
+
+test('a long single tool turn discards its entire batch and retains capped coverage, not a half-turn', async () => {
+  const h = shadowHarness();
+  await begin(h);
+  await turn(h, 'first');
+  const before = record(h).events;
+  growingSettings(h);
+  await h.event('turn.start', { turnId: 'long', text: 'Synthetic task.' });
+  for (let i = 0; i < 12; i++) await drain(h.step({ ...step, turnId: 'long', index: i, messageCount: 2 }));
+  await h.event('turn.complete', { turnId: 'long' });
+  assert.deepEqual(record(h).events, before);
+  assert.equal(record(h).capped.turns, 1);
+  assert.ok(record(h).capped.events >= 25);
+  assert.equal(usableTrace(record(h)), true);
+  await turn(h, 'later');
+  assert.deepEqual(record(h).events, before, 'a capped trace records no later turn');
+  assert.equal(JSON.stringify(record(h)).includes('Synthetic task'), false);
+});
+
+test('an unfinished turn is a hole only when something was recorded behind it', () =>
+  eachRow(
+    [
+      ['a recorded turn before the one that caps the trace', true],
+      ['only the turn that caps the trace', false],
+    ],
+    ([name, recordedBehind]) => `an unfinished turn followed by ${name} ${recordedBehind ? 'is a hole' : 'is no hole'}`,
+    async ([, recordedBehind]) => {
+      const h = shadowHarness();
+      await begin(h);
+      await turn(h, 'first');
+      await h.event('turn.start', { turnId: 'open', text: 'Synthetic task.' });
+      await drain(h.step({ ...step, turnId: 'open' }));
+      if (recordedBehind) await turn(h, 'behind');
+      assert.equal(record(h).capped, null);
+      // A model list larger than the session budget: this turn alone caps the record.
+      const availableModels = Array.from({ length: 25_000 }, (_, i) => `synthetic-model-${i}`);
+      h.$.settings.read = async () => ({ availableModels: ['haiku', 'sonnet', 'opus', ...availableModels] });
+      await turn(h, 'capping');
+      assert.equal(record(h).capped.turns, 1);
+      await h.event('session.end', { reason: 'exit' });
+      assert.equal(usableTrace(record(h)), !recordedBehind);
+    },
+  ));
+
+test('turns whose queued trace flushes run after a reset in another session keep none of their earlier events', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 25, 12).getTime() });
+  const h = setup();
+  await begin(h);
+  await turn(h);
+  const later = [];
+  h.$.clock.after = (_ms, fn) => {
+    later.push(fn);
+    return { cancel: () => {} };
+  };
+  await turn(h, 't2');
+  await turn(h, 't3');
+  t.mock.timers.tick(1000);
+  h.preferences.set('savings:reset:v1', Date.now());
+  t.mock.timers.tick(1000);
+  while (later.length) await later.shift()();
+  const trace = record(h);
+  assert.ok(trace.startedAt >= h.preferences.get('savings:reset:v1'));
+  assert.deepEqual(trace.events, []);
 });

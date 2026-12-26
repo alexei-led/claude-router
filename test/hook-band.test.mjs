@@ -106,7 +106,15 @@ test('the band hover row pins, unpins and switches to two rows', async () => {
   assert.match(h.toasts.at(-1), /medium pinned/);
   await (await band(h)).controls.find((node) => node.key === 'band-unpin').onPress();
   assert.equal(h.view().pendingPin, null);
-  await (await band(h)).controls.find((node) => node.key === 'band-detail').onPress();
+  const detail = (await band(h)).controls.find((node) => node.key === 'band-detail');
+  await detail.onPress();
+  assert.equal(preferences.get('band:detail'), true);
+  await detail.onPress();
+  assert.equal(preferences.get('band:detail'), false, 'a second press on the same drawing toggles back');
+  // The pane's setting is the same toggle.
+  await controls(await h.render())
+    .find((node) => node.key === 'band-detail-toggle')
+    .onPress();
   assert.equal(preferences.get('band:detail'), true);
   await h.event('command.run', { command: 'router', args: 'pin low' });
   await drain(h.step(step));
@@ -178,34 +186,6 @@ test('a narrow band never exceeds its width: optional parts drop, then the route
   }
 });
 
-test('two presses on one drawn band toggle two rows on and off again', async () => {
-  const preferences = new Map();
-  const h = harness({}, preferences);
-  await start(h);
-  const detail = (await band(h)).controls.find((node) => node.key === 'band-detail');
-  await detail.onPress();
-  await detail.onPress();
-  assert.equal(h.view().bandDetail, false);
-  assert.equal(preferences.get('band:detail'), false);
-});
-
-test('the pane’s session row setting and the band share one toggle that is remembered', async () => {
-  const preferences = new Map();
-  const h = harness({}, preferences);
-  await start(h);
-  const toggle = async () => {
-    const tree = await h.render(undefined, 'desktop');
-    return controls(tree).find((node) => node.key === 'band-detail-toggle');
-  };
-  assert.equal((await toggle()).label, 'Show session row in band');
-  await (await toggle()).onPress();
-  assert.equal(h.view().bandDetail, true);
-  assert.equal(preferences.get('band:detail'), true);
-  assert.equal((await toggle()).label, 'Hide session row in band');
-  // The terminal's SESSION line has the same toggle, named by the band's rows.
-  assert.equal(controls(await h.render()).find((node) => node.key === 'band-detail-toggle').label, 'band: 1 row');
-});
-
 test('another mod’s row and the band stack with nothing between them on every surface', async () => {
   const h = harness();
   await start(h);
@@ -220,4 +200,113 @@ test('another mod’s row and the band stack with nothing between them on every 
     assert.equal(tree.props.children[0], row, `${surface}`);
     assert.equal(tree.props.children[1].props.key, 'router-band', `${surface}`);
   }
+});
+
+const spawnInput = (extra) => ({
+  tool_use_id: 'toolu_1',
+  prompt: 'Find where the cache key is built.',
+  description: 'Locate cache key',
+  subagentType: 'Explore',
+  provider: { plugin: 'engine', tier: 'core' },
+  parentModel: 'claude-opus-5-6',
+  permissionMode: 'default',
+  background: false,
+  fork: false,
+  ...extra,
+});
+const listed = (id, extra) => ({
+  id,
+  type: 'Explore',
+  description: 'Locate cache key',
+  status: 'running',
+  ...extra,
+});
+
+// Spawns an agent the router routes to Haiku and Claude Code lists as running.
+async function spawned(h, ...ids) {
+  for (const id of ids) await h.spawn(spawnInput(), { model: 'claude-haiku-5-5', agentId: id });
+  h.agents(ids.map((id) => listed(id)));
+}
+
+const press = async (h, key, props) => {
+  const control = (await band(h, props)).controls.find((node) => node.key === key);
+  assert.ok(control, `no control ${key}`);
+  return control.onPress();
+};
+
+test('the band lists the running agents and a press opens one in the main view', async () => {
+  const h = harness();
+  await start(h);
+  await spawned(h, 'a1', 'a2');
+  const { line, controls } = await band(h);
+  assert.match(line, /agents 2/);
+  assert.deepEqual(
+    controls.filter((node) => node.key?.startsWith('band-agent-')).map((node) => [node.key, node.label]),
+    [
+      ['band-agent-a1', '▸ ■ Haiku 5.5 Explore · Locate cache key ●'],
+      ['band-agent-a2', '▸ ■ Haiku 5.5 Explore · Locate cache key ●'],
+    ],
+  );
+  await press(h, 'band-agent-a2');
+  assert.deepEqual(h.views, [{ agentId: 'a2' }]);
+  assert.deepEqual(h.toasts, []);
+  h.viewAnswer({ deny: 'the agent is not in the tasks list' });
+  await press(h, 'band-agent-a2');
+  assert.deepEqual(h.toasts, ['the agent is not in the tasks list']);
+});
+
+test('the rows follow the agents that run: the view holds their ids and a finished agent leaves', async () => {
+  const h = harness();
+  await start(h);
+  assert.equal((await band(h)).line.includes('agents'), false);
+  await spawned(h, 'a1', 'a2');
+  assert.deepEqual(h.view().subagentIds, ['a1', 'a2']);
+  await h.event('turn.complete', { turnId: 'a1-t', agentId: 'a1' });
+  assert.deepEqual([h.view().subagentIds, h.view().subagentsRunning], [['a2'], 1]);
+  h.agents([listed('a1', { status: 'completed' }), listed('a2')]);
+  const { controls } = await band(h);
+  assert.deepEqual(
+    controls.filter((node) => node.key?.startsWith('band-agent-')).map((node) => node.key),
+    ['band-agent-a2'],
+  );
+});
+
+test('a teammate, an unlisted agent and an agent without a record get no row', async () => {
+  const h = harness();
+  await start(h);
+  await spawned(h, 'a1', 'a2', 'a3');
+  h.agents([
+    listed('a1', { teammateId: 'dev@team' }),
+    listed('a2'),
+    listed('a4'),
+    listed('a5', { status: 'completed' }),
+  ]);
+  const { controls } = await band(h);
+  assert.deepEqual(
+    controls.filter((node) => node.key?.startsWith('band-agent-')).map((node) => node.key),
+    ['band-agent-a2'],
+  );
+});
+
+test('three rows at most, then how many more', async () => {
+  const h = harness();
+  await start(h);
+  await spawned(h, 'a1', 'a2', 'a3', 'a4', 'a5');
+  const { line, controls } = await band(h);
+  assert.equal(controls.filter((node) => node.key?.startsWith('band-agent-')).length, 3);
+  assert.match(line, /agents 5.*\+2/);
+});
+
+test('an agent’s band has a way back to the main view and no rows of its own', async () => {
+  const h = harness();
+  await start(h);
+  await spawned(h, 'a1', 'a2');
+  const view = { agentId: 'a1' };
+  const { controls } = await band(h, { view });
+  assert.deepEqual(
+    controls.map((node) => node.key),
+    ['band-back'],
+  );
+  await controls[0].onPress();
+  assert.deepEqual(h.views, [{}]);
 });

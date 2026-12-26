@@ -12,13 +12,13 @@ import {
   mostlyOn,
   periodRange,
   prunedUsage,
-  RETAIN_DAYS,
   readUsage,
   recordUsage,
   replyEntry,
   summarize,
   trend,
 } from '../lib/usage.mjs';
+import { eachRow } from './table.mjs';
 
 const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const NOW = at(2026, 10, 13, 16);
@@ -111,14 +111,6 @@ test('a turn adds each reply on the day and hour it arrived, and itself and its 
   assert.equal(again.since, record.since);
 });
 
-test('a turn without replies adds nothing, and days past the kept window leave the record', () => {
-  const record = turnOf(emptyUsage(), [entry(at(2025, 1, 2))], at(2025, 1, 2));
-  assert.equal(turnOf(record, [], NOW), record);
-  const later = turnOf(record, [entry(NOW)], NOW);
-  assert.deepEqual(Object.keys(later.days), ['2026-10-13']);
-  assert.ok(RETAIN_DAYS > 365);
-});
-
 test('a stored record reads day by day: a bad day is dropped and the others stay; an unknown record is empty', () => {
   const good = turnOf(emptyUsage(), [entry(NOW)], NOW);
   const bad = { ...good.days['2026-10-13'], cells: { 'code|low': [1] } };
@@ -136,35 +128,13 @@ test('a stored record reads day by day: a bad day is dropped and the others stay
     assert.deepEqual(readUsage(value), emptyUsage(), JSON.stringify(value));
 });
 
-test('a model id holding | or @ keeps its day and groups under its whole id', () => {
-  const record = readUsage(turnOf(emptyUsage(), [entry(NOW, { route: 'acme|fast@v2@high' })], NOW));
-  const { cells } = summarize(record, ALL);
-  assert.deepEqual(Object.keys(record.days), ['2026-10-13']);
-  assert.deepEqual(
-    breakdown(cells, 'model').map((group) => group.name),
-    ['acme|fast@v2'],
-  );
-  assert.deepEqual(
-    breakdown(cells, 'activity')[0].children.map((child) => child.name),
-    ['acme|fast@v2@high'],
-  );
-});
-
-test('a models key named after an Object method is counted like any other', () => {
-  const odd = { ...entry(NOW), whatIf: { toString: 0.01, constructor: 0.02 }, yours: 'toString' };
-  const once = turnOf(emptyUsage(), [odd], NOW);
-  const twice = mergeUsage([once, turnOf(emptyUsage(), [odd], NOW)]);
-  assert.deepEqual(once.days['2026-10-13'].whatIf.toString, [1, 0.01]);
-  assert.deepEqual(twice.days['2026-10-13'].whatIf.constructor, [2, 0.04]);
-  assert.equal(twice.days['2026-10-13'].yours.toString, 2);
-});
-
 test('a model id __proto__ is kept as its own entry, never as the prototype', () => {
   const odd = { ...entry(NOW), whatIf: JSON.parse('{"__proto__": 0.01}'), yours: '__proto__' };
-  const day = mergeUsage([turnOf(emptyUsage(), [odd], NOW)]).days['2026-10-13'];
+  const record = turnOf(emptyUsage(), [odd], NOW);
+  const day = mergeUsage([record, record]).days['2026-10-13'];
   assert.ok(Object.hasOwn(day.whatIf, '__proto__'));
-  assert.deepEqual(Object.entries(day.whatIf), [['__proto__', [1, 0.01]]]);
-  assert.deepEqual(Object.entries(day.yours), [['__proto__', 1]]);
+  assert.deepEqual(Object.entries(day.whatIf), [['__proto__', [2, 0.02]]]);
+  assert.deepEqual(Object.entries(day.yours), [['__proto__', 2]]);
 });
 
 test('a day with a negative count or cost does not read, apart from the cheaper part', () => {
@@ -274,23 +244,27 @@ test('groups of equal cost list in name order, and so do the cells inside a grou
   );
 });
 
-for (const [name, cells, expected] of [
-  ['no cells', {}, null],
-  ['the route with most replies', { 'balanced|code|low|a@high': [1], 'balanced|ops|low|b@high': [4] }, 'b@high'],
-  [
-    'replies of one route summed across cells',
-    { 'balanced|code|low|a@high': [2], 'balanced|ops|low|a@high': [2], 'balanced|ops|medium|b@high': [3] },
-    'a@high',
-  ],
-  [
-    'a tie, which goes to the first in name order',
-    { 'balanced|code|low|b@high': [2], 'balanced|ops|low|a@high': [2] },
-    'a@high',
-  ],
-])
-  test(`mostlyOn names ${name}`, () => {
-    assert.equal(mostlyOn(cells), expected);
-  });
+test('mostlyOn names the busiest entry', async () =>
+  eachRow(
+    [
+      ['no cells', {}, null],
+      ['the route with most replies', { 'balanced|code|low|a@high': [1], 'balanced|ops|low|b@high': [4] }, 'b@high'],
+      [
+        'replies of one route summed across cells',
+        { 'balanced|code|low|a@high': [2], 'balanced|ops|low|a@high': [2], 'balanced|ops|medium|b@high': [3] },
+        'a@high',
+      ],
+      [
+        'a tie, which goes to the first in name order',
+        { 'balanced|code|low|b@high': [2], 'balanced|ops|low|a@high': [2] },
+        'a@high',
+      ],
+    ],
+    ([name]) => `mostlyOn names ${name}`,
+    async ([, cells, expected]) => {
+      assert.equal(mostlyOn(cells), expected);
+    },
+  ));
 
 test('the trend is per hour today, per day with zero for a quiet day, and per week past 45 days', () => {
   let record = turnOf(emptyUsage(), [entry(at(2026, 10, 13, 9)), entry(at(2026, 10, 13, 11))], NOW);

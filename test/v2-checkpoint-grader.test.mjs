@@ -28,8 +28,7 @@ function sandbox() {
     },
   };
 }
-test('the isolated grader accepts the pinned image and constrained job', () => verifySandbox(sandbox(), image));
-for (const [name, patch] of Object.entries({
+const drifts = {
   root: (s) => {
     s.Config.User = '0';
   },
@@ -63,16 +62,29 @@ for (const [name, patch] of Object.entries({
   cpu: (s) => {
     s.HostConfig.NanoCpus = 0;
   },
-}))
-  test(`the grader refuses a container with ${name} drift`, () => {
+};
+test('the grader accepts only the pinned, constrained container', () => {
+  verifySandbox(sandbox(), image);
+  const accepted = Object.entries(drifts).filter(([, patch]) => {
     const s = sandbox();
     patch(s);
-    assert.throws(() => verifySandbox(s, image), /Grader rejected/);
+    try {
+      verifySandbox(s, image);
+      return true;
+    } catch (error) {
+      assert.match(error.message, /Grader rejected/);
+      return false;
+    }
   });
+  assert.deepEqual(
+    accepted.map(([name]) => name),
+    [],
+  );
+});
 const checks = 'func TestCase(t *testing.T) {}';
 const verdict = (status, events) =>
   checkpointVerdict({ status, stdout: events.map((e) => JSON.stringify(e)).join('\n') }, checks);
-test('a grade needs both a matching package exit and a named test result', () => {
+test('a grade needs a matching package exit, a named result and no failed or skipped test', () => {
   for (const [status, Action] of [
     [0, 'pass'],
     [1, 'fail'],
@@ -83,8 +95,6 @@ test('a grade needs both a matching package exit and a named test result', () =>
     assert.throws(() => verdict(status, events.slice(1)));
     assert.throws(() => verdict(status, events.slice(0, 1)));
   }
-});
-test('an inconsistent or skipped test cannot count as a successful control', () => {
   for (const Action of ['fail', 'skip'])
     assert.throws(() =>
       verdict(0, [{ Test: 'TestCase', Action }, { Test: 'TestOther', Action: 'pass' }, { Action: 'pass' }]),
