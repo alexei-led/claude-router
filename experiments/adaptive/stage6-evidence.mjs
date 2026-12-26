@@ -4,13 +4,13 @@ export const limits = { requests: 3000, input: 400000000, output: 4000000, usd: 
 const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
 const fields = ['input', 'read', 'write', 'output'];
 const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
-const allowed = (arm, id, models) =>
+// `models` defaults to the two the Stage 6 evidence was recorded on.
+const allowed = (arm, id, models = { sonnet, opus }) =>
   id === models.sonnet || (['effort-first', 'session', 'episode'].includes(arm) && id === models.opus);
 
 // A stream can emit several assistant fragments for one request. The final delta,
 // not message_start or the last text fragment, contains the output counter.
-// `models` defaults to the two the Stage 6 evidence was recorded on.
-export function observedRequests(events, arm, paired = false, models = { sonnet, opus }) {
+export function observedRequests(events, arm, paired = false, models = undefined) {
   const requests = [],
     seen = new Set();
   let current = null;
