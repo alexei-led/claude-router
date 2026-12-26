@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: lib/ui/graphical/now.mjs:392
+where: lib/ui/graphical/now.mjs:427
 added: 2026-12-19
 ---
 # The mobile session header clips the band toggle label

@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: hooks/native-router.mjs:4485
+where: hooks/native-router.mjs:7008
 added: 2026-12-13
 ---
 # the transcript can show `/router` without its arguments

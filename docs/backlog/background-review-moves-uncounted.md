@@ -1,6 +1,6 @@
 ---
 worth: later
-where: hooks/native-router.mjs:2525
+where: hooks/native-router.mjs:3116
 added: 2026-12-14
 ---
 # a cheaper move by a background review is not counted

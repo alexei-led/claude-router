@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: hooks/native-router.mjs:728
+where: hooks/native-router.mjs:791
 added: 2026-12-14
 ---
 # an unreadable trace prevents its session from saving new trace events

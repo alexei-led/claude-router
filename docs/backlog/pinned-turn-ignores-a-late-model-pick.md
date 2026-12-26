@@ -1,6 +1,6 @@
 ---
 worth: later
-where: hooks/native-router.mjs:4873
+where: hooks/native-router.mjs:6342
 added: 2026-12-20
 ---
 # A pinned Table turn ignores a model pick that lands while its intent is cleared

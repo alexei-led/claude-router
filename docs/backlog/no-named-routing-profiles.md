@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: hooks/native-router.mjs:1841
+where: hooks/native-router.mjs:2189
 added: 2026-12-14
 ---
 # no way to switch routing policy within a session
