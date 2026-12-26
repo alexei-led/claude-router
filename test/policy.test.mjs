@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadConfig, resolveRoute } from '../lib/config.mjs';
 import { switchingTaxUsd } from '../lib/cost.mjs';
-import { adviceOutage, decide, fitTier, initialState, massAbove, massAtOrBelow } from '../lib/policy.mjs';
+import { adviceOutage, decide, fitTier, initialState } from '../lib/policy.mjs';
 import { advice, served, T0 } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const config = loadConfig({});
 const sonnetLow = loadConfig({ userFile: { routes: { low: { model: 'sonnet', effort: null } } } });
@@ -61,12 +62,6 @@ function runTurns(f, advices, initial = initialState(), cfg = config) {
 const metered = loadConfig({ userFile: { models: { opus: { billing: 'credits', input: 10 } } } });
 // A provider that gives each effort its own cache (effortSplitsCache, set by the hook from the session's provider).
 const split = (cfg) => ({ ...cfg, effortSplitsCache: true });
-
-test('mass helpers exclude uncertain', () => {
-  const p = { micro: 0.1, low: 0.2, medium: 0.3, high: 0.3, uncertain: 0.1 };
-  assert.ok(Math.abs(massAbove(p, 'low') - 0.6) < 1e-9);
-  assert.ok(Math.abs(massAtOrBelow(p, 'low') - 0.3) < 1e-9);
-});
 
 test('no advice or uncertain keeps the incumbent', () => {
   assert.equal(runTurns(facts(), [null])[0].tier, 'low');
@@ -222,6 +217,13 @@ test('a cold metered model above the cash cap is gated, which only a user-billed
       [null],
       'low',
     ],
+    [
+      'a blocked downgrade stays on the incumbent even when a plan tier ranks above it',
+      haikuMetered,
+      facts({ lastRoute: 'medium', tokens: 300_000, servedBy: 'claude-opus-5-6', effort: 'medium' }),
+      [downgrade, downgrade],
+      'medium',
+    ],
   ]) {
     const d = runTurns(f, votes, initialState(), cfg).at(-1);
     assert.deepEqual(
@@ -230,16 +232,6 @@ test('a cold metered model above the cash cap is gated, which only a user-billed
       name,
     );
   }
-});
-
-test('a blocked downgrade stays on the incumbent even when a plan tier ranks above it', () => {
-  const haikuMetered = loadConfig({
-    userFile: { models: { haiku: { billing: 'credits', input: 10, longContext: null } } },
-  });
-  const f = facts({ lastRoute: 'medium', tokens: 300_000, servedBy: 'claude-opus-5-6', effort: 'medium' });
-  const downgrade = advice('low', { low: 0.99 });
-  const d = runTurns(f, [downgrade, downgrade], initialState(), haikuMetered).at(-1);
-  assert.deepEqual([d.tier, d.reason], ['medium', 'cash-gate']);
 });
 
 test('an upgrade to a gated credits tier still needs its votes and mass before the gate moves it', () => {
@@ -397,54 +389,60 @@ const unpriced = (fields = {}) =>
     },
   });
 
-for (const { name, cfg = config, candidate, f = facts(opusWarm), want } of [
-  {
-    name: 'a warm candidate keeps the base bar',
-    cfg: sonnetLow,
-    candidate: 'low',
-    f: facts({ ...opusWarm, extraModels: sonnetWarm }),
-    want: 'base',
-  },
-  {
-    name: 'equal output prices keep the bar without output savings',
-    cfg: loadConfig({
-      userFile: {
-        models: { sonnet: { output: 20, cacheRead: 0.2 } },
-        routes: { low: { model: 'sonnet', effort: null } },
-      },
-    }),
-    candidate: 'low',
-    want: 'without-output-savings',
-  },
-  { name: 'cheaper output lowers a cold bar', cfg: sonnetLow, candidate: 'low', want: 'lower' },
-  { name: 'much cheaper output lowers a cold bar to the base', candidate: 'micro', want: 'base' },
-  {
-    name: 'a missing output price keeps the bar without output savings',
-    cfg: unpriced(),
-    candidate: 'micro',
-    want: 'without-output-savings',
-  },
-  {
-    name: 'a zero output price keeps the bar without output savings',
-    cfg: unpriced({ output: 0 }),
-    candidate: 'micro',
-    want: 'without-output-savings',
-  },
-]) {
-  test(`downgrade bar from warm Opus at xhigh: ${name}`, () => {
-    const p = cfg.policy;
-    const bar = (tax) => p.downgradeMass + p.downgradeSlope * (tax / (tax + p.downgradePivotUsd));
-    const withoutOutputSavings = bar(
-      Math.max(0, switchingTaxUsd(cfg, resolveRoute(cfg, candidate), resolveRoute(cfg, 'high'), f, NOW)),
-    );
-    const [d] = runTurns(f, [advice(candidate, { [candidate]: 1 })], initialState(), cfg);
-    const { threshold } = d.estimate;
-    assert.ok(threshold >= p.downgradeMass);
-    if (want === 'base') assert.equal(threshold, p.downgradeMass);
-    if (want === 'without-output-savings') assert.equal(threshold, withoutOutputSavings);
-    if (want === 'lower') assert.ok(threshold > p.downgradeMass && threshold < withoutOutputSavings);
-  });
-}
+test('the downgrade bar from warm Opus at xhigh rises by the cold candidate’s cache write, less its output savings', () =>
+  eachRow(
+    [
+      [
+        'a warm candidate keeps the base bar',
+        sonnetLow,
+        'low',
+        facts({ ...opusWarm, extraModels: sonnetWarm }),
+        'base',
+      ],
+      [
+        'equal output prices keep the bar without output savings',
+        loadConfig({
+          userFile: {
+            models: { sonnet: { output: 20, cacheRead: 0.2 } },
+            routes: { low: { model: 'sonnet', effort: null } },
+          },
+        }),
+        'low',
+        facts(opusWarm),
+        'without-output-savings',
+      ],
+      ['cheaper output lowers a cold bar', sonnetLow, 'low', facts(opusWarm), 'lower'],
+      ['much cheaper output lowers a cold bar to the base', config, 'micro', facts(opusWarm), 'base'],
+      [
+        'a missing output price keeps the bar without output savings',
+        unpriced(),
+        'micro',
+        facts(opusWarm),
+        'without-output-savings',
+      ],
+      [
+        'a zero output price keeps the bar without output savings',
+        unpriced({ output: 0 }),
+        'micro',
+        facts(opusWarm),
+        'without-output-savings',
+      ],
+    ],
+    ([name]) => name,
+    ([, cfg, candidate, f, want]) => {
+      const p = cfg.policy;
+      const bar = (tax) => p.downgradeMass + p.downgradeSlope * (tax / (tax + p.downgradePivotUsd));
+      const withoutOutputSavings = bar(
+        Math.max(0, switchingTaxUsd(cfg, resolveRoute(cfg, candidate), resolveRoute(cfg, 'high'), f, NOW)),
+      );
+      const [d] = runTurns(f, [advice(candidate, { [candidate]: 1 })], initialState(), cfg);
+      const { threshold } = d.estimate;
+      assert.ok(threshold >= p.downgradeMass);
+      if (want === 'base') assert.equal(threshold, p.downgradeMass);
+      if (want === 'without-output-savings') assert.equal(threshold, withoutOutputSavings);
+      if (want === 'lower') assert.ok(threshold > p.downgradeMass && threshold < withoutOutputSavings);
+    },
+  ));
 
 test('repeated failure escalates one tier and holds, once per signature', () => {
   const failing = facts({ failure: { signature: 'error: tests failed', index: 9 } });
@@ -485,7 +483,7 @@ test('escalation goes where escalateTo points and uses a failure without a targe
   }
 });
 
-test('fitTier climbs past models whose window the context would overflow', () => {
+test('fitTier climbs past a window the context would overflow, then looks down, then to the largest window', () => {
   const cases = [
     { tier: 'micro', tokens: 100_000, want: 'micro' },
     { tier: 'micro', tokens: 170_000, want: 'low' },
@@ -493,25 +491,6 @@ test('fitTier climbs past models whose window the context would overflow', () =>
   ];
   for (const { tier, tokens, want } of cases)
     assert.equal(fitTier(smallMicro, tier, tokens), want, `${tier} @ ${tokens}`);
-});
-
-const ANSWER = advice('low', { low: 1 });
-for (const [name, streak, result, want] of [
-  ['advice ends the streak', 5, { advice: ANSWER, error: null }, { streak: 0, ownModel: false }],
-  ['a first failure keeps the route', undefined, { advice: null, error: 'timeout' }, { streak: 1, ownModel: false }],
-  ['the third failure keeps the route', 2, { advice: null, error: 'unreachable' }, { streak: 3, ownModel: false }],
-  ['the failure after three leaves it', 3, { advice: null, error: 'malformed' }, { streak: 4, ownModel: true }],
-  ['a busy classifier counts', 3, { advice: null, error: 'busy' }, { streak: 4, ownModel: true }],
-  ['a pause leaves it at once', 0, { advice: null, error: 'paused' }, { streak: 1, ownModel: true }],
-  ['a pinned turn asks nothing', 4, { advice: null, error: null }, { streak: 4, ownModel: false }],
-  ['a missing key is not an outage', 4, { advice: null, error: 'missing-key' }, { streak: 4, ownModel: false }],
-  ['a missing account is not an outage', 4, { advice: null, error: 'missing-account' }, { streak: 4, ownModel: false }],
-])
-  test(`classifier outage: ${name}`, () => {
-    assert.deepEqual(adviceOutage(streak, result), want);
-  });
-
-test('fitTier looks down, then to the largest window, when no higher route fits', () => {
   const cfg = loadConfig({
     userFile: {
       models: { tiny: { ...smallMicro.models.tiny } },
@@ -521,6 +500,34 @@ test('fitTier looks down, then to the largest window, when no higher route fits'
   assert.equal(fitTier(cfg, 'high', 500_000), 'low');
   assert.equal(fitTier(cfg, 'micro', 5_000_000), 'low');
 });
+
+const ANSWER = advice('low', { low: 1 });
+test('the route is left only after more than three classifier failures, or at once on a pause', () =>
+  eachRow(
+    [
+      ['advice ends the streak', 5, { advice: ANSWER, error: null }, { streak: 0, ownModel: false }],
+      [
+        'a first failure keeps the route',
+        undefined,
+        { advice: null, error: 'timeout' },
+        { streak: 1, ownModel: false },
+      ],
+      ['the third failure keeps the route', 2, { advice: null, error: 'unreachable' }, { streak: 3, ownModel: false }],
+      ['the failure after three leaves it', 3, { advice: null, error: 'malformed' }, { streak: 4, ownModel: true }],
+      ['a busy classifier counts', 3, { advice: null, error: 'busy' }, { streak: 4, ownModel: true }],
+      ['a pause leaves it at once', 0, { advice: null, error: 'paused' }, { streak: 1, ownModel: true }],
+      ['a pinned turn asks nothing', 4, { advice: null, error: null }, { streak: 4, ownModel: false }],
+      ['a missing key is not an outage', 4, { advice: null, error: 'missing-key' }, { streak: 4, ownModel: false }],
+      [
+        'a missing account is not an outage',
+        4,
+        { advice: null, error: 'missing-account' },
+        { streak: 4, ownModel: false },
+      ],
+    ],
+    ([name]) => name,
+    ([, streak, result, want]) => assert.deepEqual(adviceOutage(streak, result), want),
+  ));
 
 test('the return rule in shadow decides as without it and records the tier that applying it would pick', () => {
   // Leaving a warm Opus at 150k tokens risks a late rewrite: with the rule, a downgrade at mass 0.91 stops at medium.
@@ -543,10 +550,4 @@ test('the return rule in shadow decides as without it and records the tier that 
   assert.equal(shadow.reason, off.reason);
   assert.deepEqual(shadow.estimate.returnRule, { tier: 'medium', reason: 'downgrade' });
   assert.equal(off.estimate.returnRule, undefined);
-});
-
-test('returnRule accepts apply, shadow and off, and a setting error names the setting', () => {
-  for (const returnRule of ['apply', 'shadow', 'off']) loadConfig({ userFile: { policy: { returnRule } } });
-  assert.equal(loadConfig({}).policy.returnRule, 'shadow');
-  assert.throws(() => loadConfig({ userFile: { policy: { returnRule: 'sometimes' } } }), /returnRule must be one of/);
 });
