@@ -305,6 +305,22 @@ test('a resumed context can consult before the first observed request', async ()
   assert.equal(calls.completions.length, 1);
 });
 
+test('the first prompt after a resume in this process consults only as the session’s setup allows', async () => {
+  for (const [name, asked] of [
+    ['quiet', 0],
+    ['profile', 1],
+  ]) {
+    const { h, main, calls, messages } = await setup();
+    for (const args of ['engine shadow', 'save quiet', 'engine table', `use ${name}`])
+      await h.event('command.run', { command: 'router', args });
+    await h.event('session.end', { reason: 'resume', sessionId: 's1' });
+    messages.push(user('Prior resumed work is in the conversation.'));
+    h.usage({ context: { tokens: 80_000, breakdown: { totalTokens: 80_000 } }, rateLimits: [] });
+    await main();
+    assert.equal(calls.completions.length, asked, name);
+  }
+});
+
 test('an unknown consultation context is unavailable, not cheaper', async () => {
   const { h, main, calls } = await setup();
   h.usage({ context: {}, rateLimits: [] });

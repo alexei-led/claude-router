@@ -124,12 +124,17 @@ test('save keeps the overrides, unsaved edits, setup and session mode, later ove
   });
   assert.equal(leftOut, true);
   // A setup that sets one field of a "use the tier's model" cell saves the whole cell, for other projects too.
-  const cell = sessionSetup({
-    changed: { activities: { code: { low: null } } },
-    setup: { activities: { code: { low: { effort: 'low' } } } },
-    config: profile,
-  });
-  assert.deepEqual(cell.patch.activities.code.low, { model: 'haiku', effort: 'low' });
+  for (const [routes, model] of [
+    [{}, 'haiku'],
+    [{ low: { model: 'opus', effort: 'medium' } }, 'opus'],
+  ]) {
+    const cell = sessionSetup({
+      changed: { routes, activities: { code: { low: null } } },
+      setup: { activities: { code: { low: { effort: 'low' } } } },
+      config: profile,
+    });
+    assert.deepEqual(cell.patch.activities.code.low, { model, effort: 'low' });
+  }
   assert.equal(
     describeSetup(patch, withSetup(projectOf(), allSetups({}, { a: patch }), 'a').config),
     'mode balanced, low runs Sonnet 5.6 · low, high runs Sonnet 5.6 · xhigh, policy.downgradeVotes',

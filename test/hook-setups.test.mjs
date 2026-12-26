@@ -112,6 +112,17 @@ test('save keeps what the session changed for other sessions, and forget removes
   await command(h, 'save mine');
   assert.match(await command(other, 'use'), /● mine +mode quality/);
   assert.deepEqual(other.view().routingMode, { mode: 'quality', source: 'setup', setup: 'mine' });
+  // A failed read of the store changes nothing that runs, and says so.
+  const get = other.$.store.get;
+  other.$.store.get = async (key) => {
+    if (key.startsWith('setups:v1:')) throw new Error('store');
+    return get(key);
+  };
+  assert.match(await command(other, 'use'), /● mine +mode quality[\s\S]*Ignored: saved setups could not be read/);
+  assert.match(await command(other, 'use nope'), /^Not switched: saved setups could not be read/);
+  assert.match(await command(other, 'forget mine'), /^Not removed: saved setups could not be read/);
+  assert.equal(other.view().setup, 'mine');
+  other.$.store.get = get;
   assert.equal(await command(other, 'forget mine'), 'Removed mine. Back to the profile, from the next turn.');
   assert.equal(other.view().setup, null);
   assert.equal(savedRecord(h), undefined);
@@ -184,6 +195,18 @@ test('while a setup is in use the pane edits nothing, keeps the unsaved draft an
   await h.event('session.end', { reason: 'resume', sessionId: 's1' });
   await command(h, '');
   assert.equal(h.view().setup, 'tabled');
+  // The resumed session's `/router mode`, and a setup that another process saved for it since.
+  await command(h, 'use profile');
+  await command(h, 'mode quality');
+  await h.event('session.end', { reason: 'resume', sessionId: 's1' });
+  await command(h, '');
+  assert.deepEqual(h.view().routingMode, { mode: 'quality', source: 'session' });
+  const other = await started(h.preferences);
+  await command(other, 'save late');
+  await command(other, 'use late');
+  await h.event('session.end', { reason: 'resume', sessionId: 's1' });
+  await command(h, '');
+  assert.equal(h.view().setup, 'late');
 });
 
 test('the header row wraps in a narrow pane, and the pane, band and footer name the setup in use', async () => {

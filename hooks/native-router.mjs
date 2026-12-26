@@ -1312,11 +1312,12 @@ async function projectPreference($, scope, base, adaptive) {
 }
 
 async function readSetupRecord($, scope) {
-  if (!scope) return { setups: {}, error: null, replaceable: false };
+  if (!scope) return { setups: {}, error: null, replaceable: false, unread: false };
   try {
-    return readSavedSetups(await $.store.get(scope.key), scope.identity);
+    return { ...readSavedSetups(await $.store.get(scope.key), scope.identity), unread: false };
   } catch {
-    return { setups: {}, error: 'saved setups could not be read. Check plugin storage', replaceable: false };
+    const error = 'saved setups could not be read. Check plugin storage';
+    return { setups: {}, error, replaceable: false, unread: true };
   }
 }
 
@@ -1337,9 +1338,10 @@ async function savedSetups($, profilePath, provider) {
 }
 
 async function rereadSetups($, project) {
-  const { scope } = project.setups;
+  const { scope, setups } = project.setups;
   const record = await readSetupRecord($, scope);
-  Object.assign(project, { setups: { scope, ...record } });
+  // A read that failed says nothing about the setups: the ones read before stay, so the one in use does too.
+  Object.assign(project, { setups: { scope, ...record, ...(record.unread ? { setups } : {}) } });
 }
 
 const setupsOf = (project) => allSetups(project.base.setups, project.setups.setups);
@@ -4116,6 +4118,10 @@ function consultTimeGuard(next) {
 
 async function earlyConsult($, router, e, next, kind) {
   const spentBudget = consultTimeGuard(next);
+  const serial = router.consultSerial;
+  // After a resume in this process the first prompt comes before turn.start reads the session's setup. Any other
+  // prompt does not wait here: it must still see the consultation it cancelled.
+  if (!router.setupUse && router.config?.consultant.enabled) await syncSetup($, router).catch(() => {});
   const config = router.config;
   const view = router.view;
   if (
@@ -4128,7 +4134,6 @@ async function earlyConsult($, router, e, next, kind) {
     router.consultRunning
   )
     return null;
-  const serial = router.consultSerial;
   const { sessionEpoch, mainSerial, goalEpoch, offSwitches, pinPresses } = router;
   const live = () =>
     !next.signal.aborted &&
@@ -5841,9 +5846,16 @@ function inSession($, router, change, prepare = async () => /** @type {string | 
 async function syncSetup($, router) {
   const { project } = router;
   if (!router.initialized || !project) return;
-  if (!(await chosenSetup($, router)).name && !router.setup) return;
-  if (router.setupUse?.name === router.setup?.name) return;
-  await withRoutingLock(router, () => adoptProjectPreference($, router, router.project, router.project.preference, {}));
+  const { name } = await chosenSetup($, router);
+  if (name !== (router.setup?.name ?? null))
+    return withRoutingLock(router, async () => {
+      // Another process can have saved it after this one read the setups.
+      if (name) await rereadSetups($, router.project);
+      await adoptProjectPreference($, router, router.project, router.project.preference, {});
+    });
+  // That session can have its own `/router mode` as well.
+  const routingMode = await routingModeOf($, router);
+  if (router.view && !sameMode(router.view.routingMode, routingMode)) await updateView($, router, { routingMode });
 }
 
 // Why no setup can be used or saved now, or null. Initialization first: a switch before it would be overwritten.
@@ -5869,7 +5881,8 @@ function useSetup($, router, name) {
       return words;
     };
     const chosen = name === NO_SETUP ? null : name;
-    if (chosen && !Object.hasOwn(setups, chosen)) return say(unknownSetup(name, setups));
+    if (chosen && !Object.hasOwn(setups, chosen))
+      return say(project.setups.error ? `Not switched: ${project.setups.error}.` : unknownSetup(name, setups));
     const result = withSetup(project, setups, chosen);
     if (result.problem)
       return say(
@@ -5990,7 +6003,8 @@ async function forgetSetup($, router, name) {
       return `Not removed: ${name} is defined in ${router.config.nativePath}. Remove it there.`;
     await rereadSetups($, project);
     const { scope, setups, error } = project.setups;
-    if (!Object.hasOwn(setups, name)) return error ? `Not removed: ${error}.` : unknownSetup(name, setupsOf(project));
+    if (error) return `Not removed: ${error}.`;
+    if (!Object.hasOwn(setups, name)) return unknownSetup(name, setupsOf(project));
     const { [name]: _gone, ...next } = setups;
     try {
       if (Object.keys(next).length) await $.store.set(scope.key, setupRecord(scope.identity, next));
@@ -6035,8 +6049,8 @@ const SETUP_LOCKED = [
 // The pane's handlers. `view` is the view the pane was drawn from; a handler reads `router.view` first, which holds
 // any press since.
 function paneActions($, router, view) {
-  // While a setup is in use, Routes and Policy show what it configures: an edit or a save would go under it, and the unsaved
-  // draft made before stays as it is.
+  // While a setup is in use, Routes and Policy show what it configures: an edit or a save would go under it, and the
+  // unsaved draft made before stays as it is.
   const unlocked =
     (action) =>
     (...args) =>
