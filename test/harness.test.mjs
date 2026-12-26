@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ELEMENTS, screen, unboxed } from './harness.mjs';
+import { eachRow } from './table.mjs';
 
 const REFUSED = [
   ['Box', { gap: 'huge' }, 'a spacing name the engine does not know'],
@@ -26,15 +27,23 @@ const ACCEPTED = [
   ['Text', { children: 'hello' }],
 ];
 
-for (const [type, props, why] of REFUSED)
-  test(`the ${type} stub refuses ${why}, as the engine does`, () => {
-    assert.throws(() => ELEMENTS[type](props), assert.AssertionError);
-  });
+test('the element stubs refuse what the engine refuses', async () =>
+  eachRow(
+    REFUSED,
+    ([type, , why]) => `the ${type} stub refuses ${why}, as the engine does`,
+    async ([type, props]) => {
+      assert.throws(() => ELEMENTS[type](props), assert.AssertionError);
+    },
+  ));
 
-for (const [type, props] of ACCEPTED)
-  test(`the ${type} stub accepts ${Object.keys(props).join(', ') || 'no props'}`, () => {
-    assert.deepEqual(ELEMENTS[type](props), { type, props });
-  });
+test('the element stubs accept what the engine accepts', async () =>
+  eachRow(
+    ACCEPTED,
+    ([type, props]) => `the ${type} stub accepts ${Object.keys(props).join(', ') || 'no props'}`,
+    async ([type, props]) => {
+      assert.deepEqual(ELEMENTS[type](props), { type, props });
+    },
+  ));
 
 test('screen draws a bordered Box around its padding, and unboxed takes the border away again', () => {
   const { Box, Text } = ELEMENTS;

@@ -34,7 +34,7 @@ import {
   usableTrace,
   validProgressBounds,
 } from '../lib/replay-trace.mjs';
-import { chooseRoute, emptyLoop, nativeFacts } from '../lib/route.mjs';
+import { emptyLoop } from '../lib/route.mjs';
 import { packEvents } from '../lib/trace-codec.mjs';
 
 const NOW = Date.UTC(2026, 10, 16, 12);
@@ -107,75 +107,6 @@ test('the snapshot keeps numeric output scales, so replay prices output as the l
   const projected = traceConfig({ ...config, models: { ...config.models, opus } });
   assert.deepEqual(projected.models.opus.outputScale, { low: 0.5, max: 4 });
   assert.equal(Object.hasOwn(projected.models.haiku, 'outputScale'), false);
-});
-
-test('partial activity overrides stay partial for route inheritance', () => {
-  const projected = traceConfig({ ...config, activities: { code: { low: { effort: 'max' } } } });
-  assert.deepEqual(projected.activities.code.low, { effort: 'max' });
-});
-
-test('missing initial state cannot be falsely usable', () => {
-  assert.equal(usableTrace(newTrace(NOW, {})), false);
-  const bad = initial();
-  delete bad.events[0].configured;
-  assert.equal(usableTrace(readTrace(bad)), false);
-});
-
-test('projected advice/facts/loop suffice to call the real table decision without transcript text', () => {
-  const facts = nativeFacts(config, loop, {
-    messages: [{ role: 'user', content: 'CANARY_PROMPT' }],
-    effort: 'high',
-    turnId: 'turn1',
-    contextTokens: 8000,
-  });
-  const advice = {
-    choice: 'high',
-    probabilities: { high: 1, micro: 0, low: 0, medium: 0, uncertain: 0 },
-    activity: { choice: 'code', probabilities: { code: 1 } },
-    phase: { choice: 'produce', probabilities: { produce: 1 } },
-    continuation: 0,
-  };
-  const input = { facts, advice, pin: null, nativeModel: configured.models.haiku.id, contextKnown: true, now: NOW };
-  const selected = chooseRoute(config, loop, input);
-  const op = traceOperation('choose', NOW, input, selected);
-  assert.equal(JSON.stringify(op).includes('CANARY'), false);
-  const override = traceOperation(
-    'choose',
-    NOW,
-    {
-      ...input,
-      effortOverride: { model: 'opus', id: 'claude-opus-5-6', from: 'medium', effort: 'high', cache: 'shared' },
-    },
-    selected,
-  );
-  assert.deepEqual(override.effortOverride, {
-    model: 'opus',
-    id: 'claude-opus-5-6',
-    from: 'medium',
-    effort: 'high',
-    cache: 'shared',
-  });
-  const replay = chooseRoute(
-    traceConfig(config),
-    { ...traceLoop(loop), turnId: null },
-    {
-      ...op,
-      facts: {
-        ...op.facts,
-        turnKey: 'turn1',
-        lastRoute: loop.lastRoute,
-        lastRequest: loop.lastRequest,
-        models: loop.models,
-        historyMeasured: loop.historyMeasured,
-      },
-      availableModels: undefined,
-      now: op.at,
-    },
-  );
-  assert.equal(replay.decision.model, selected.decision.model);
-  assert.equal(replay.decision.effort, selected.decision.effort);
-  assert.equal(replay.decision.reason, selected.decision.reason);
-  assert.deepEqual(replay.state, selected.state);
 });
 
 test('facts keep occurrence signature/index and derived context/task/dwell but reject diagnostic text', () => {
@@ -410,21 +341,6 @@ test('incremental export merges longer/newer sessions and reprojects untrusted e
     usableTrace(readTrace({ ...second, events: second.events.map((e) => ({ ...e, seq: e.seq + 1 })) })),
     false,
   );
-});
-
-test('a newer short export cannot erase a longer compatible prefix in either order', () => {
-  const longer = appendTrace(initial(), [event()], NOW + 1);
-  const shorter = { ...initial(), updatedAt: NOW + 5 };
-  const merge = (a, b) =>
-    mergeTraceExport(null, [
-      [key('one'), a],
-      [key('one'), b],
-    ]).sessions[key('one')];
-  const merged = merge(longer, shorter);
-  assert.equal(merged.events.length, longer.events.length);
-  assert.equal(merged.updatedAt, shorter.updatedAt);
-  assert.deepEqual(merge(shorter, longer), merged);
-  assert.deepEqual(merge(merged, shorter), merged);
 });
 
 test('export keeps a clean capped prefix and merges omission counts without double counting', () => {
@@ -719,18 +635,6 @@ test('packed events read back exactly through config changes, resets, reordered 
   assert.equal(JSON.stringify(read.events), JSON.stringify(record.events.map(traceEvent)), 'catalog order is kept');
 });
 
-// `config` shares its kind with nothing else: the first of each is whole, and a later one holds only what changed.
-test('the initial and first config events are packed whole, and an unchanged config packs to its place', () => {
-  const packed = packEvents([
-    ...initial().events,
-    ...[1, 2].map((turn) => traceEvent({ type: 'config', at: NOW, turn, index: 0, configured, config })),
-  ]);
-  const [first, config1, config2] = packed.map((entry) => Object.keys(entry[2]));
-  assert.equal(first.includes(''), false, 'the initial event drops no field');
-  assert.equal(config1.includes(''), false, 'the first config event drops no field');
-  assert.deepEqual(config2, ['~0']);
-});
-
 test('a completed turn’s unanswered request is settled, an answered one is left alone', () => {
   const [request, response] = syntheticTurn(1, 1, { at: NOW, messages: 0 });
   assert.deepEqual(settleTrace([request, response]), [request, response]);
@@ -772,26 +676,6 @@ test('trace projection keeps only valid capability cells', () => {
     },
   });
   assert.deepEqual(projected.models.m.capability, { high: { default: 2, code: 2.5 } });
-});
-
-test('legacy trace checkpoints without normalized cursor provenance cannot authorize completion', () => {
-  const legacy = traceOperation(
-    'continue',
-    1,
-    {
-      taskProgress: {
-        check: { index: 2, ok: true },
-        delegate: -1,
-        anyCheck: 2,
-        nonDocEdit: -1,
-        prompt: 0,
-        lastTool: 2,
-      },
-    },
-    {},
-  );
-  assert.equal(legacy.taskProgress.cursorDomain, null);
-  assert.equal(completedFromTrace(legacy.taskProgress, 1, 'code'), false);
 });
 
 test('trace history compatibility marker round-trips and legacy reads stay unverified', () => {

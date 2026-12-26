@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { eachRow } from './table.mjs';
 
 process.env.TZ = 'UTC';
 
@@ -40,16 +41,20 @@ const window5h = {
 const balance = { kind: 'balance', error: 'billing_error', since: now, until: null, streak: 1 };
 const overloaded = { kind: 'availability', error: 'overloaded', since: now, until: now + 10 * MINUTE, streak: 2 };
 
-for (const [name, until, expected] of [
-  ['no end', null, 'until released'],
-  ['later today', now + 9 * HOUR, 'back 19:00'],
-  ['another day this week', now + 2 * DAY, 'back Sat 10:00'],
-  ['further than a week', now + 20 * DAY, 'back Dec 9'],
-  ['an end that has passed', now - MINUTE, 'back now'],
-])
-  test(`a hold with ${name} reads "${expected}"`, () => {
-    assert.equal(backText(until, now), expected);
-  });
+test('each kind of hold reads as its cause and end', async () =>
+  eachRow(
+    [
+      ['no end', null, 'until released'],
+      ['later today', now + 9 * HOUR, 'back 19:00'],
+      ['another day this week', now + 2 * DAY, 'back Sat 10:00'],
+      ['further than a week', now + 20 * DAY, 'back Dec 9'],
+      ['an end that has passed', now - MINUTE, 'back now'],
+    ],
+    ([name, , expected]) => `a hold with ${name} reads "${expected}"`,
+    async ([, until, expected]) => {
+      assert.equal(backText(until, now), expected);
+    },
+  ));
 
 test('an account’s row names the models of the account, a model’s row only itself', () => {
   const rows = heldRows(config, { accounts: { plan: window5h }, models: { [glmId]: overloaded } }, now);
@@ -110,14 +115,18 @@ test('the why names the held model and the step, only for a turn a chain target 
 });
 
 const holds = { accounts: { plan: window5h }, models: { [glmId]: overloaded } };
-for (const [word, expected] of [
-  ['plan', 'plan'],
-  ['glm', glmId],
-  [glmId, glmId],
-])
-  test(`release ${word} names the hold under ${expected}`, () => {
-    assert.equal(releaseRow(config, holds, word, now).row?.key, expected);
-  });
+test('release takes each word for the hold it names', async () =>
+  eachRow(
+    [
+      ['plan', 'plan'],
+      ['glm', glmId],
+      [glmId, glmId],
+    ],
+    ([word, expected]) => `release ${word} names the hold under ${expected}`,
+    async ([word, expected]) => {
+      assert.equal(releaseRow(config, holds, word, now).row?.key, expected);
+    },
+  ));
 
 const twoOfOne = { accounts: { glm: balance }, models: { [glmId]: overloaded } };
 
@@ -136,21 +145,25 @@ test('an account and a model of the same name release by different words, each i
   assert.equal(releaseRow(own, twoOfOne, glmId, now).row?.scope, 'model');
 });
 
-for (const [name, word, held, expected] of [
-  [
-    'a model held through its account',
-    'opus',
-    holds,
-    'opus is held through Claude plan, not on its own: /router release plan',
-  ],
-  ['a name that is not held', 'sonnet5', holds, 'Nothing held under that name. Held: plan, glm.'],
-  ['no name', undefined, holds, 'Name what to release: plan, glm.'],
-  ['no name and nothing held', undefined, {}, 'Nothing is held out of routing.'],
-  ['a name when nothing is held', 'plan', {}, 'Nothing is held out of routing.'],
-])
-  test(`release with ${name} answers in words`, () => {
-    assert.equal(releaseRow(config, held, word, now).text, expected);
-  });
+test('release answers a missing or unknown target in words', async () =>
+  eachRow(
+    [
+      [
+        'a model held through its account',
+        'opus',
+        holds,
+        'opus is held through Claude plan, not on its own: /router release plan',
+      ],
+      ['a name that is not held', 'sonnet5', holds, 'Nothing held under that name. Held: plan, glm.'],
+      ['no name', undefined, holds, 'Name what to release: plan, glm.'],
+      ['no name and nothing held', undefined, {}, 'Nothing is held out of routing.'],
+      ['a name when nothing is held', 'plan', {}, 'Nothing is held out of routing.'],
+    ],
+    ([name]) => `release with ${name} answers in words`,
+    async ([, word, held, expected]) => {
+      assert.equal(releaseRow(config, held, word, now).text, expected);
+    },
+  ));
 
 test('/router holds lists scope, kind, cause and end, and what an account holds out', () => {
   assert.equal(

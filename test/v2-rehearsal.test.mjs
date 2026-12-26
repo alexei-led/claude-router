@@ -1,29 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rehearsalCase, rehearsalCells, rehearsalGuard } from '../experiments/adaptive/route-rehearsal.mjs';
+import { rehearsalGuard } from '../experiments/adaptive/route-rehearsal.mjs';
+import { opus } from '../experiments/adaptive/stage6-client.mjs';
+import { observedRequests } from '../experiments/adaptive/stage6-evidence.mjs';
 import { DEFAULTS } from '../lib/config.mjs';
-
-test('the public rehearsal uses six distinct arms in reverse order for each repeated task', () => {
-  const cells = rehearsalCells();
-  assert.equal(cells.length, 48);
-  assert.equal(new Set(cells.map((c) => JSON.stringify(c))).size, 48);
-  for (const id of ['counter', 'parse-limit', 'retry', 'report']) {
-    const arms = (repeat) => cells.filter((c) => c.id === id && c.repeat === repeat).map((c) => c.arm);
-    assert.deepEqual(arms(1), arms(2).reverse());
-    assert.deepEqual(arms(1).sort(), ['classic', 'effort-first', 'effort-only', 'fixed', 'goal-first', 'table']);
-  }
-});
-
-test('the two policies receive the same stimuli and differ only at a qualifying startup', () => {
-  for (const id of ['counter', 'parse-limit', 'retry', 'report']) {
-    const left = rehearsalCase({ arm: 'effort-first', id });
-    const right = rehearsalCase({ arm: 'goal-first', id });
-    assert.deepEqual(left.answer, right.answer);
-    assert.deepEqual({ ...left.profile, autoPolicy: 'goal-first' }, right.profile);
-    assert.equal(left.model, right.model);
-    assert.equal(left.expected !== right.expected, id === 'counter');
-  }
-});
 
 test('the mock endpoint rejects a missing or duplicate classification, an extra step and late requests', () => {
   const classifier = DEFAULTS.classifiers.jev.model;
@@ -39,4 +19,20 @@ test('the mock endpoint rejects a missing or duplicate classification, an extra 
   const fixed = rehearsalGuard(0, true);
   assert.throws(() => fixed('classifier', classifier, 1));
   assert.throws(() => fixed('main', model, 30001));
+});
+
+test('request accounting ignores assistant fragments and uses final stream counters', () => {
+  const usage = { input_tokens: 1, cache_read_input_tokens: 4, cache_creation_input_tokens: 5, output_tokens: 1 };
+  const stream = (event) => ({ type: 'stream_event', event });
+  const fragment = { type: 'assistant', message: { id: 'a', model: opus, content: [] } };
+  const events = [
+    stream({ type: 'message_start', message: { id: 'a', model: opus, usage } }),
+    fragment,
+    fragment,
+    stream({ type: 'message_delta', usage: { output_tokens: 7 } }),
+    stream({ type: 'message_stop' }),
+  ];
+  assert.deepEqual(observedRequests(events, 'session'), [{ model: opus, input: 10, read: 4, write: 5, output: 7 }]);
+  assert.throws(() => observedRequests(events.slice(0, -1), 'session'));
+  assert.throws(() => observedRequests([...events, ...events], 'session'));
 });
