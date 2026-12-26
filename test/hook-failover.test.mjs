@@ -1080,6 +1080,19 @@ test('a turn’s own edits move it up onto an account whose probe is due', async
   assert.deepEqual(sentModels(h), [HAIKU, OPUS]);
 });
 
+test('a mid-turn review moves a turn up onto an account whose probe is due', async (t) => {
+  const h = await started(t, { ...CHEAP_HAIKU, policy: { reviewEveryRequests: 1 } });
+  h.preferences.set(HOLDS_PLAN, SPEND_HOLD);
+  t.mock.timers.tick(HOUR);
+  answering(h, LOW, jevResponse('high', { high: 0.97, uncertain: 0.03 }));
+  await h.event('turn.start', { turnId: 't1', text: 'One edit.' });
+  for (const index of [0, 1, 2, 3]) {
+    await drain(h.step({ ...step, turnId: 't1', model: OPUS, index, messageCount: 1 + 2 * index }));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual([sentModels(h)[0], sentModels(h).at(-1)], [HAIKU, OPUS]);
+});
+
 test('a reply to a step the router passed on unrouted ends the account hold', async (t) => {
   const capability = { low: 2, medium: 2.5, high: 2.5, xhigh: 3, max: 3 };
   const h = await started(t, { routingEngine: 'auto', models: { opus: { capability } } });

@@ -23,10 +23,8 @@ import {
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
 import { eachRow } from './table.mjs';
 
-test('a pinned turn interrupted before its route is written leaves the pin for the next turn', async () => {
-  const h = harness();
-  await start(h);
-  await h.event('command.run', { command: 'router', args: 'pin high' });
+// Sends a step and runs `act` while the step waits to write its route.
+async function whileRouteIsWritten(h, act) {
   const set = h.$.state.set;
   let release;
   h.$.state.set = async (ref, value, options) => {
@@ -36,13 +34,29 @@ test('a pinned turn interrupted before its route is written leaves the pin for t
   const stepping = drain(h.step(step));
   for (let i = 0; i < 100 && !release; i += 1) await Promise.resolve();
   h.$.state.set = set;
-  await h.event('turn.complete', { turnId: step.turnId });
+  await act();
   release();
   await stepping;
+}
+
+test('a pinned turn interrupted before its route is written leaves the pin for the next turn', async () => {
+  const h = harness();
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await whileRouteIsWritten(h, () => h.event('turn.complete', { turnId: step.turnId }));
   assert.equal(h.view().pendingPin, 'high');
   await drain(h.step({ ...step, turnId: 't2' }));
   assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
   assert.equal(h.view().pendingPin, null);
+});
+
+test('a pin pressed again while a pinned turn chooses serves the next turn', async () => {
+  const h = harness();
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'pin high' });
+  await whileRouteIsWritten(h, () => h.event('command.run', { command: 'router', args: 'pin high' }));
+  assert.equal(h.requests.at(-1).model, 'claude-opus-5-6');
+  assert.equal(h.view().pendingPin, 'high');
 });
 
 test('only a provider that gives each effort its own cache splits the observed cache by effort', () =>
