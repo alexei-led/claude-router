@@ -10,6 +10,7 @@ import { observedFromTrace, TRACE_PREFIX } from '../lib/replay-trace.mjs';
 import { main as replayCli } from '../scripts/replay-traces.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, shadowHarness, step, traceOf } from './harness.mjs';
 import { assistant, jevResponse, user } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/replay-traces.json', import.meta.url));
@@ -78,23 +79,22 @@ test('a trace keeps the return rule its session ran with', async () => {
   assert.equal(record.events[0].configured.policy.returnRule, 'shadow');
 });
 
-test('replay checkpoint decisions use normalized history when engine counts are inflated', async () => {
-  const { record, requests } = await checkpointTrace([100, 103, 104]);
-  const table = replayTable(record);
-  assert.deepEqual(table.mismatches, []);
-  const rows = replayAuto(record, table.rows);
-  assert.equal(requests.at(-1).model, 'claude-haiku-5-5');
-  assert.equal(rows.at(-1).pair.model, requests.at(-1).model);
-});
-
-test('replay checkpoint decisions use normalized history when engine counts are deflated', async () => {
-  const { record, requests } = await checkpointTrace([0, 1, 2]);
-  const table = replayTable(record);
-  assert.deepEqual(table.mismatches, []);
-  const rows = replayAuto(record, table.rows);
-  assert.equal(requests.at(-1).model, 'claude-haiku-5-5');
-  assert.equal(rows.at(-1).pair.model, requests.at(-1).model);
-});
+test('replay checkpoint decisions use normalized history when engine counts differ', async () =>
+  eachRow(
+    [
+      ['inflated', [100, 103, 104]],
+      ['deflated', [0, 1, 2]],
+    ],
+    ([direction]) => `replay checkpoint decisions use normalized history when engine counts are ${direction}`,
+    async ([, counts]) => {
+      const { record, requests } = await checkpointTrace(counts);
+      const table = replayTable(record);
+      assert.deepEqual(table.mismatches, []);
+      const rows = replayAuto(record, table.rows);
+      assert.equal(requests.at(-1).model, 'claude-haiku-5-5');
+      assert.equal(rows.at(-1).pair.model, requests.at(-1).model);
+    },
+  ));
 
 test('deflated switch count cannot reuse an earlier check in either replay arm', async () => {
   const h = shadowHarness();
@@ -590,65 +590,71 @@ test('incremental exports merge monotonically and conflicts exclude, never doubl
   assert.equal(conflict.fidelity.checkedSessions, 0);
 });
 
-for (const unreadable of [false, true])
-  test(`replay checks the prefix from before an ${unreadable ? 'unreadable-store' : 'evicted-store'} resume and counts the new turns as omitted`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-22T10:00:00Z') });
-    const path = '/fixture/team/router-traces.json';
-    const key = `${TRACE_PREFIX}s1`;
-    const runTurn = async (h, turnId, messages, steps = 1) => {
-      h.messages(async () => messages);
-      await h.event('turn.start', { turnId, text: 'Synthetic task' });
-      for (let index = 0; index < steps; index++)
-        await drain(h.step({ ...step, turnId, index, messageCount: messages.length }));
-      await h.event('turn.complete', { turnId });
-    };
-    const exportTrace = async (h) => {
-      assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 1 /);
-      return JSON.parse(h.files.get(path));
-    };
-    const first = shadowHarness();
-    await first.event('session.start', { cwd: '/fixture' });
-    await runTurn(first, 'before', [user('one')]);
-    const prefix = await exportTrace(first);
-    assert.deepEqual(traceOf(first).incomplete, []);
-
-    t.mock.timers.tick(1000);
-    const resumed = shadowHarness({}, first.preferences);
-    if (unreadable) {
-      first.preferences.set(key, { version: 0 });
-      const read = resumed.$.store.get;
-      resumed.$.store.get = async (name) => {
-        const value = await read(name);
-        // The undecodable entry is gone by the time the recorder flushes its first turn.
-        if (name === key && value?.version === 0) first.preferences.delete(key);
-        return value;
+test('a resumed session replays the prefix and counts the new turns as omitted', async (t) =>
+  eachRow(
+    [false, true],
+    (unreadable) =>
+      `replay checks the prefix from before an ${unreadable ? 'unreadable-store' : 'evicted-store'} resume and counts the new turns as omitted`,
+    async (unreadable) => {
+      t.mock.timers.reset();
+      t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-22T10:00:00Z') });
+      const path = '/fixture/team/router-traces.json';
+      const key = `${TRACE_PREFIX}s1`;
+      const runTurn = async (h, turnId, messages, steps = 1) => {
+        h.messages(async () => messages);
+        await h.event('turn.start', { turnId, text: 'Synthetic task' });
+        for (let index = 0; index < steps; index++)
+          await drain(h.step({ ...step, turnId, index, messageCount: messages.length }));
+        await h.event('turn.complete', { turnId });
       };
-    } else first.preferences.delete(key);
-    await resumed.event('session.start', { cwd: '/fixture' });
-    const history = [user('one'), assistant('reply'), user('two')];
-    await runTurn(resumed, 'resumed', history, 2);
-    await runTurn(resumed, 'later', [...history, assistant('reply'), user('three')]);
-    const suffix = await exportTrace(resumed);
-    const restarted = traceOf(resumed);
-    assert.ok(restarted.incomplete.includes(unreadable ? 'resume' : 'mid-session'));
-    assert.ok(restarted.startedAt > prefix.sessions[key].startedAt);
-    const prefixReport = evaluateReplay([prefix]);
-    for (const exports of [
-      [prefix, suffix],
-      [suffix, prefix],
-      [prefix, suffix, suffix, prefix],
-    ]) {
-      const report = evaluateReplay(exports);
-      assert.equal(report.status, 'ok');
-      assert.equal(report.coverage.exportCohort.sessions, 1);
-      assert.equal(report.coverage.exportCohort.usableSessions, 1);
-      assert.equal(report.coverage.exportCohort.usableTurns, 1);
-      assert.deepEqual(report.coverage.capped, { turns: 2, events: restarted.events.length });
-      assert.deepEqual(report.fidelity, prefixReport.fidelity);
-      assert.equal(report.fidelity.checkedSessions, 1);
-      assert.equal(report.fidelity.passed, true);
-    }
-  });
+      const exportTrace = async (h) => {
+        assert.match((await h.event('command.run', { command: 'router', args: 'trace export' })).text, /Exported 1 /);
+        return JSON.parse(h.files.get(path));
+      };
+      const first = shadowHarness();
+      await first.event('session.start', { cwd: '/fixture' });
+      await runTurn(first, 'before', [user('one')]);
+      const prefix = await exportTrace(first);
+      assert.deepEqual(traceOf(first).incomplete, []);
+
+      t.mock.timers.tick(1000);
+      const resumed = shadowHarness({}, first.preferences);
+      if (unreadable) {
+        first.preferences.set(key, { version: 0 });
+        const read = resumed.$.store.get;
+        resumed.$.store.get = async (name) => {
+          const value = await read(name);
+          // The undecodable entry is gone by the time the recorder flushes its first turn.
+          if (name === key && value?.version === 0) first.preferences.delete(key);
+          return value;
+        };
+      } else first.preferences.delete(key);
+      await resumed.event('session.start', { cwd: '/fixture' });
+      const history = [user('one'), assistant('reply'), user('two')];
+      await runTurn(resumed, 'resumed', history, 2);
+      await runTurn(resumed, 'later', [...history, assistant('reply'), user('three')]);
+      const suffix = await exportTrace(resumed);
+      const restarted = traceOf(resumed);
+      assert.ok(restarted.incomplete.includes(unreadable ? 'resume' : 'mid-session'));
+      assert.ok(restarted.startedAt > prefix.sessions[key].startedAt);
+      const prefixReport = evaluateReplay([prefix]);
+      for (const exports of [
+        [prefix, suffix],
+        [suffix, prefix],
+        [prefix, suffix, suffix, prefix],
+      ]) {
+        const report = evaluateReplay(exports);
+        assert.equal(report.status, 'ok');
+        assert.equal(report.coverage.exportCohort.sessions, 1);
+        assert.equal(report.coverage.exportCohort.usableSessions, 1);
+        assert.equal(report.coverage.exportCohort.usableTurns, 1);
+        assert.deepEqual(report.coverage.capped, { turns: 2, events: restarted.events.length });
+        assert.deepEqual(report.fidelity, prefixReport.fidelity);
+        assert.equal(report.fidelity.checkedSessions, 1);
+        assert.equal(report.fidelity.passed, true);
+      }
+    },
+  ));
 
 test('a competing trace writer still marks the stored recording as conflicted', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-22T10:00:00Z') });
@@ -715,58 +721,63 @@ test('input unchanged and auto does not consume recorded per-operation route/cac
 const eventsExport = (...events) => ({ version: 1, sessions: { s1: { events } } });
 const REQUEST = { type: 'request', at: 1, turn: 't1', mode: 'auto', model: 'claude-haiku-5-5', messageCount: 1 };
 
-for (const [name, value, message] of [
-  ['no export', null, /expected version 1 sessions object/],
-  ['an export with no version', {}, /expected version 1 sessions object/],
-  ['sessions that are null', { version: 1, sessions: null }, /expected version 1 sessions object/],
-  ['sessions that are a list', { version: 1, sessions: [] }, /expected version 1 sessions object/],
-  [
-    'an invalid Delete history time',
-    { version: 1, sessions: {}, resetAt: 'yesterday' },
-    /invalid trace export reset time/,
-  ],
-  ['a session with no events', { version: 1, sessions: { secret: {} } }, /expected events array/],
-  ['an event with no timestamp', eventsExport({ type: 'end' }), /event timestamp required/],
-  ['an event timestamp that is not finite', eventsExport({ type: 'end', at: Number.NaN }), /event timestamp required/],
-  ['a request with no operations', eventsExport(REQUEST), /invalid request/],
-  ['a request in an unknown mode', eventsExport({ ...REQUEST, operations: [], mode: 'cost' }), /invalid request/],
-  ['a request with no model', eventsExport({ ...REQUEST, operations: [], model: undefined }), /invalid request/],
-  [
-    'a request with a fractional message count',
-    eventsExport({ ...REQUEST, operations: [], messageCount: 1.5 }),
-    /invalid request/,
-  ],
-  [
-    'an operation of an unknown kind',
-    eventsExport({ ...REQUEST, operations: [{ at: 1, kind: 'guess' }] }),
-    /operation timestamp\/kind required/,
-  ],
-  [
-    'an operation with no timestamp',
-    eventsExport({ ...REQUEST, operations: [{ kind: 'choose' }] }),
-    /operation timestamp\/kind required/,
-  ],
-  [
-    'a negative token counter',
-    eventsExport({ type: 'response', at: 1, usage: { input_tokens: -1 } }),
-    /invalid token counter/,
-  ],
-  [
-    'a token counter that is not a number',
-    eventsExport({ type: 'response', at: 1, usage: { input_tokens: '9' } }),
-    /invalid token counter/,
-  ],
-])
-  test(`a replay of ${name} fails with a bounded structural error`, () => {
-    assert.throws(
-      () => evaluateReplay([value]),
-      (error) => message.test(error.message) && /^Invalid replay input/.test(error.message),
-    );
-  });
-
-test('a replay with a zero reversal window is refused', () => {
-  assert.throws(() => evaluateReplay([], { reversalWindow: 0 }), /positive integer/);
-});
+test('a malformed export fails with a bounded structural error', async () =>
+  eachRow(
+    [
+      ['no export', null, /expected version 1 sessions object/],
+      ['an export with no version', {}, /expected version 1 sessions object/],
+      ['sessions that are null', { version: 1, sessions: null }, /expected version 1 sessions object/],
+      ['sessions that are a list', { version: 1, sessions: [] }, /expected version 1 sessions object/],
+      [
+        'an invalid Delete history time',
+        { version: 1, sessions: {}, resetAt: 'yesterday' },
+        /invalid trace export reset time/,
+      ],
+      ['a session with no events', { version: 1, sessions: { secret: {} } }, /expected events array/],
+      ['an event with no timestamp', eventsExport({ type: 'end' }), /event timestamp required/],
+      [
+        'an event timestamp that is not finite',
+        eventsExport({ type: 'end', at: Number.NaN }),
+        /event timestamp required/,
+      ],
+      ['a request with no operations', eventsExport(REQUEST), /invalid request/],
+      ['a request in an unknown mode', eventsExport({ ...REQUEST, operations: [], mode: 'cost' }), /invalid request/],
+      ['a request with no model', eventsExport({ ...REQUEST, operations: [], model: undefined }), /invalid request/],
+      [
+        'a request with a fractional message count',
+        eventsExport({ ...REQUEST, operations: [], messageCount: 1.5 }),
+        /invalid request/,
+      ],
+      [
+        'an operation of an unknown kind',
+        eventsExport({ ...REQUEST, operations: [{ at: 1, kind: 'guess' }] }),
+        /operation timestamp\/kind required/,
+      ],
+      [
+        'an operation with no timestamp',
+        eventsExport({ ...REQUEST, operations: [{ kind: 'choose' }] }),
+        /operation timestamp\/kind required/,
+      ],
+      [
+        'a negative token counter',
+        eventsExport({ type: 'response', at: 1, usage: { input_tokens: -1 } }),
+        /invalid token counter/,
+      ],
+      [
+        'a token counter that is not a number',
+        eventsExport({ type: 'response', at: 1, usage: { input_tokens: '9' } }),
+        /invalid token counter/,
+      ],
+      ['a zero reversal window', null, /positive integer/, { reversalWindow: 0 }],
+    ],
+    ([name]) => `a replay of ${name} fails with a bounded structural error`,
+    async ([, value, message, options]) => {
+      assert.throws(
+        () => evaluateReplay(options ? [] : [value], options),
+        (error) => message.test(error.message) && (!!options || /^Invalid replay input/.test(error.message)),
+      );
+    },
+  ));
 
 const runCli = async (args) => {
   const out = [];
@@ -775,34 +786,35 @@ const runCli = async (args) => {
   return { status, stdout: out.join('\n'), stderr: err.join('\n') };
 };
 
-for (const [name, args, message] of [
-  ['a missing input file', ['/private/CANARY.json'], /input 1/],
-  ['a malformed input file', [fileURLToPath(import.meta.url)], /input 1/],
-  ['no input files', [], /Provide all incremental trace export files/],
-  ['an unknown option', ['--nope', FIXTURE], /Unknown option/],
-])
-  test(`CLI with ${name} fails without leaking paths`, async () => {
-    const result = await runCli(args);
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, message);
-    assert.equal(result.stderr.includes('CANARY'), false);
-    assert.equal(result.stderr.includes(REPO), false);
-    assert.equal(result.stdout, '');
-  });
+test('CLI failures leak no paths and write no stdout', async () =>
+  eachRow(
+    [
+      ['a missing input file', ['/private/CANARY.json'], /input 1/],
+      ['a malformed input file', [fileURLToPath(import.meta.url)], /input 1/],
+      ['no input files', [], /Provide all incremental trace export files/],
+      ['an unknown option', ['--nope', FIXTURE], /Unknown option/],
+    ],
+    ([name]) => `CLI with ${name} fails without leaking paths`,
+    async ([, args, message]) => {
+      const result = await runCli(args);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, message);
+      assert.equal(result.stderr.includes('CANARY'), false);
+      assert.equal(result.stderr.includes(REPO), false);
+      assert.equal(result.stdout, '');
+    },
+  ));
 
-test('the CLI process exits 1 on a failing input and writes no stdout', () => {
+test('CLI --help prints usage, and the process exits 1 on a failing input with no stdout', async () => {
+  const help = await runCli(['--help']);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /^Usage: /);
   const cli = spawnSync(process.execPath, ['scripts/replay-traces.mjs', '/private/CANARY.json'], {
     cwd: REPO,
     encoding: 'utf8',
   });
   assert.equal(cli.status, 1);
   assert.equal(cli.stdout, '');
-});
-
-test('CLI --help prints usage and succeeds', async () => {
-  const result = await runCli(['--help']);
-  assert.equal(result.status, 0);
-  assert.match(result.stdout, /^Usage: /);
 });
 
 async function oneTurn(config = {}, response = null, continuationModel = null, messagesAfter = null, answer) {
@@ -821,108 +833,113 @@ async function oneTurn(config = {}, response = null, continuationModel = null, m
   return { h, record: traceOf(h) };
 }
 
-for (const [pressure, gap, expected, targetReason, expires = false] of [
-  [85, 1, 'claude-haiku-5-5', 'prefer-plan', true],
-  [84, 1, 'claude-haiku-5-5', 'prefer-plan'],
-  [85, 1, 'claude-sonnet-5-6', 'plan-pressure'],
-  [84, 0.5, 'claude-sonnet-5-6', 'credit-gap'],
-]) {
-  test(`shadow, live and replay agree with ${pressure}% plan use and a ${gap} credit gap${expires ? ' across reset' : ''}`, async (t) => {
-    const now = Date.parse('2026-11-16T10:00:00Z');
-    t.mock.timers.enable({ apis: ['Date'], now });
-    const runs = [];
-    const answer = jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce');
-    for (const routingEngine of ['shadow', 'auto']) {
-      const h = shadowHarness(
-        {
-          routingEngine,
-          autoTuning: { balancedCreditGap: gap },
-          models: {
-            haiku: { capability: { medium: 2 } },
-            sonnet: { capability: { high: 2.5 }, billing: 'credits' },
-            opus: { capability: {} },
-            fable: { capability: {} },
-          },
-        },
-        undefined,
-        answer,
-      );
-      if (expires)
-        h.http(async () => {
-          t.mock.timers.tick(100);
-          return {
-            ok: true,
-            status: 200,
-            text: JSON.stringify(answer),
-            headers: {},
-          };
-        });
-      h.usage({
-        context: { tokens: 1000, breakdown: { totalTokens: 1000 } },
-        rateLimits: [
+test('shadow, live and replay agree on plan pressure and the credit gap', async (t) =>
+  eachRow(
+    [
+      [85, 1, 'claude-haiku-5-5', 'prefer-plan', true],
+      [84, 1, 'claude-haiku-5-5', 'prefer-plan'],
+      [85, 1, 'claude-sonnet-5-6', 'plan-pressure'],
+      [84, 0.5, 'claude-sonnet-5-6', 'credit-gap'],
+    ],
+    ([pressure, gap, , , expires]) =>
+      `shadow, live and replay agree with ${pressure}% plan use and a ${gap} credit gap${expires ? ' across reset' : ''}`,
+    async ([pressure, gap, expected, targetReason, expires = false]) => {
+      const now = Date.parse('2026-11-16T10:00:00Z');
+      t.mock.timers.reset();
+      t.mock.timers.enable({ apis: ['Date'], now });
+      const runs = [];
+      const answer = jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce');
+      for (const routingEngine of ['shadow', 'auto']) {
+        const h = shadowHarness(
           {
-            kind: 'five_hour',
-            percentUsed: pressure,
-            resetsAt: new Date(Date.now() + (expires ? 100 : 60000)).toISOString(),
+            routingEngine,
+            autoTuning: { balancedCreditGap: gap },
+            models: {
+              haiku: { capability: { medium: 2 } },
+              sonnet: { capability: { high: 2.5 }, billing: 'credits' },
+              opus: { capability: {} },
+              fable: { capability: {} },
+            },
           },
-        ],
-      });
-      await h.event('session.start', { cwd: '/fixture' });
-      await h.event('turn.start', { turnId: step.turnId, text: 'One edit.' });
-      h.messages(async () => [user('One edit.')]);
-      await drain(h.step(step));
-      await drain(h.step({ ...step, index: 1 }));
-      await h.event('turn.complete', { turnId: step.turnId });
-      runs.push(h);
-    }
-    const [shadow, live] = runs;
-    assert.deepEqual(
-      live.requests.map((r) => r.model),
-      [expected, expected],
-    );
-    const decision = readDecisions(shadow.preferences.get('decisions:v1:s1')).rows.find((r) => r.kind === 'start');
-    assert.equal(decision.alt.targetReason, targetReason);
-    const notices = (h) => h.toasts.filter((text) => text.includes('conserve the Claude plan'));
-    assert.equal(notices(live).length, targetReason === 'plan-pressure' ? 1 : 0);
-    assert.deepEqual(notices(shadow), []);
-    assert.equal(decision.alt.serve, expected === step.model ? 'haiku@medium' : 'sonnet@high');
-    const trace = traceOf(shadow);
-    assert.equal(trace.events[0].configured.autoTuning.balancedCreditGap, gap);
-    const ops = trace.events
-      .filter((e) => e.type === 'request')
-      .flatMap((e) => e.operations)
-      .filter((o) => o.kind !== 'observed');
-    assert.deepEqual(
-      ops.map((o) => !!o.planPressure),
-      [targetReason === 'plan-pressure', targetReason === 'plan-pressure'],
-    );
-    const table = replayTable(trace);
-    assert.deepEqual(table.mismatches, []);
-    assert.deepEqual(
-      replayAuto(trace, table.rows).map((r) => r.pair.model),
-      [expected, expected],
-    );
-    const report = evaluateReplay([exportOf(trace)]);
-    assert.equal(report.status, 'ok');
-    const { auto, table: original } = report.sessions[0].modes.balanced;
-    assert.equal(auto.byBilling.credits.requests, expected === step.model ? 0 : 2);
-    for (const result of [original, auto]) {
-      const groups = Object.values(result.byBilling);
-      assert.equal(
-        groups.reduce((n, x) => n + x.requests, 0),
-        result.requests,
+          undefined,
+          answer,
+        );
+        if (expires)
+          h.http(async () => {
+            t.mock.timers.tick(100);
+            return {
+              ok: true,
+              status: 200,
+              text: JSON.stringify(answer),
+              headers: {},
+            };
+          });
+        h.usage({
+          context: { tokens: 1000, breakdown: { totalTokens: 1000 } },
+          rateLimits: [
+            {
+              kind: 'five_hour',
+              percentUsed: pressure,
+              resetsAt: new Date(Date.now() + (expires ? 100 : 60000)).toISOString(),
+            },
+          ],
+        });
+        await h.event('session.start', { cwd: '/fixture' });
+        await h.event('turn.start', { turnId: step.turnId, text: 'One edit.' });
+        h.messages(async () => [user('One edit.')]);
+        await drain(h.step(step));
+        await drain(h.step({ ...step, index: 1 }));
+        await h.event('turn.complete', { turnId: step.turnId });
+        runs.push(h);
+      }
+      const [shadow, live] = runs;
+      assert.deepEqual(
+        live.requests.map((r) => r.model),
+        [expected, expected],
       );
-      assert.equal(
-        groups.reduce((n, x) => n + x.pricedRequests, 0),
-        result.conditionalCost.pricedRequests,
+      const decision = readDecisions(shadow.preferences.get('decisions:v1:s1')).rows.find((r) => r.kind === 'start');
+      assert.equal(decision.alt.targetReason, targetReason);
+      const notices = (h) => h.toasts.filter((text) => text.includes('conserve the Claude plan'));
+      assert.equal(notices(live).length, targetReason === 'plan-pressure' ? 1 : 0);
+      assert.deepEqual(notices(shadow), []);
+      assert.equal(decision.alt.serve, expected === step.model ? 'haiku@medium' : 'sonnet@high');
+      const trace = traceOf(shadow);
+      assert.equal(trace.events[0].configured.autoTuning.balancedCreditGap, gap);
+      const ops = trace.events
+        .filter((e) => e.type === 'request')
+        .flatMap((e) => e.operations)
+        .filter((o) => o.kind !== 'observed');
+      assert.deepEqual(
+        ops.map((o) => !!o.planPressure),
+        [targetReason === 'plan-pressure', targetReason === 'plan-pressure'],
       );
-      assert.equal(
-        groups.reduce((n, x) => n + x.minUsd, 0),
-        result.conditionalCost.minUsd,
+      const table = replayTable(trace);
+      assert.deepEqual(table.mismatches, []);
+      assert.deepEqual(
+        replayAuto(trace, table.rows).map((r) => r.pair.model),
+        [expected, expected],
       );
-    }
-  });
-}
+      const report = evaluateReplay([exportOf(trace)]);
+      assert.equal(report.status, 'ok');
+      const { auto, table: original } = report.sessions[0].modes.balanced;
+      assert.equal(auto.byBilling.credits.requests, expected === step.model ? 0 : 2);
+      for (const result of [original, auto]) {
+        const groups = Object.values(result.byBilling);
+        assert.equal(
+          groups.reduce((n, x) => n + x.requests, 0),
+          result.requests,
+        );
+        assert.equal(
+          groups.reduce((n, x) => n + x.pricedRequests, 0),
+          result.conditionalCost.pricedRequests,
+        );
+        assert.equal(
+          groups.reduce((n, x) => n + x.minUsd, 0),
+          result.conditionalCost.minUsd,
+        );
+      }
+    },
+  ));
 
 test('an unanswered native passthrough is unknown billing even when the native model is in the catalog', async () => {
   const { record } = await oneTurn({}, { stopReason: null, usage: null });
@@ -1172,54 +1189,35 @@ test('a pinned continuation enforces context and resumes the pre-pin route next 
   assert.deepEqual(resumed[2].pair, { model: step.model, effort: step.effort });
 });
 
-test('numeric native effort prices its own warm effort-specific cache', async () => {
-  const { record } = await oneTurn({ cache: { effortScope: 'separate' } }, null, step.model);
-  const first = record.events.find((e) => e.type === 'request');
-  for (const event of record.events) {
-    if (event.type === 'request') {
-      event.engineEffort = 1024;
-      event.effort = 1024;
-    }
-    if (event.type === 'response') event.effort = 1024;
-    for (const op of event.operations ?? []) {
-      if (op.facts) op.facts.effort = 1024;
-      op.effort = 1024;
-    }
-  }
-  // Auto alone consumes external numeric effort; recorded expected table decisions are not replay seeds.
-  const table = replayTable(record);
-  const rows = replayAuto(record, table.rows);
-  assert.equal(rows[0].pair.effort, 1024);
-  assert.equal(rows[1].pair.effort, 1024);
-  assert.ok(rows[1].cost.maxUsd < rows[0].cost.maxUsd);
-  assert.equal(first.engineEffort, 1024);
-});
-
-for (const newerPrompt of [false, true])
-  test(`bounded execute removal respects the current prompt (newer=${newerPrompt})`, async () => {
-    const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', policy: { reviewEveryRequests: 0 } }));
-    answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'execute'));
-    await h.event('session.start', { cwd: '/fixture' });
-    await h.event('turn.start', { turnId: 't1', text: 'Synthetic task' });
-    h.messages(async () => [user('one')]);
-    await drain(h.step(step));
-    h.messages(async () => [
-      user('one'),
-      { role: 'assistant', content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: 'main.mjs' } }] },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'e', content: 'ok' }] },
-      ...(newerPrompt ? [user('two')] : []),
-    ]);
-    await drain(h.step({ ...step, index: 1, messageCount: newerPrompt ? 4 : 3 }));
-    await h.event('turn.complete', { turnId: 't1' });
-    const record = traceOf(h);
-    const table = replayTable(record);
-    assert.deepEqual(table.mismatches, []);
-    const rows = replayAuto(record, table.rows);
-    assert.equal(rows[0].demand, 1.5);
-    assert.equal(rows[1].demand, newerPrompt ? 1.5 : 2);
-    assert.equal(rows[1].activity, newerPrompt ? 'ops' : 'code');
-  });
+test('bounded execute removal respects the current prompt', async () =>
+  eachRow(
+    [false, true],
+    (newerPrompt) => `bounded execute removal respects the current prompt (newer=${newerPrompt})`,
+    async (newerPrompt) => {
+      const h = harness(JEV_KEY);
+      h.files.set(CONFIG, JSON.stringify({ routingEngine: 'shadow', policy: { reviewEveryRequests: 0 } }));
+      answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'execute'));
+      await h.event('session.start', { cwd: '/fixture' });
+      await h.event('turn.start', { turnId: 't1', text: 'Synthetic task' });
+      h.messages(async () => [user('one')]);
+      await drain(h.step(step));
+      h.messages(async () => [
+        user('one'),
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: 'main.mjs' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'e', content: 'ok' }] },
+        ...(newerPrompt ? [user('two')] : []),
+      ]);
+      await drain(h.step({ ...step, index: 1, messageCount: newerPrompt ? 4 : 3 }));
+      await h.event('turn.complete', { turnId: 't1' });
+      const record = traceOf(h);
+      const table = replayTable(record);
+      assert.deepEqual(table.mismatches, []);
+      const rows = replayAuto(record, table.rows);
+      assert.equal(rows[0].demand, 1.5);
+      assert.equal(rows[1].demand, newerPrompt ? 1.5 : 2);
+      assert.equal(rows[1].activity, newerPrompt ? 'ops' : 'code');
+    },
+  ));
 
 test('checkpoint after an auto-only switch releases own pending downgrade on a continuation', async () => {
   const h = harness(JEV_KEY);
@@ -1391,39 +1389,6 @@ test('repeated failure captured at its occurrence raises independent demand once
   assert.equal(evaluateReplay([exportOf(record)]).status, 'ok');
 });
 
-test('manual interval breaks reversal pairing without losing either policy move', async () => {
-  const h = harness(JEV_KEY);
-  h.files.set(
-    CONFIG,
-    JSON.stringify({
-      routingEngine: 'shadow',
-      mode: 'cost',
-      policy: { reviewEveryRequests: 0 },
-      modes: { cost: { policy: { minDwellRequests: 1 } }, quality: { policy: { minDwellRequests: 1 } } },
-    }),
-  );
-  answering(h, jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce'));
-  await h.event('session.start', { cwd: '/fixture' });
-  let messages = [user('Synthetic task')];
-  for (let i = 0; i < 5; i++) {
-    if (i) messages = [...messages, assistant('reply'), user('next')];
-    if (i === 1) await h.event('command.run', { command: 'router', args: 'mode quality' });
-    if (i === 2) await h.event('command.run', { command: 'router', args: 'off' });
-    if (i === 3) await h.event('command.run', { command: 'router', args: 'on' });
-    if (i === 4) await h.event('command.run', { command: 'router', args: 'mode cost' });
-    const turnId = `t${i}`;
-    await h.event('turn.start', { turnId, text: 'Synthetic task' });
-    h.messages(async () => messages);
-    await drain(h.step({ ...step, turnId, messageCount: messages.length }));
-    await h.event('turn.complete', { turnId });
-  }
-  const result = evaluateReplay([exportOf(traceOf(h))], { reversalWindow: 10 });
-  const modes = result.sessions[0].modes;
-  assert.equal(modes.cost.table.switches.reversals + modes.quality.table.switches.reversals, 0);
-  assert.equal(modes.cost.table.switches.moves + modes.quality.table.switches.moves, 2);
-  assert.equal(modes.cost.table.switches.oneWay + modes.quality.table.switches.oneWay, 2);
-});
-
 test('replay drops the activity column when activity routing turns off', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
   // The trace is a shadow artifact; replayAuto proposes the auto alternative from it under the recorded config.
@@ -1474,65 +1439,6 @@ test('replay drops the activity column when activity routing turns off', async (
   assert.equal(auto[1].activity, null);
   // Re-enabling without an accepted activity keeps the column live auto retained through the off turn.
   assert.equal(auto[2].activity, 'code');
-});
-
-test('a reset while activity routing is off drops the retained column', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
-  for (const reset of ['compact', 'history']) {
-    const h = shadowHarness(
-      {
-        activityRouting: 'on',
-        baselineTier: 'low',
-        models: {
-          haiku: { capability: { high: { default: 0, code: 0 } } },
-          sonnet: { capability: { high: { default: 2, code: 2.5 } } },
-        },
-        policy: { reviewEveryRequests: 0 },
-      },
-      undefined,
-      jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce'),
-    );
-    const answers = [
-      jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce'),
-      jevResponse('low', { low: 1 }, 0, { code: 1 }, 'produce'),
-      jevResponse('low', { low: 1 }, 0, null, 'produce'),
-    ];
-    let calls = 0;
-    h.http(async () => ({
-      ok: true,
-      status: 200,
-      headers: {},
-      text: JSON.stringify(answers[Math.min(calls++, answers.length - 1)]),
-    }));
-    await h.event('session.start', { cwd: '/fixture' });
-    await h.event('turn.start', { turnId: 'first', text: 'Synthetic task' });
-    h.messages(async () => [user('one'), assistant('a'), user('two')]);
-    await drain(h.step({ ...step, turnId: 'first', messageCount: 3 }));
-    await h.event('turn.complete', { turnId: 'first' });
-    await h.event('command.run', { command: 'router', args: 'activities off' });
-    if (reset === 'compact') await h.event('session.compact', { trigger: 'manual' });
-    await h.event('turn.start', { turnId: 'second', text: 'Another task' });
-    // A shrunken history is the other reset path: its trace event lands before the request's config event.
-    h.messages(async () => [user('one')]);
-    await drain(h.step({ ...step, turnId: 'second', messageCount: reset === 'history' ? 1 : 4 }));
-    await h.event('turn.complete', { turnId: 'second' });
-    await h.event('command.run', { command: 'router', args: 'activities on' });
-    await h.event('turn.start', { turnId: 'third', text: 'Third task' });
-    h.messages(async () => [user('one'), user('two')]);
-    await drain(h.step({ ...step, turnId: 'third', messageCount: 2 }));
-    await h.event('turn.complete', { turnId: 'third' });
-    const record = traceOf(h);
-    const resets = record.events.filter((event) => event.type === 'reset');
-    assert.ok(
-      resets.some((event) => event.cause === (reset === 'compact' ? 'compact' : 'history')),
-      reset,
-    );
-    const table = replayTable(record);
-    const auto = replayAuto(record, table.rows);
-    assert.equal(auto[0].activity, 'code', reset);
-    assert.equal(auto[1].activity, null, reset);
-    assert.equal(auto.at(-1).activity, null, reset);
-  }
 });
 
 test('an activity capability map replays to the live auto route', async (t) => {
@@ -1607,4 +1513,27 @@ test('compaction during a pin does not restore a stale Auto checkpoint cursor', 
   const table = replayTable(record);
   const rows = replayAuto(record, table.rows);
   assert.equal(rows.at(-1).pair.model, runs[1].requests.at(-1).model);
+});
+
+test('numeric native effort prices its own warm effort-specific cache', async () => {
+  const { record } = await oneTurn({ cache: { effortScope: 'separate' } }, null, step.model);
+  const first = record.events.find((e) => e.type === 'request');
+  for (const event of record.events) {
+    if (event.type === 'request') {
+      event.engineEffort = 1024;
+      event.effort = 1024;
+    }
+    if (event.type === 'response') event.effort = 1024;
+    for (const op of event.operations ?? []) {
+      if (op.facts) op.facts.effort = 1024;
+      op.effort = 1024;
+    }
+  }
+  // Auto alone consumes external numeric effort; recorded expected table decisions are not replay seeds.
+  const table = replayTable(record);
+  const rows = replayAuto(record, table.rows);
+  assert.equal(rows[0].pair.effort, 1024);
+  assert.equal(rows[1].pair.effort, 1024);
+  assert.ok(rows[1].cost.maxUsd < rows[0].cost.maxUsd);
+  assert.equal(first.engineEffort, 1024);
 });

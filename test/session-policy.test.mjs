@@ -4,6 +4,7 @@ import { initialAutoState, proposeAutoRoute } from '../lib/auto-engine.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { applyBundledEvidence } from '../lib/evidence-apply.mjs';
 import { advice, T0 } from './helpers.mjs';
+import { eachRow } from './table.mjs';
 
 const route = (model, effort) => ({ model, effort });
 const low = route('sonnet', 'low');
@@ -30,17 +31,20 @@ function setup(mode = 'balanced', patch = {}) {
   };
 }
 
-for (const [mode, expected] of [
-  ['cost', route('haiku', 'high')],
-  ['balanced', low],
-  ['quality', medium],
-]) {
-  test(`${mode} fits the first ordinary request before paying for an expensive native prefix`, () => {
-    const result = proposeAutoRoute(setup(mode));
-    assert.deepEqual(result.move.route, expected);
-    assert.ok(result.target.capability >= result.target.requirement);
-  });
-}
+test('every mode fits the first ordinary request before paying for an expensive native prefix', async () =>
+  eachRow(
+    [
+      ['cost', route('haiku', 'high')],
+      ['balanced', low],
+      ['quality', medium],
+    ],
+    ([mode]) => `${mode} fits the first ordinary request before paying for an expensive native prefix`,
+    async ([mode, expected]) => {
+      const result = proposeAutoRoute(setup(mode));
+      assert.deepEqual(result.move.route, expected);
+      assert.ok(result.target.capability >= result.target.requirement);
+    },
+  ));
 test('a hard start goes directly to an adequate model, and cost never uses Opus or Fable', () => {
   const input = setup();
   input.advice = advice('high', { high: 1 });
@@ -66,21 +70,25 @@ test('missing advice cannot trigger an optional discovery move', () => {
     assert.deepEqual(proposeAutoRoute({ ...input, advice: a }).move.route, strong);
   }
 });
-for (const [requests, discovery, expected] of [
-  [1, true, medium],
-  [3, true, medium],
-  [4, true, low],
-  [1, false, low],
-]) {
-  test(`early upgrade after ${requests} requests with discovery=${discovery} respects the window`, () => {
-    const input = setup();
-    input.startup = false;
-    input.incumbent = low;
-    input.state = { ...initialAutoState({ demand: 1 }), turn: 1 };
-    input.advice = advice('medium', { medium: 1 });
-    Object.assign(input.facts, { historyMeasured: true, requests, discovery });
-    assert.deepEqual(proposeAutoRoute(input).move.route, expected);
-    for (const flag of ['progress', 'midTurn'])
-      assert.deepEqual(proposeAutoRoute({ ...input, facts: { ...input.facts, [flag]: true } }).move.route, low);
-  });
-}
+test('an early upgrade respects the discovery window', async () =>
+  eachRow(
+    [
+      [1, true, medium],
+      [3, true, medium],
+      [4, true, low],
+      [1, false, low],
+    ],
+    ([requests, discovery]) =>
+      `early upgrade after ${requests} requests with discovery=${discovery} respects the window`,
+    async ([requests, discovery, expected]) => {
+      const input = setup();
+      input.startup = false;
+      input.incumbent = low;
+      input.state = { ...initialAutoState({ demand: 1 }), turn: 1 };
+      input.advice = advice('medium', { medium: 1 });
+      Object.assign(input.facts, { historyMeasured: true, requests, discovery });
+      assert.deepEqual(proposeAutoRoute(input).move.route, expected);
+      for (const flag of ['progress', 'midTurn'])
+        assert.deepEqual(proposeAutoRoute({ ...input, facts: { ...input.facts, [flag]: true } }).move.route, low);
+    },
+  ));

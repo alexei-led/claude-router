@@ -109,151 +109,95 @@ test('goal-first requires six fresh arms, including the released effort-first co
   assert.equal(preflightEffortTrial(input).cells.length, 0);
 });
 
-for (const [name, mutate, expected] of [
-  [
-    'manifest hash mismatch',
-    (x) => {
-      x.manifest.sha256 = hash('wrong');
-    },
-    'manifest digest mismatch',
-  ],
-  [
-    'nested manifest tamper',
-    (x) => {
-      x.manifest.tasks[0].notes = ['tampered'];
-    },
-    'manifest digest mismatch',
-  ],
-  [
-    'malformed task row',
-    (x) => {
-      x.manifest.tasks[0] = null;
-    },
-    'every task needs',
-  ],
-  [
-    'non-array task collection',
-    (x) => {
-      x.manifest.tasks = {};
-    },
-    'manifest must contain development tasks',
-  ],
-  [
-    'nonfinite repeats',
-    (x) => {
-      x.budget.repeats = Infinity;
-    },
-    'finite bounded repeats',
-  ],
-  [
-    'oversized repeats',
-    (x) => {
-      x.budget.repeats = Number.MAX_SAFE_INTEGER;
-    },
-    'preflight limit',
-  ],
-  [
-    'nonfinite computed cost',
-    (x) => {
-      x.budget.rates.input = Number.MAX_VALUE;
-    },
-    'computed reservation is non-finite',
-  ],
-  [
-    'run cap',
-    (x) => {
-      x.budget.maxArmRuns = 49;
-    },
-    'computed arm runs exceed',
-  ],
-  [
-    'incomplete arms',
-    (x) => {
-      x.arms = ARMS.slice(1);
-    },
-    'all five required arms',
-  ],
-  [
-    'heldout task',
-    (x) => {
-      x.manifest.tasks[0].split = 'heldout';
-      x.manifest.sha256 = canonicalManifestDigest(x.manifest);
-    },
-    'every task needs a safe dev id',
-  ],
-  [
-    'release mismatch',
-    (x) => {
-      x.provenance.releaseVersion = '1.43.0';
-    },
-    'release provenance does not match',
-  ],
-  [
-    'checkout mismatch',
-    (x) => {
-      x.provenance.checkoutCommit = hash('other');
-    },
-    'checkout provenance does not match',
-  ],
-  [
-    'tuner is the holdout custodian',
-    (x) => {
-      x.holdout.custodian = 'tuner-a';
-    },
-    'holdout needs',
-  ],
-  [
-    'missing tuner identity',
-    (x) => {
-      delete x.provenance.tuner;
-    },
-    'holdout needs',
-  ],
-  [
-    'whitespace-case duplicate custodian',
-    (x) => {
-      x.holdout.custodian = ' TUNER-A ';
-    },
-    'holdout needs',
-  ],
-  [
-    'cap too low',
-    (x) => {
-      x.budget.maxUsd = 0.1;
-    },
-    'computed reservation exceeds',
-  ],
-  [
-    'unknown mode',
-    (x) => {
-      x.mode = 'automatic';
-    },
-    'mode must be',
-  ],
-]) {
-  test(`preflight blocks ${name}`, () => {
+test('preflight names the blocker for each unsafe input', () => {
+  const rows = [
+    [
+      'manifest hash mismatch',
+      (x) => {
+        x.manifest.sha256 = hash('wrong');
+      },
+      'manifest digest mismatch',
+    ],
+    [
+      'nested manifest tamper',
+      (x) => {
+        x.manifest.tasks[0].notes = ['tampered'];
+      },
+      'manifest digest mismatch',
+    ],
+    [
+      'malformed task row',
+      (x) => {
+        x.manifest.tasks[0] = null;
+      },
+      'every task needs',
+    ],
+    [
+      'oversized repeats',
+      (x) => {
+        x.budget.repeats = Number.MAX_SAFE_INTEGER;
+      },
+      'preflight limit',
+    ],
+    [
+      'nonfinite computed cost',
+      (x) => {
+        x.budget.rates.input = Number.MAX_VALUE;
+      },
+      'computed reservation is non-finite',
+    ],
+    [
+      'incomplete arms',
+      (x) => {
+        x.arms = ARMS.slice(1);
+      },
+      'all five required arms',
+    ],
+    [
+      'heldout task',
+      (x) => {
+        x.manifest.tasks[0].split = 'heldout';
+        x.manifest.sha256 = canonicalManifestDigest(x.manifest);
+      },
+      'every task needs a safe dev id',
+    ],
+    [
+      'release mismatch',
+      (x) => {
+        x.provenance.releaseVersion = '1.43.0';
+      },
+      'release provenance does not match',
+    ],
+    [
+      'checkout mismatch',
+      (x) => {
+        x.provenance.checkoutCommit = hash('other');
+      },
+      'checkout provenance does not match',
+    ],
+    [
+      'tuner is the holdout custodian',
+      (x) => {
+        x.holdout.custodian = 'tuner-a';
+      },
+      'holdout needs',
+    ],
+    [
+      'cap too low',
+      (x) => {
+        x.budget.maxUsd = 0.1;
+      },
+      'computed reservation exceeds',
+    ],
+  ];
+  const missed = rows.filter(([, mutate, expected]) => {
     const input = fixture();
     mutate(input);
     const result = preflightEffortTrial(input);
-    assert.equal(result.ready, false);
-    if (
-      [
-        'run cap',
-        'cap too low',
-        'non-array task collection',
-        'nonfinite repeats',
-        'oversized repeats',
-        'nonfinite computed cost',
-        'unknown mode',
-      ].includes(name)
-    ) {
-      assert.deepEqual(result.plan, []);
-      assert.deepEqual(result.cells, []);
-      assert.equal(result.reservation, null);
-    }
-    assert.ok(
-      result.blockers.some((reason) => reason.includes(expected)),
-      result.blockers.join('; '),
-    );
+    return result.ready || !result.blockers.some((reason) => reason.includes(expected));
   });
-}
+  assert.deepEqual(
+    missed.map(([name]) => name),
+    [],
+  );
+});

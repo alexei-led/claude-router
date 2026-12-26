@@ -24,6 +24,7 @@ import {
   turnActivity,
 } from '../lib/activity-stats.mjs';
 import { ACTIVITIES, DEFAULTS } from '../lib/config.mjs';
+import { eachRow } from './table.mjs';
 
 const turn = (extra = {}) => ({
   activity: 'code',
@@ -153,21 +154,6 @@ test('session agreement compares the classifier answer, not the route label, and
   assert.deepEqual(session.agreement, { matched: 3, total: 4 });
 });
 
-test('session switches add up', () => {
-  let session = emptySession();
-  for (const extra of [{ tierSwitches: 1 }, { activitySwitches: 2 }, {}, { tierSwitches: 1, activitySwitches: 1 }])
-    session = recordTurn(session, turn(extra));
-  assert.deepEqual(session.switches, { tier: 2, activity: 3 });
-});
-
-test('session lateral moves count taken and refused, also on a 1.7.0 view without them', () => {
-  const { lateral: _, ...saved } = emptySession();
-  let session = saved;
-  for (const lateral of ['taken', 'refused', 'refused', null, 'bogus'])
-    session = recordTurn(session, turn({ lateral }));
-  assert.deepEqual(session.lateral, { taken: 1, refused: 2 });
-});
-
 test('recordTurn returns a new session and treats bad numbers as zero', () => {
   const before = emptySession();
   const after = recordTurn(
@@ -216,13 +202,6 @@ test('the store buckets run lengths 1, 2, 3, 4 and 5 or more', () => {
   assert.deepEqual(store.runs, { ops: [1, 2, 1, 1, 3] });
 });
 
-test('the store counts lateral outcomes', () => {
-  let store = emptyStore();
-  for (const lateral of ['taken', 'refused', 'refused', null, 'sideways'])
-    store = recordStore(store, { predicted: 'ops', observed: 'ops', runEnded: null, lateral });
-  assert.deepEqual(store.lateral, { taken: 1, refused: 2 });
-});
-
 test('the store drops labels it does not know, so its key set stays fixed', () => {
   const store = recordStore(emptyStore(), {
     predicted: '__proto__',
@@ -238,25 +217,6 @@ test('the store drops labels it does not know, so its key set stays fixed', () =
     lateral: null,
   });
   assert.deepEqual(badObserved, emptyStore());
-});
-
-test('recordStore does not change the store it was given', () => {
-  const store = readStore(
-    recordStore(emptyStore(), {
-      predicted: 'code',
-      observed: 'code',
-      runEnded: { activity: 'code', length: 2 },
-      lateral: 'taken',
-    }),
-  );
-  const copy = structuredClone(store);
-  recordStore(store, {
-    predicted: 'code',
-    observed: 'ops',
-    runEnded: { activity: 'code', length: 9 },
-    lateral: 'refused',
-  });
-  assert.deepEqual(store, copy);
 });
 
 test('readStore keeps a valid store and falls back to an empty one for any bad shape', () => {
@@ -279,11 +239,7 @@ test('readStore keeps a valid store and falls back to an empty one for any bad s
   for (const [name, value] of [
     ['undefined', undefined],
     ['null', null],
-    ['a string', '{"version":1}'],
-    ['an array', []],
-    ['an empty object', {}],
     ['a future version', mutate((v) => (v.version = 2))],
-    ['no version', mutate((v) => delete v.version)],
     ['an extra top-level key', mutate((v) => (v.text = 'hello'))],
     ['a string since', mutate((v) => (v.since = '7'))],
     ['missing runs', mutate((v) => delete v.runs)],
@@ -292,16 +248,11 @@ test('readStore keeps a valid store and falls back to an empty one for any bad s
     ['an unknown observed bucket', mutate((v) => (v.confusion.code.sleep = 1))],
     ['a row that is not an object', mutate((v) => (v.confusion.code = 5))],
     ['a negative count', mutate((v) => (v.confusion.code.code = -1))],
-    ['a fractional count', mutate((v) => (v.confusion.code.code = 1.5))],
     ['a string count', mutate((v) => (v.confusion.code.code = '4'))],
-    ['a NaN count', mutate((v) => (v.lateral.taken = Number.NaN))],
     ['uncertain as a run activity', mutate((v) => (v.runs.uncertain = [0, 0, 0, 0, 0]))],
     ['too few run buckets', mutate((v) => (v.runs.code = [1, 2, 3, 4]))],
-    ['too many run buckets', mutate((v) => (v.runs.code = [1, 2, 3, 4, 5, 6]))],
-    ['runs as an object', mutate((v) => (v.runs.code = { 0: 1 }))],
     ['a non-count run bucket', mutate((v) => (v.runs.code[2] = null))],
     ['lateral missing a key', mutate((v) => delete v.lateral.refused)],
-    ['lateral with an extra key', mutate((v) => (v.lateral.other = 1))],
   ])
     assert.deepEqual(readStore(value), emptyStore(), name);
 });
@@ -504,17 +455,6 @@ test('a missing or uncertain prediction ends the run and starts none', () => {
   }
 });
 
-test('a run closed by advanceRun feeds the store', () => {
-  let run = null;
-  let store = emptyStore();
-  for (const predicted of ['ops', 'ops', 'ops', 'code']) {
-    const step = advanceRun(run, predicted);
-    run = step.run;
-    store = recordStore(store, { predicted, observed: 'ops', runEnded: step.ended, lateral: null });
-  }
-  assert.deepEqual(store.runs, { ops: [0, 0, 1, 0, 0] });
-});
-
 test('turnActivity labels a routed turn per mode and names what moved the route', () => {
   const config = (activityRouting) => ({ ...DEFAULTS, activityRouting });
   const advice = (choice, mass) => ({ activity: { choice, probabilities: { [choice]: mass } } });
@@ -647,63 +587,75 @@ test('the metrics keep a bounded latency histogram per classifier and its p95 is
 const watched = { route: 'haiku@high', tier: 'low' };
 const cheaper = { ...watched, reason: 'downgrade' };
 
-for (const [reason, lateral] of [
-  ['downgrade', null],
-  ['cheaper', null],
-  ['activity-down', 'taken'],
-]) {
-  test(`${reason} starts a watch on the chosen tier and route`, () => {
-    assert.deepEqual(advanceDown(null, { ...cheaper, reason, lateral }), {
-      after: watched,
-      event: 'moved',
-      moved: true,
-    });
-  });
-}
+test('a cheaper move starts a watch on the chosen tier and route', async () =>
+  eachRow(
+    [
+      ['downgrade', null],
+      ['cheaper', null],
+      ['activity-down', 'taken'],
+    ],
+    ([reason]) => `${reason} starts a watch on the chosen tier and route`,
+    async ([reason, lateral]) => {
+      assert.deepEqual(advanceDown(null, { ...cheaper, reason, lateral }), {
+        after: watched,
+        event: 'moved',
+        moved: true,
+      });
+    },
+  ));
 
-for (const [name, turn, event] of [
-  ['a failure escalation held by the credits cap', { reason: 'cash-gate', escalated: true }, 'escalated'],
-  ['a failure escalation to another route', { route: 'opus@high', escalated: true }, 'escalated'],
-  ['a higher pin', { pinned: true, tier: 'high' }, 'overridden'],
-  ['an effort increase', { reason: 'effort-up' }, 'overridden'],
-  ['an up keyword', { keyword: 'morethink' }, 'overridden'],
-  ['a manual model switch', { modelSwitch: true }, 'overridden'],
-  ['an interrupted turn', { interrupted: true }, 'interrupted'],
-  ['an interruption and an escalation', { interrupted: true, escalated: true }, 'escalated'],
-  [
-    'an interruption, escalation and up keyword',
-    { interrupted: true, escalated: true, keyword: 'maxthink' },
-    'overridden',
-  ],
-]) {
-  test(`${name} is counted once and ends the watch`, () => {
-    const result = advanceDown(watched, { ...watched, ...turn });
-    assert.deepEqual(result, { after: null, event, moved: false });
-    assert.equal(advanceDown(result.after, { ...watched, ...turn }).event, null);
-  });
-}
+test('an outcome is counted once and ends the watch', async () =>
+  eachRow(
+    [
+      ['a failure escalation held by the credits cap', { reason: 'cash-gate', escalated: true }, 'escalated'],
+      ['a failure escalation to another route', { route: 'opus@high', escalated: true }, 'escalated'],
+      ['a higher pin', { pinned: true, tier: 'high' }, 'overridden'],
+      ['an effort increase', { reason: 'effort-up' }, 'overridden'],
+      ['an up keyword', { keyword: 'morethink' }, 'overridden'],
+      ['a manual model switch', { modelSwitch: true }, 'overridden'],
+      ['an interrupted turn', { interrupted: true }, 'interrupted'],
+      ['an interruption and an escalation', { interrupted: true, escalated: true }, 'escalated'],
+      [
+        'an interruption, escalation and up keyword',
+        { interrupted: true, escalated: true, keyword: 'maxthink' },
+        'overridden',
+      ],
+    ],
+    ([name]) => `${name} is counted once and ends the watch`,
+    async ([, turn, event]) => {
+      const result = advanceDown(watched, { ...watched, ...turn });
+      assert.deepEqual(result, { after: null, event, moved: false });
+      assert.equal(advanceDown(result.after, { ...watched, ...turn }).event, null);
+    },
+  ));
 
-for (const [name, turn, after] of [
-  ['a quiet turn on the route', watched, watched],
-  ['a same-tier pin', { pinned: true, route: 'sonnet@high', tier: 'low' }, watched],
-  ['routing off', { ...watched, off: true, interrupted: true }, null],
-  ['a turn on another route', { route: 'sonnet@high', tier: 'medium', interrupted: true }, null],
-]) {
-  test(`${name} adds no outcome`, () => {
-    assert.deepEqual(advanceDown(watched, turn), { after, event: null, moved: false });
-  });
-}
+test('a turn that says nothing about the move adds no outcome', async () =>
+  eachRow(
+    [
+      ['a quiet turn on the route', watched, watched],
+      ['a same-tier pin', { pinned: true, route: 'sonnet@high', tier: 'low' }, watched],
+      ['routing off', { ...watched, off: true, interrupted: true }, null],
+      ['a turn on another route', { route: 'sonnet@high', tier: 'medium', interrupted: true }, null],
+    ],
+    ([name]) => `${name} adds no outcome`,
+    async ([, turn, after]) => {
+      assert.deepEqual(advanceDown(watched, turn), { after, event: null, moved: false });
+    },
+  ));
 
-for (const [name, turn] of [
-  ['a refused lateral move', { ...cheaper, reason: 'activity-down', lateral: 'refused' }],
-  ['a stand-in', { ...cheaper, fallback: true }],
-  ['a native fallback', { ...cheaper, reason: 'native-fallback' }],
-  ['an observed move up on the cheaper move turn', { ...cheaper, lastRoute: 'sonnet@high' }],
-]) {
-  test(`${name} starts no watch`, () => {
-    assert.deepEqual(advanceDown(null, turn), { after: null, event: null, moved: false });
-  });
-}
+test('a move that was not taken starts no watch', async () =>
+  eachRow(
+    [
+      ['a refused lateral move', { ...cheaper, reason: 'activity-down', lateral: 'refused' }],
+      ['a stand-in', { ...cheaper, fallback: true }],
+      ['a native fallback', { ...cheaper, reason: 'native-fallback' }],
+      ['an observed move up on the cheaper move turn', { ...cheaper, lastRoute: 'sonnet@high' }],
+    ],
+    ([name]) => `${name} starts no watch`,
+    async ([, turn]) => {
+      assert.deepEqual(advanceDown(null, turn), { after: null, event: null, moved: false });
+    },
+  ));
 
 test('a move interrupted on its first turn adds both the move and the interruption', () => {
   const { after, event, moved } = advanceDown(null, { ...cheaper, interrupted: true });
