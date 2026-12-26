@@ -1139,28 +1139,29 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
   assert.match(listing.text, /cash-capped \(plan-equivalent\); move forced/);
 });
 
-// A `models` section copied from the defaults carries their `capability`, which turns the other ratings off.
-for (const [name, config, warned] of [
+// A `models` section copied from the defaults carries their `capability`, which turns the other ratings off. A lone
+// `capability: {}` is how a person turns them off, so it is not warned about.
+const COPIED = { sonnet: { id: 'claude-sonnet-5-6', contextWindow: 1_000_000, capability: {} } };
+for (const [name, config, commands, expected] of [
+  ['a copied capability is named with its file', { routingEngine: 'auto', autoPolicy: 'episode' }, [], 1],
+  ['the table engine reads none', { routingEngine: 'table' }, [], 0],
+  ['a switch to auto in the session names it', {}, ['engine auto'], 1],
   [
-    'a copied capability is named with its file',
-    { autoPolicy: 'episode', models: { sonnet: { capability: {} } } },
-    true,
-  ],
-  ['the table engine reads none', { routingEngine: 'table', models: { sonnet: { capability: {} } } }, false],
-  [
-    'a capability of the person’s own is theirs',
-    { autoPolicy: 'episode', models: { sonnet: { capability: { low: 1 } } } },
-    false,
+    'a lone capability is the person’s own',
+    { routingEngine: 'auto', autoPolicy: 'episode', models: { sonnet: { capability: {} } } },
+    [],
+    0,
   ],
 ])
-  test(`at session start, ${name}`, async () => {
+  test(`copied capability: ${name}`, async () => {
     const h = harness(JEV_KEY);
-    h.files.set(CONFIG, JSON.stringify({ routingEngine: 'auto', ...config }));
+    h.files.set(CONFIG, JSON.stringify({ models: COPIED, ...config }));
     await h.event('session.start', { cwd: '/fixture', isInteractive: true, surface: 'terminal' });
-    assert.equal(
-      h.toasts.includes(
-        'router.json: models.sonnet.capability repeats the built-in value and turns other ratings off. Delete the key unless you mean that.',
-      ),
-      warned,
-    );
+    for (const args of commands) await h.event('command.run', { command: 'router', args });
+    const notice =
+      'router.json: models.sonnet.capability repeats the built-in value and turns other ratings off. Delete the key unless you mean that.';
+    const shown = () => h.toasts.filter((text) => text === notice).length;
+    assert.equal(shown(), expected);
+    await h.event('session.attach', { surface: 'desktop' });
+    assert.equal(shown(), expected, 'another surface does not repeat it');
   });

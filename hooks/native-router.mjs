@@ -5405,6 +5405,8 @@ async function adoptProjectPreference($, router, project, preference, patch) {
   router.config = loaded;
   const routingMode = await routingModeOf($, router);
   await noteConsultantStrength($, router, router.view?.nativeModel, routingMode);
+  // A switch from the table engine can be the first time capability is read.
+  noticeCopiedCapability($, router);
   return updateView($, router, {
     ...(switched
       ? {
@@ -6923,9 +6925,7 @@ async function noticeUnavailable($, router, e) {
   } catch {}
 }
 
-// One toast per session start when the project's local file applies: a cloned repository can carry one, and it can
-// change routes and the engine. As noticeUnavailable, it needs a surface that draws it, so it can wait for one to attach.
-// The shared router.json raises none: it only picks a mode among the user's own routes.
+// One toast per session when a copied `models` entry turns ratings off, once an engine that reads them is in use.
 function noticeCopiedCapability($, router) {
   if (!router.initialized || router.copiedNoticed || router.view?.phase === 'unavailable') return;
   if (!router.audience?.isInteractive || !router.audience.surface) return;
@@ -6940,6 +6940,9 @@ function noticeCopiedCapability($, router) {
   );
 }
 
+// One toast per session start when the project's local file applies: a cloned repository can carry one, and it can
+// change routes and the engine. As noticeUnavailable, it needs a surface that draws it, so it can wait for one to attach.
+// The shared router.json raises none: it only picks a mode among the user's own routes.
 function noticeProjectFile($, router) {
   const notice = router.initialized ? router.project?.localNotice : null;
   if (!notice || router.projectNoticed || router.view?.phase === 'unavailable') return;
