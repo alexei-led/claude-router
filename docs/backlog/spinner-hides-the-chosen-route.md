@@ -1,6 +1,6 @@
 ---
 worth: later
-where: hooks/native-router.mjs:5221
+where: hooks/native-router.mjs:7948
 added: 2026-11-18
 ---
 # the spinner does not show the route it chose

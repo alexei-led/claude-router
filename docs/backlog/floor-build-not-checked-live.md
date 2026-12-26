@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: lib/config.mjs:492
+where: lib/config.mjs:567
 added: 2026-11-18
 ---
 # failover and model switches are not checked live on the floor build

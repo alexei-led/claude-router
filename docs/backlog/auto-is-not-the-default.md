@@ -1,6 +1,6 @@
 ---
 worth: later
-where: lib/modes.mjs:52
+where: lib/config.mjs:54
 added: 2026-12-15
 ---
 # cut over from Table to Auto, then remove the table

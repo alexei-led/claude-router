@@ -1,6 +1,6 @@
 ---
 worth: later
-where: hooks/native-router.mjs:4485
+where: hooks/native-router.mjs:7008
 added: 2026-12-13
 ---
 # the `/router` description does not show the current state
