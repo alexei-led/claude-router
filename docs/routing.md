@@ -79,7 +79,7 @@ The default is `balanced`. In Auto, the mode changes [capability requirements an
 | --- | --- |
 | `cost` | The tier below, if that model is cheaper per turn: by its cache-read price, or by its input price when its cache is `disabled`. Else one effort level lower. `high` keeps its model and drops one effort level. Never below `low`. |
 | `balanced` | The configured route, unchanged. |
-| `quality` | One effort level higher on the same model. Else the route of the tier above. |
+| `quality` | One effort level higher on the same model. Else the route of the tier above. Never into [`max` that Router may not pick](#what-router-never-picks-by-itself). |
 
 - `micro` turns keep their route in every mode. Only the classifier makes a turn `micro`.
 - A `micro` answer counts as `low` when a prompt you typed, at the keyboard or through Remote Control, names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.org`) that the classifier did not read. It usually did not: only [`context.sendNamedFile`](configuration.md#send-a-named-file-to-the-classifier) lets it. Named code and configuration files do not count, and neither do subagent spawns. The decision record keeps the classifier's own answer.
@@ -110,7 +110,7 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 | medium | code, debug, plan, review | Sonnet · high | Opus · medium | Opus · high |
 | medium | explore, docs, uncertain | Haiku · high | Opus · medium | Opus · high |
 | medium | ops | Haiku · medium | Haiku · high | Haiku · xhigh |
-| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · high | Opus · xhigh | Opus · max |
+| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · high | Opus · xhigh | Opus · xhigh |
 | uncertain | code, debug, plan, review | Haiku · high | Sonnet · high | Sonnet · xhigh |
 | uncertain | explore, ops, docs, uncertain | Haiku · medium | Haiku · high | Haiku · high |
 
@@ -132,6 +132,13 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 </details>
 <!-- mode-matrix:end -->
 
+## What Router never picks by itself
+
+- **Effort `max`** on Claude, GPT and other models. On Opus 5.6 and Sonnet 5.6 it costs about three times as much as `xhigh` and takes two to three times as long, for 2 to 3 benchmark index points. GLM, Kimi, DeepSeek and MiniMax models are exempt: they offer no `xhigh`, so their `max` is the ordinary level after `high`, in the built-in routes too. Router reads the family from the model `id`, not from the alias. One exception: in a DeepSeek, z.ai, Kimi or MiniMax profile, a built-in `max` route stays `max` when you put another family's model into it, by replacing the `id` or by a route or activity cell that names the model without an `effort`. Write the `effort` there.
+- **Claude Fable**, in `auto` and `shadow`. `table` runs Fable only where a route or a `fallbacks` chain names it.
+
+Your own choice still wins: a route you wrote that differs from the built-in one, a [`fallbacks`](configuration.md#accounts-and-fallback-chains) target, `morethink` or `/router effort up` from `xhigh`, and the route the session already runs. In `auto`, a written route lets Router use that model at that effort, and at no other effort that the rule covers. If nothing else could run the turn, for example when Claude Code allows only Fable, Router does not apply the rule.
+
 ## Engines
 
 Choose **Table** for fixed tier routes or **Auto** to let Router choose the model and effort. The choice applies to this project from the next turn. Use **Undo** to revert it.
@@ -141,7 +148,7 @@ Choose **Table** for fixed tier routes or **Auto** to let Router choose the mode
 | Table (default) | `/router engine table` | Uses the route for the tier and activity, adjusted by mode. |
 | Auto | `/router engine auto` | Chooses from eligible models using capability, price and your mode. Starts light on easy work and tries effort changes before changing models. |
 
-In Auto, start with **Balanced**. Cost limits the choice of Claude models. Quality favors stronger routes. Auto does not use the tier table or its mode patches. A target is not a move: the running route still has protections against unnecessary switches. After a repeated error Auto looks for a stronger route. If there is none, it can try a route without a rating, but not one with a lower effort or a weaker model. If the current route is still eligible and no such alternative exists, Auto keeps it.
+In Auto, start with **Balanced**. Cost limits the choice of Claude models. Quality favors stronger routes. Auto does not use the tier table or its mode patches. It reads `routes` and `activities` only to learn [which Fable and `max` pairs you chose](#what-router-never-picks-by-itself). A target is not a move: the running route still has protections against unnecessary switches. After a repeated error Auto looks for a stronger route. If there is none, it can try a route without a rating, but not one with a lower effort or a weaker model. If the current route is still eligible and no such alternative exists, Auto keeps it.
 
 Only a command that ran and failed counts as an error here. A tool call that Claude Code refused, a hook that blocked it, or an edit of a file that was not read yet does not.
 

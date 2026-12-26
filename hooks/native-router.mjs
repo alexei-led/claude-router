@@ -37,6 +37,8 @@ import {
   activeClassifier,
   CLASSIFIER_OPTIONS,
   CLASSIFY,
+  ConfigError,
+  configError,
   DEFAULTS,
   EFFORTS,
   editActivity,
@@ -44,7 +46,6 @@ import {
   effortFirst,
   episodePolicy,
   loadConfig,
-  MIGRATION_HINT,
   MIN_CLAUDE_CODE,
   PLAN_ACCOUNT,
   ROUTING_ENGINES,
@@ -117,7 +118,12 @@ import {
 } from '../lib/display.mjs';
 import { bindEffort } from '../lib/effort-override.mjs';
 import { effortRoute } from '../lib/effort-route.mjs';
-import { applyBundledEvidence, applyEvidenceOverlay, parseEvidenceOverlay } from '../lib/evidence-apply.mjs';
+import {
+  applyBundledEvidence,
+  applyEvidenceOverlay,
+  copiedCapabilities,
+  parseEvidenceOverlay,
+} from '../lib/evidence-apply.mjs';
 import {
   clip,
   consultFailureEvidence,
@@ -462,6 +468,7 @@ function createRouter(options) {
     capabilityNoticed: false,
     pressureNoticed: false,
     projectNoticed: false,
+    copiedNoticed: false,
     // The session start or surface attachment a notice can be drawn for; null before either.
     audience: /** @type {{ isInteractive: boolean, surface?: string | null } | null} */ (null),
     controllers: new Set(),
@@ -1295,6 +1302,8 @@ async function loadProjectRouting($, { config, profile, userFile }, overlay) {
     scope,
     base,
     adaptive,
+    // What a copied-capability warning is judged from: the profile as loaded, before any rating.
+    ratingSource: { config, userFile, overlay },
     sharedMode,
     profileMode: userFile?.mode ?? null,
     localMode: local.value?.mode ?? null,
@@ -2143,30 +2152,49 @@ async function loadNativeConfig($, router) {
   const projectEnv = new Set();
   for (const source of ['project', 'local']) {
     const settings = await $.settings.read({ source });
-    if (
-      settings.env &&
-      ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].some((key) =>
-        Object.hasOwn(settings.env, key),
-      )
-    )
-      throw invalid(new Error('project settings cannot redirect the router profile'));
+    const redirect = ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ROUTER_PROVIDER'].find(
+      (key) => settings.env && Object.hasOwn(settings.env, key),
+    );
+    if (redirect)
+      throw invalid(
+        new ConfigError(
+          `invalid router configuration: env.${redirect} in ${source} settings cannot redirect the router profile`,
+        ),
+      );
     for (const option of projectEnvOptions(settings.env)) projectEnv.add(option);
   }
   router.projectEnv = projectEnv;
   const profile = await profileDir($);
-  const provider = providerName(await $.env.get('CLAUDE_ROUTER_PROVIDER'));
+  const providerId = await $.env.get('CLAUDE_ROUTER_PROVIDER');
+  let provider;
+  try {
+    provider = providerName(providerId);
+  } catch (cause) {
+    throw new ConfigError('invalid router configuration: CLAUDE_ROUTER_PROVIDER is not a provider name', { cause });
+  }
   const path = profile ? projectPath(profile, providerFile(provider)) : '';
   const exists = path ? await $.fs.exists(path) : false;
-  if (provider !== 'anthropic' && !exists) throw invalid(new Error('selected provider router file is missing'));
+  const home = (await homeDir($)) ?? '';
+  const shown = home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  if (provider !== 'anthropic' && !exists)
+    throw invalid(new ConfigError(`selected provider router file is missing: ${shown}`));
   const text = exists ? await $.fs.read(path) : null;
   const effortSplitsCache = await effortSplitsCacheOf($);
   try {
     const userFile = text === null ? null : JSON.parse(text);
+    let loaded;
+    try {
+      // loadConfig reads null as no file, so a file that holds it would run the defaults unnoticed.
+      if (text !== null && userFile === null) throw new Error('router.json must be an object');
+      loaded = loadConfig({ userFile, provider });
+    } catch (error) {
+      throw configError(error, shown, text);
+    }
     return {
       config: {
-        ...loadConfig({ userFile, provider }),
+        ...loaded,
         nativePath: path,
-        profileLabel: profileLabel(profile ?? '', (await homeDir($)) ?? '', provider),
+        profileLabel: profileLabel(profile ?? '', home, provider),
         effortSplitsCache,
         // Claude Code states effort per message unless its experimental betas are off, from the build the hold was
         // measured on (lib/wire-effort.mjs).
@@ -2178,7 +2206,7 @@ async function loadNativeConfig($, router) {
       profile,
     };
   } catch (error) {
-    throw invalid(error);
+    throw invalid(error instanceof SyntaxError ? configError(error, shown, text) : error);
   }
 }
 
@@ -5484,6 +5512,8 @@ async function adoptProjectPreference($, router, project, preference, patch) {
   router.config = loaded;
   const routingMode = await routingModeOf($, router);
   await noteConsultantStrength($, router, router.view?.nativeModel, routingMode);
+  // A switch from the table engine can be the first time capability is read.
+  noticeCopiedCapability($, router);
   return updateView($, router, {
     ...(switched
       ? {
@@ -5933,9 +5963,7 @@ function startError(supported, gateway) {
 }
 
 function configurationError(error) {
-  if (error.message?.endsWith(MIGRATION_HINT))
-    return 'router.json needs migration; run the plugin scripts/migrate-config.mjs with your router.json path';
-  return error.message === 'selected provider router file is missing' ? error.message : 'invalid router configuration';
+  return error instanceof ConfigError ? error.message : 'invalid router configuration';
 }
 
 // A request's stream with the engine's own items kept in `withheld` until the first item of an answer, which passes
@@ -7005,6 +7033,21 @@ async function noticeUnavailable($, router, e) {
   } catch {}
 }
 
+// One toast per session when a copied `models` entry turns ratings off, once an engine that reads them is in use.
+function noticeCopiedCapability($, router) {
+  if (!router.initialized || router.copiedNoticed || router.view?.phase === 'unavailable') return;
+  if (!router.audience?.isInteractive || !router.audience.surface) return;
+  // The table engine reads no capability.
+  if (router.config.routingEngine === 'table') return;
+  const { config, userFile, overlay } = router.project.ratingSource;
+  const aliases = copiedCapabilities({ ...config, autoPolicy: router.config.autoPolicy }, userFile, overlay);
+  if (!aliases.length) return;
+  router.copiedNoticed = true;
+  $.ui.toast(
+    `${providerFile(config.provider)}: ${aliases.map((alias) => `models.${alias}.capability`).join(', ')} repeats the built-in value and turns other ratings off. Delete the key unless you mean that.`,
+  );
+}
+
 // One toast per session start when the project's local file applies: a cloned repository can carry one, and it can
 // change routes and the engine. As noticeUnavailable, it needs a surface that draws it, so it can wait for one to attach.
 // The shared router.json raises none: it only picks a mode among the user's own routes.
@@ -7467,6 +7510,7 @@ async function ensureInitialized($, router) {
   const initialized = await router.initializing;
   // Here, not at session start alone: an initialization that failed there can succeed at a later event.
   noticeProjectFile($, router);
+  noticeCopiedCapability($, router);
   return initialized;
 }
 
@@ -7542,6 +7586,7 @@ async function startSession($, router, e) {
   router.capabilityNoticed = false;
   router.pressureNoticed = false;
   router.projectNoticed = false;
+  router.copiedNoticed = false;
   router.consultStrengthNoticed = false;
   router.audience = e;
   // A clear queued by a previous session's agent says nothing about this session's holds.
@@ -7669,6 +7714,7 @@ export function register(on, options) {
     router.audience = { isInteractive: true, surface: e.surface };
     await noticeUnavailable($, router, router.audience);
     noticeProjectFile($, router);
+    noticeCopiedCapability($, router);
     return result;
   });
 

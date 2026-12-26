@@ -4,12 +4,21 @@
 
 ### Changes
 
+- **Defaults changed: Router no longer picks effort `max` by itself** for Claude, GPT and other models. `quality` mode now runs the hardest work on Opus 5.6 at `xhigh` instead of `max`, and `auto` leaves `max` out. GLM, Kimi, DeepSeek and MiniMax keep `max`, because they offer no `xhigh`.
+- **`auto` no longer picks Claude Fable by itself.** It still runs for a route you wrote, when your session already runs it, or when your profile has nothing else. A `max` or Fable route you wrote keeps working, `quality` mode included. A fallback and the consultant no longer pass a GLM, Kimi, DeepSeek or MiniMax `max` on to another family. One case is left: in one of those four provider profiles, another family's model put into a built-in `max` route without an `effort` still runs at `max`.
+- `/router decisions` now shows why Auto did not take a route: the routes it refused and the reason, how many routes are rated, unrated and excluded, and the classifier's probability for each tier.
 - New, off by default: set `context.sendNamedFile` to `true` in your profile, and when a prompt you type names a file in the project (`read docs/plan.md and do it`), the classifier also reads its first 4,000 characters. Those go to the classifier you selected. Credential files, files outside the project, symlinks, binary files and text that looks like a secret are refused, but an unusual secret can get through. A project cannot turn it on.
 - The consultant and the file excerpt refuse more credential names, such as `prod.env`, `api_keys.txt` and `*.tfvars`, and more password forms, such as `DB_PASS=`. Router also masks those forms in the text it sends to a classifier.
 - When you type a prompt that names a document (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc` or `.org`) the classifier did not read, Router no longer treats it as the smallest kind of task (`micro`): it counts as `low`, with the setting on or off.
 
 ### Fixes
 
+- When a model is held out after an error, `auto` no longer drops a hard task to Haiku or to the lowest effort: it takes the strongest model left, at an effort that fits the task.
+- When the hold ends, `auto` now goes back to the held model on your next turn. It could stay on the stand-in for the rest of the session.
+- A `models` section copied from the built-in defaults carries `capability`, which silently turned your ratings off. Router now names the file and key to delete.
+- "invalid router configuration" now names the router file and the setting that failed, and says when an unknown key may mean that your installed plugin is older than the file. It never shows a value from the file, and the `migrate-config` script no longer prints part of a file that is not JSON.
+- A router file that holds only `null` is now reported as invalid. Router used to run its defaults without saying so.
+- A turn with no eligible route now says so in plain words instead of `no-route-native`.
 - A sleeping computer, a refused or lost connection, a DNS or a certificate error no longer makes Router hold a healthy model out and move your task to another one. After a sleep or a lost connection Router continues the turn; for the others, check your network and prompt again.
 
 ## 2.1.1 (2026-12-22)

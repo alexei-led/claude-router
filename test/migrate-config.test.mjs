@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.mjs';
 import { migrateConfig, migrateFile } from '../scripts/migrate-config.mjs';
 
@@ -86,6 +88,26 @@ test('file conversion backs up exact bytes and never overwrites an existing back
   });
   assert.equal(await readFile(path, 'utf8'), original);
   assert.equal(await readFile(backup, 'utf8'), original);
+});
+
+test('the command never prints the content of a broken file', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'router-migration-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const path = join(directory, 'router.json');
+  const secret = `sk-ant-${'a1B2'.repeat(10)}`;
+  const script = fileURLToPath(new URL('../scripts/migrate-config.mjs', import.meta.url));
+  const rows = [
+    [`{"a": ${secret}}`, 'the file is not valid JSON\n'],
+    [JSON.stringify({ [secret]: 1, b: 2 }), '[redacted] is not a known key\n'],
+    [JSON.stringify({ 'k\u001b\u202E': 1 }), 'k?? is not a known key\n'],
+  ];
+  const seen = [];
+  for (const [content] of rows) {
+    await writeFile(path, content);
+    const run = spawnSync(process.execPath, [script, path], { encoding: 'utf8', timeout: 30_000 });
+    seen.push([content, run.stderr]);
+  }
+  assert.deepEqual(seen, rows);
 });
 
 test('a symlinked router.json is refused and left as it is', async (t) => {

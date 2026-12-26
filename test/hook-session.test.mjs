@@ -408,6 +408,7 @@ test('project settings cannot redirect secure router configuration to another pr
   await start(h);
   await drain(h.step(step));
   assert.equal(h.view().phase, 'unavailable');
+  assert.match(h.view().error, /: env\.CLAUDE_CONFIG_DIR in project settings cannot redirect/);
   assert.equal(h.requests[0].model, step.model);
   assert.equal(h.requests[0].effort, step.effort);
   assert.equal(h.files.size, 0);

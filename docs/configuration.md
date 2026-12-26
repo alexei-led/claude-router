@@ -40,7 +40,15 @@ How a file merges:
 
 To apply an edit, run `/reload-plugins` or start a new session.
 
-**If the file is invalid,** routing is unavailable and Claude Code's model runs. An unknown key or one bad value is enough. To find the bad setting in `router.json`, run this from the plugin directory or a checkout:
+**If the file is invalid,** routing is unavailable and Claude Code's model runs. An unknown key or one bad value is enough. The notice names the file and the setting, never its value:
+
+```text
+invalid router configuration in ~/.claude/router.json: autoTuning.qualityHeadrom is not a known key; the installed plugin may be older than the file
+```
+
+For an unknown key, check the spelling, then [update the plugin](user-guide.md#update-or-stop): a file written for a newer Router has keys that an older one does not know. For a file that is not JSON, the notice gives the line and column when the parser states them.
+
+To check an edit to `router.json` without a session, run this from the plugin directory or a checkout:
 
 ```sh
 node scripts/migrate-config.mjs ~/.claude/router.json
@@ -136,7 +144,7 @@ This runs `low` on Sonnet at the session's effort:
 { "routes": { "low": { "model": "sonnet", "effort": null } } }
 ```
 
-No default route runs Claude Fable 5.2. Its input and output prices are twice those of Opus 5.6. It [requires 30-day data retention](https://platform.claude.com/docs/en/models/fable-5-2/overview). To use it for the hardest work:
+No default route runs Claude Fable 5.2. Its input and output prices are twice those of Opus 5.6. It [requires 30-day data retention](https://platform.claude.com/docs/en/models/fable-5-2/overview). Router [never picks it by itself](routing.md#what-router-never-picks-by-itself). To use it for the hardest work:
 
 ```json
 { "routes": { "high": { "model": "fable", "effort": "high" } } }
@@ -215,6 +223,7 @@ The numbers show the shape. They are not ratings.
 
 - `default` covers the activities you leave out. An effort you leave out is unknown, not 0.
 - Your map replaces all other ratings for that model, so list every effort you want rated. `{}` clears them.
+- A `models` section copied from the built-in defaults carries their `capability`, and that counts as your map. When an entry that also repeats the built-in `id` or `contextWindow` turns other ratings off, `auto` and `shadow` say so once per session and name the file and key. Delete the key unless you mean it. A `capability` on its own draws no warning.
 - For a model with `efforts: []`, use the single key `default`.
 - A rating for an effort the model does not list makes the file invalid.
 
@@ -283,7 +292,7 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 | --- | --- |
 | `table` | `routes`, `activities`, `policy` and `modes` |
 | `shadow` | The same as `table`, with proposals from classic Auto, not the new Auto selection |
-| `auto` | `models`, `policy`, `mode`, `autoPolicy` and `autoTuning`. It ignores `routes`, `activities` and `modes` |
+| `auto` | `models`, `policy`, `mode`, `autoPolicy` and `autoTuning`. It ignores `modes`. It reads `routes` and `activities` only to allow [a Fable or `max` pair you wrote](routing.md#what-router-never-picks-by-itself) |
 
 For one project, run `/router engine auto`. You do not need to edit any file. Use `/router engine table` to go back. Keep valid `routes` in either case.
 
@@ -320,7 +329,7 @@ With `auto`, the classifier's tier becomes a **demand** from 0 to 3. `mode` sele
 1. Demand is 2 or above, and a credits route beats the best plan route by 1 capability point.
 2. The Claude plan is at least 85% used in its 5-hour or 7-day window. Every `plan` model must be a `claude-` model on the default account. A toast tells you when this happens.
 
-No mode is a spending limit. Requirements stay within 0 to 3. A tier pin sets the exact demand for one turn and skips the preferences, not the hard limits. If no route qualifies, Auto uses [the strongest rated route](auto-engine.md#demand-target-and-move).
+No mode is a spending limit. Requirements stay within 0 to 3. A tier pin sets the exact demand for one turn and skips the preferences, not the hard limits. If no route qualifies, Auto uses [the strongest rated route](auto-engine.md#demand-target-and-move), except that a [held model](auto-engine.md#a-held-model) can give way to a stronger unrated one.
 
 `autoTuning` changes these numbers. It works only in the profile file:
 
@@ -746,7 +755,7 @@ This adds GLM to the Anthropic profile as a stand-in:
 Your endpoint must serve both models, for example [through model-proxy](providers.md#mix-anthropic-and-deepseek-with-model-proxy).
 
 - Router takes the first target that is allowed, not held, and fits the context and images. It does not follow the target's own list. If no target fits, the nearest tier on another model runs.
-- A target without `@effort` uses the source's effort, or the nearest lower one the target supports. A target does not need to be in `routes`.
+- A target without `@effort` uses the source's effort, or the nearest lower one the target supports. It does not take a GLM, Kimi, DeepSeek or MiniMax `max` onto another family: that target runs its highest level below `max`. Write `alias@max` to get `max`. A target does not need to be in `routes`.
 - `auto` and subagents do not use `fallbacks`.
 - Without `reset`, a spend-limit hold ends after 24 hours. With it, the hold ends at midnight in `tz` on that day. [Router tries the account earlier](user-guide.md#when-a-model-fails) in both cases.
 
