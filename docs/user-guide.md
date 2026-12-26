@@ -157,7 +157,7 @@ Every tab shares the same frame:
 - A header: `Router` with the version this session runs, the classifier status, the engine control (**table** or **auto**, plus **shadow** while diagnostics are active) and **On** and **Off**.
 - A warnings line under the tabs: an ignored project config, a native fallback, missing classifier credentials, or [routes Auto cannot rank](evidence.md#unrated-routes).
 - A line `Router 2.3.0 is installed. Run /reload-plugins to load it.` when a newer version was installed after the session loaded the plugin. The pane looks each time it opens.
-- **?** next to the tabs: the version, links to its release notes, the repository and a new issue, and what the numbers in the pane mean.
+- **?** next to the tabs: the version, links to the GitHub repository, its releases and issues, and what the numbers in the pane mean.
 - A save bar at the bottom of **Routes** and **Policy**.
 
 When routing is unavailable, the header reads `ROUTER  unavailable  Claude’s model is kept`, with the reason under it and no on and off.
