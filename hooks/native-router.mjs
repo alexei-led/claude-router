@@ -166,7 +166,14 @@ import {
   readHold,
   releaseHold,
 } from '../lib/failover.mjs';
-import { classifierReading, EXCERPT_CHARS, NAMED_FILE_MAX_BYTES, namedFiles, unreadDocument } from '../lib/handoff.mjs';
+import {
+  classifierReading,
+  EXCERPT_CHARS,
+  fileDigest,
+  NAMED_FILE_MAX_BYTES,
+  namedFiles,
+  unreadDocument,
+} from '../lib/handoff.mjs';
 import { heldCause, heldRows, holdsText, holdText, releaseRow } from '../lib/holds.mjs';
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
@@ -412,7 +419,7 @@ function createRouter(options) {
     // clients of their own (reviewClientOf, spawnClientOf).
     clients: new Map(),
     prompts: new Map(),
-    // The files each turn's prompt names, read from its full text, and the excerpt sent of one (namedBrief), with its
+    // The files each turn's prompt names, read from its full text, and the excerpt and digest sent of one (namedBrief), with its
     // path in the project. In memory only.
     turnFiles: new Map(),
     decisions: new Map(),
@@ -3416,6 +3423,7 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
         activeGoal: router.turnGoals.get(e.turnId)?.goal,
         currentStep: currentStepText(messages, facts.prompt, cfg.context),
         fileExcerpt: router.turnFiles.get(e.turnId)?.brief?.text,
+        fileDigest: router.turnFiles.get(e.turnId)?.brief?.digest,
         unreadBrief: unreadBriefOf(
           router.turnOrigins.get(e.turnId),
           router.turnFiles.get(e.turnId)?.names ?? [],
@@ -3870,9 +3878,10 @@ function clearGoal(router) {
 
 async function askTurnClassifier($, router, cfg, credentials, asked, signal, goal, origin, names = []) {
   const started = Date.now();
-  const brief = credentials.missing ? null : await namedBrief($, cfg, router, asked.prompt, origin, names);
-  // The file read spends the classifier's own deadline, so the turn waits no longer for it.
   const entry = activeClassifier(cfg);
+  const typed = origin === 'composer' && !COMMAND_PROMPT.test(asked.prompt);
+  const brief = credentials.missing || !typed ? null : await namedBrief($, cfg, router, names, entry.timeoutMs);
+  // The file read spends the classifier's own deadline, so the turn waits no longer for it.
   const timeoutMs = brief ? Math.max(1, entry.timeoutMs - (Date.now() - started)) : entry.timeoutMs;
   const result = await clientOf(router, cfg.classifier).ask({
     request: (url, init) => $.http.fetch(url, init),
@@ -3883,17 +3892,20 @@ async function askTurnClassifier($, router, cfg, credentials, asked, signal, goa
     ...asked,
     ...goal,
     fileExcerpt: brief?.text,
+    fileDigest: brief?.digest,
     unreadBrief: unreadBriefOf(origin, names, brief),
     signal,
   });
   if (!brief) return result;
-  // A refused or blocked request sent nothing.
-  return { ...result, brief: classifierSent(result.error) ? brief : { reason: 'not-asked' } };
+  return { ...result, brief: sentBrief(brief, result) };
 }
+
+// A refused or blocked request sent nothing.
+const sentBrief = (brief, result) => (classifierSent(result.error) ? brief : { reason: 'not-asked' });
 
 const unreadBriefOf = (origin, names, brief) => TYPED_ORIGINS.includes(origin) && unreadDocument(names, brief?.path);
 
-// A review of the turn reads the same excerpt, so it judges with no less than the choice did.
+// A review of the turn reads the same excerpt and digest, so it judges with no less than the choice did.
 function keepBrief(router, turnId, result) {
   const files = router.turnFiles.get(turnId);
   if (files && result.brief?.text) files.brief = result.brief;
@@ -4381,19 +4393,20 @@ async function readNamedFile($, router, names) {
     if (file.text === undefined) return file;
     if (!file.text) return { reason: 'empty' };
     if (!consultFileText(file.text)) return { reason: 'content' };
-    return { text: file.text.slice(0, EXCERPT_CHARS), path };
+    const whole = file.text.length > EXCERPT_CHARS ? fileDigest(file.text, path) : undefined;
+    return { text: file.text.slice(0, EXCERPT_CHARS), path, digest: whole };
   }
   return { reason: 'not-found' };
 }
 
-// What the classifier gets of the file a composer prompt names: `{ text, path }`, `{ reason }` why nothing, or null when the
-// setting is off, the prompt is a command or from elsewhere, or it names no file. The read never outlives its budget.
-async function namedBrief($, cfg, router, prompt, origin, named) {
-  if (!cfg.context.sendNamedFile || origin !== 'composer' || COMMAND_PROMPT.test(prompt)) return null;
+// What the classifier gets of the file a typed prompt or a subagent's task names: `{ text, path, digest }`, `{ reason }`
+// why nothing, or null when the setting is off or no file is named. The read never outlives its budget.
+async function namedBrief($, cfg, router, named, deadlineMs) {
+  if (!cfg.context.sendNamedFile) return null;
   const names = named.slice(0, NAMED_FILES_TRIED);
   if (!names.length) return null;
   const timer = new AbortController();
-  const budget = Math.min(BRIEF_READ_MS, activeClassifier(cfg).timeoutMs / 2);
+  const budget = Math.min(BRIEF_READ_MS, deadlineMs / 2);
   try {
     return await Promise.race([
       readNamedFile($, router, names).catch(() => ({ reason: 'unreadable' })),
@@ -5379,15 +5392,21 @@ function spawnClientOf(router, id) {
 }
 
 // A listed spawn's model: the models key its type names, or the classifier's pick for a `classify` type from the task
-// text alone. `choice: 'core'` keeps core's model: no advice (`failed`), or a model availableModels blocks.
+// text, and the file it names when context.sendNamedFile is on. `choice: 'core'` keeps core's model: no advice (`failed`), or a model availableModels blocks.
 async function decideSpawn($, router, cfg, e, definition, signal) {
   let alias = typeRoute(cfg, e, definition).route;
   let failed = false;
+  let brief = /** @type {{ text?: string, digest?: string, reason?: string } | null} */ (null);
   if (alias === CLASSIFY) {
     const entry = activeClassifier(cfg);
     const credentials = await resolveCredentials(entry, (name) => settingOf($, router, name));
     // The wait delays the subagent's start, so it is the classifier's deadline capped at SPAWN_DEADLINE_MS.
-    const timeoutMs = Math.min(entry.timeoutMs, SPAWN_DEADLINE_MS);
+    const deadlineMs = Math.min(entry.timeoutMs, SPAWN_DEADLINE_MS);
+    const started = Date.now();
+    const names = namedFiles(stripReminders(`${e.description ?? ''}\n${e.prompt ?? ''}`));
+    brief = credentials.missing ? null : await namedBrief($, cfg, router, names, deadlineMs);
+    // The file read spends that deadline too.
+    const timeoutMs = brief ? Math.max(1, deadlineMs - (Date.now() - started)) : deadlineMs;
     const result = await spawnClientOf(router, cfg.classifier).ask({
       request: (url, init) => $.http.fetch(url, init),
       sleep: (ms, args) => $.clock.sleep(ms, args),
@@ -5396,23 +5415,26 @@ async function decideSpawn($, router, cfg, e, definition, signal) {
       endpoint: credentials.endpoint,
       prompt: spawnPrompt(cfg, e),
       turns: [],
+      fileExcerpt: brief?.text,
+      fileDigest: brief?.digest,
       signal,
     });
     alias = classifiedAlias(cfg, result.advice);
     failed = !result.advice;
+    brief &&= sentBrief(brief, result);
   }
   // The full id, not an alias: a family alias would resolve to the parent's exact model when the families match.
   const model = alias ? cfg.models[alias].id : null;
   // Settings that cannot be read may hold an availableModels list, so the model is not sent.
   const settings = await $.settings.read().catch(() => null);
   if (!model || !settings || !isModelAllowed(model, settings.availableModels, e.parentModel))
-    return { choice: 'core', model: null, failed };
+    return { choice: 'core', model: null, failed, brief };
   // The router's own override is suppressed when its chosen model is held out right now: the spawn keeps Claude
   // Code's model, which may itself be the held one (main routing reaches the same conclusion for its own requests).
   const { value: loop } = await $.state.get({ ...LOOP, id: 'main' });
   const held = heldIds(cfg, loop?.held, await accountHoldsOf($, cfg, router), Date.now());
-  if (held.some((id) => isSameModel(id, model))) return { choice: 'core', model: null, failed };
-  return { choice: alias, model, failed };
+  if (held.some((id) => isSameModel(id, model))) return { choice: 'core', model: null, failed, brief };
+  return { choice: alias, model, failed, brief };
 }
 
 // One model per subagent, chosen before its cache exists. `on` waits for the decision and sends its model, which
@@ -5467,6 +5489,7 @@ async function noteSpawn($, router, { cfg, e, pass, decision, routed, result, de
     coreModel,
     move: routed && isSameModel(decision?.model, routedModel) ? moveOf(cfg, decision?.model, coreModel) : null,
     failed: decision?.failed,
+    brief: decision?.brief,
     respawn: Number.isFinite(finishedAt) && Date.now() - finishedAt < RESPAWN_WINDOW_MS,
   });
   router.agents.set(result.agentId, { ...record, parentKey, running: true });

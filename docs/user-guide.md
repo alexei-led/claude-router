@@ -485,7 +485,7 @@ Give a Cloudflare token Workers AI permissions only. The policy thresholds are s
 
 For prompts such as `read docs/plan.md and do it`, add `{ "context": { "sendNamedFile": true } }` to your profile `router.json` and run `/reload-plugins`. It is off by default. A project cannot turn it on.
 
-When a prompt you type names a file in the project, the start of that file (up to 4,000 characters) goes to the classifier you selected. Router sends nothing for credential names, files outside the project, symlinks, binary files or text that looks like a secret. These checks match patterns, so an unusual secret can get through. `/router decisions` shows `file sent …` or why not. To turn it off, set it to `false`. See [every check](configuration.md#send-a-named-file-to-the-classifier).
+When a prompt you type, or the task of a `classify` subagent, names a file in the project, the start of that file (up to 4,000 characters) goes to the classifier you selected. For a longer file, a short digest of all of it goes too: size, checkbox counts and Markdown headings. Router sends nothing for credential names, files outside the project, symlinks, binary files or text that looks like a secret. These checks match patterns, so an unusual secret can get through. `/router decisions` shows `file sent …` or why not for your prompts; for a subagent, the band says so when you view it. To turn it off, set it to `false`. See [every check](configuration.md#send-a-named-file-to-the-classifier).
 
 With the setting on or off, [an unread document is not `micro`](routing.md#modes).
 

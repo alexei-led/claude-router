@@ -599,7 +599,7 @@ To turn it off, set this in your profile. Project settings cannot change it:
 
 ### Send a named file to the classifier
 
-A prompt such as `read docs/plan.md and do it` says little about the task. With this setting on, the classifier also reads the start of that file.
+A prompt such as `read docs/plan.md and do it` says little about the task. With this setting on, the classifier also reads the start of that file, and for a longer file a digest of all of it. It does the same for a [`classify` subagent](#subagent-model-routing) whose task names a file.
 
 ```json
 { "context": { "sendNamedFile": true } }
@@ -609,13 +609,15 @@ It is off by default. Set it in your profile `router.json`, then run `/reload-pl
 
 | | |
 | --- | --- |
-| What is sent | The first 4,000 characters of one file, marked as file content, beside the prompt. Not the file's path, unless your prompt has it |
+| What is sent | The first 4,000 characters of one file, marked as file content, beside the prompt or task. Not the file's path, unless your prompt has it. For a longer file, also the digest below |
 | To whom | The classifier you selected ([hosts](#classifiers)), and no one else |
-| When | A prompt you type in the composer names a file. Not for slash commands, subagents, hooks, notifications or other sessions. A review during that turn sends the same excerpt again |
+| When | A prompt you type in the composer names a file, or the description or prompt of a `classify` subagent does. Claude writes a subagent's task, so Claude picks that file. Not for slash commands, hooks, notifications or other sessions. A review during a typed turn sends the same excerpt and digest again |
+
+**The digest** is counted on your machine from the whole file, with no model call: its number of lines and characters, its open (`[ ]`) and done (`[x]`) checkboxes, and for a Markdown file (`.md`, `.markdown`, `.mdx`) the number of `#` headings and the first 20 of them, each cut to 80 characters. Lines in a Markdown code fence count as neither. It is always under 2,000 characters. Headings are text from the file.
 
 **What names a file.** A word that ends in a common text, code or configuration extension, such as `.md`, `.txt`, `.json` or `.py`, or starts with `.env`. Put a path with a space in quotes or backticks. A mention such as `@docs/plan.md#L5-10` or `docs/plan.md:10-20` names the file. Router reads names from the whole prompt, before it clips the text. It takes the first of up to four names that exists, relative to the directory where you started Claude Code, and goes on to the next name only when a file is missing.
 
-**What is refused.** Then nothing from any file is sent and the turn is classified as before:
+**What is refused.** Then nothing from any file is sent, neither excerpt nor digest, and the turn or subagent is classified as before:
 
 | Reason in `/router decisions` | Meaning |
 | --- | --- |
@@ -624,15 +626,17 @@ It is off by default. Set it in your profile `router.json`, then run `/reload-pl
 | `content` | A binary file, or text that looks like a [secret](#classifier-secret-redaction) anywhere in the file |
 | `too-large` | Over 128 KiB |
 | `not-found`, `not-file`, `empty`, `changed`, `unreadable` | No regular, readable text file that stayed the same while Router read it |
-| `timeout` | The read took over 500 ms, or half the classifier's deadline. The read counts against that deadline |
+| `timeout` | The read took over 500 ms, or half the classifier's deadline (for a subagent, at most 3 seconds). The read counts against that deadline, so nothing waits longer for it |
 | `no-project` | You started Claude Code in your home or profile directory |
 | `not-asked` | The classifier was busy or paused, or the network policy blocked the request |
 
 **An unusual secret can get through.** Both checks match known patterns in names and text. A secret in another format, in a file with an ordinary name, is sent. Do not turn this on where your documents hold secrets.
 
+The route and activity questions say what the digest is when one is sent. Check your classifier's input limit: Ollama gives a model 4,096 tokens by default on a machine with less than 24 GiB of video memory, and may not read all of a longer request. Set `OLLAMA_CONTEXT_LENGTH` higher there.
+
 With the excerpt, Router also asks Jev, Clef, Valar and OpenAI whether the given context is enough to judge the task. The answer is recorded and never changes the route. Ollama is not asked.
 
-The decision record keeps, for a turn's first choice, whether an excerpt was sent, its length, a refusal reason and that answer. It never keeps the file's text or path. A review's answer to the question is not recorded.
+The decision record keeps, for a turn's first choice, whether an excerpt was sent, its length, the digest's length, a refusal reason and that answer. It never keeps the file's text or path. A review's answer to the question is not recorded. A subagent has no decision row: the band says what went out when you view that agent, if the band is wide enough, and the answer to the question is not recorded.
 
 #### Credential names
 
@@ -731,7 +735,7 @@ modelRouting: auto
 ---
 ```
 
-**How `classify` works.** Router sends the task's description and prompt to the active classifier, without history or tool results. The start waits for the classifier's `timeoutMs`, but at most 3 seconds. The agent keeps Claude Code's model if:
+**How `classify` works.** Router sends the task's description and prompt to the active classifier, without history or tool results. With [`context.sendNamedFile`](#send-a-named-file-to-the-classifier) on, it also sends the start and digest of a file the task names. The start waits for the classifier's `timeoutMs`, but at most 3 seconds. The agent keeps Claude Code's model if:
 
 - the classifier gives no answer
 - `availableModels` does not allow the chosen model

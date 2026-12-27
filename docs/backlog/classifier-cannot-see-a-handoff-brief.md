@@ -14,6 +14,11 @@ classifier's answer to whether the context was enough; check whether it predicts
 that each classifier with the extra question accepts it.
 
 Picked for 2.4.0. `context.sendNamedFile` was on in none of the maintainer's profiles on 2026-12-27, and no sibling
-router reads files with a small model. In order: turn it on and label the tiers; add a local summary of the whole file
-(size, headings, open checkboxes), since the excerpt is only its first 4,000 characters; cover subagent briefs; only
-then try a model summary, in shadow.
+router reads files with a small model. Done: a local digest of the whole file beside the excerpt (`fileDigest` in
+`lib/handoff.mjs`), and subagent briefs. Still open, in order: turn it on and label the tiers; only then try a model
+summary, in shadow.
+
+Also not checked: Ollama's default context is 4,096 tokens under 24 GiB of video memory
+(docs.ollama.com/context-length), Router sets no `num_ctx`, and a request with dialogue, excerpt and digest can be near
+it. A cut request would not show as an error. Measure `prompt_eval_count` on a long turn. Workers AI cuts a long
+`state` too: `clef-flash` takes 24,576 tokens. A subagent has no decision row: only its band says whether a file went.

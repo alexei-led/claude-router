@@ -3,8 +3,8 @@ import test from 'node:test';
 import { buildRequest } from '../lib/classifier-apis.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { DECISIONS_PREFIX, decisionRow } from '../lib/decisions.mjs';
-import { namedFiles, withoutMicro } from '../lib/handoff.mjs';
-import { answering, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
+import { fileDigest, namedFiles, withoutMicro } from '../lib/handoff.mjs';
+import { answering, band, CONFIG, drain, harness, JEV_KEY, step, traceOf } from './harness.mjs';
 import { jevResponse, user } from './helpers.mjs';
 
 const ROOT = '/fixture/project';
@@ -16,6 +16,8 @@ const micro = (enough = null) => {
   if (enough !== null) answer.answers.enough = { type: 'noul', noul: enough };
   return answer;
 };
+
+const bodyFile = ({ state: { namedFileContent, namedFileDigest } }) => ({ namedFileContent, namedFileDigest });
 
 // One turn of a prompt with `files` in the project: the classifier's request and the turn's decision row.
 async function turn({
@@ -221,11 +223,42 @@ test('a classified subagent spawn keeps `micro` for a document it names', async 
     tool_use_id: 'toolu_1',
     prompt: ASK,
     description: 'Follow the brief',
-    subagentType: 'Explore',
+    subagentType: 'Plan',
     provider: { plugin: 'engine', root: '' },
     parentModel: 'claude-opus-5-6',
   });
   assert.equal(sent.model, 'claude-haiku-5-5');
+});
+
+test('a subagent spawn reads within its own deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ ...ON, classifiers: { jev: { timeoutMs: 8000 } } }));
+  h.files.set(`${ROOT}/docs/brief.md`, BRIEF);
+  const plain = h.$.fs.stat;
+  h.$.fs.stat = async (path) => {
+    const found = await plain(path);
+    if (path !== `${ROOT}/docs/brief.md`) return found;
+    t.mock.timers.tick(150);
+    return { ...found, size: BRIEF.length, mtimeMs: 0 };
+  };
+  const slept = [];
+  const sleep = h.$.clock.sleep;
+  h.$.clock.sleep = (ms, options) => {
+    slept.push(ms);
+    return sleep(ms, options);
+  };
+  answering(h, micro());
+  await h.event('session.start', { cwd: ROOT });
+  await h.spawn({
+    tool_use_id: 'toolu_1',
+    prompt: ASK,
+    subagentType: 'Plan',
+    provider: { plugin: 'engine', root: '' },
+    parentModel: 'claude-opus-5-6',
+  });
+  // Three looks at the file, and the request gets what they left of the spawn's 3 s.
+  assert.deepEqual(slept, [500, 2550]);
 });
 
 test('the file read spends the classifier deadline', async (t) => {
@@ -267,22 +300,96 @@ test('the enough-context answer is recorded and never moves the route', async ()
 });
 
 test('a mid-turn review reads the excerpt the choice read', async () => {
-  const { bodies } = await turn({ profile: { ...ON, policy: { reviewEveryRequests: 1 } }, continuations: 3 });
+  const { bodies } = await turn({
+    profile: { ...ON, policy: { reviewEveryRequests: 1 } },
+    files: { 'docs/brief.md': `${BRIEF}\n`.repeat(100) },
+    continuations: 3,
+  });
   assert.ok(bodies.length > 1);
-  assert.equal(bodies[1].state.namedFileContent.text, BRIEF);
+  assert.deepEqual(bodies[1].state, { ...bodies[1].state, ...bodyFile(bodies[0]) });
+  assert.ok(bodies[1].state.namedFileDigest);
 });
+
+// A plan longer than the excerpt, with its open tasks after it.
+const PLAN = `# Plan\n${'Background.\n'.repeat(400)}## Tasks\n- [x] one\n- [ ] two\n1. [ ] three\n`;
+
+test('a file longer than the excerpt goes with a digest of the whole file', async () => {
+  const short = await turn({});
+  assert.equal(short.bodies[0].state.namedFileDigest, undefined);
+  const long = await turn({ files: { 'docs/brief.md': PLAN } });
+  const [{ state, questions }] = long.bodies;
+  assert.equal(
+    state.namedFileDigest.text,
+    `Whole file: 405 lines, ${PLAN.length} characters. Checkboxes: 2 open, 1 done.\nHeadings (first 2 of 2):\n# Plan\n## Tasks`,
+  );
+  assert.ok(questions.route.instructions.judge.at(-1).includes('namedFileDigest.text'));
+  assert.equal(long.row.briefDigestChars, state.namedFileDigest.text.length);
+  assert.doesNotMatch(JSON.stringify(long.row), /brief\.md|Tasks|Background/);
+  const listing = await long.h.event('command.run', { command: 'router', args: 'decisions' });
+  assert.match(listing.text, /file sent 4000 chars, digest \d+ chars/);
+});
+
+test('a digest skips code fences and stays under 2,000 characters', () => {
+  const fenced = '````md\n```\n# not a heading\n- [ ] not a task\n````\n- [ ] a task\n';
+  assert.match(fileDigest(fenced, 'a.md'), /^Whole file: 6 lines, \d+ characters\. Checkboxes: 1 open, 0 done\.$/);
+  const many = `${'#'.repeat(6)} ${'h'.repeat(200)}\n- [ ] x\n`.repeat(500);
+  const digest = fileDigest(many, 'a.md');
+  assert.match(digest, /first 20 of 500/);
+  assert.ok(digest.length < 2000);
+  assert.doesNotMatch(fileDigest('# a comment\n', 'run.py'), /Headings/);
+});
+
+for (const [name, profile, files, brief] of [
+  ['sends the excerpt and digest of the file it names', ON, { 'docs/brief.md': PLAN }, 'sent'],
+  ['sends nothing of a file with a secret', ON, { 'docs/brief.md': `${PLAN}API_TOKEN=synthetic-value\n` }, 'content'],
+  ['sends nothing while the setting is off', {}, { 'docs/brief.md': PLAN }, null],
+]) {
+  test(`a classified subagent spawn ${name}`, async () => {
+    const h = harness(JEV_KEY);
+    h.files.set(CONFIG, JSON.stringify(profile));
+    for (const [file, text] of Object.entries(files)) h.files.set(`${ROOT}/${file}`, text);
+    const plain = h.$.fs.stat;
+    h.$.fs.stat = async (path) => {
+      const found = await plain(path);
+      return found.kind === 'file' ? { ...found, size: Buffer.byteLength(h.files.get(path)), mtimeMs: 0 } : found;
+    };
+    const bodies = answering(h, micro());
+    await h.event('session.start', { cwd: ROOT });
+    await h.spawn({
+      tool_use_id: 'toolu_1',
+      prompt: ASK,
+      description: 'Follow the brief',
+      subagentType: 'Plan',
+      provider: { plugin: 'engine', root: '' },
+      parentModel: 'claude-opus-5-6',
+    });
+    const { namedFileContent, namedFileDigest } = bodies[0].state;
+    assert.equal(namedFileContent?.text, brief === 'sent' ? PLAN.slice(0, 4000) : undefined);
+    assert.equal(Boolean(namedFileDigest), brief === 'sent');
+    const { line } = await band(h, { view: { agentId: 'a1' }, bodyColumns: 200 });
+    assert.match(
+      line,
+      brief ? new RegExp(`file ${brief === 'sent' ? 'sent 4000 chars, digest' : 'not sent: content'}`) : /^(?!.*file)/,
+    );
+  });
+}
 
 test('only the classifiers that take another question in one request are asked it', () => {
   const asked = Object.fromEntries(
     ['jev', 'openai', 'ollama'].map((classifier) => {
       const config = { ...loadConfig(), classifier };
-      return [classifier, JSON.stringify(buildRequest(config, ASK, [], { fileExcerpt: BRIEF }))];
+      return [
+        classifier,
+        JSON.stringify(buildRequest(config, ASK, [], { fileExcerpt: BRIEF, fileDigest: 'Whole file: 9 lines' })),
+      ];
     }),
   );
   assert.match(asked.jev, /"enough":\{"type":"noul"/);
   assert.match(asked.openai, /"type":"predicate","name":"enough"/);
   assert.doesNotMatch(asked.ollama, /enough context/);
   assert.match(asked.ollama, /retry loop/);
+  // Every one that gets the digest is told what it is.
+  for (const body of Object.values(asked)) assert.match(body, /namedFileDigest\.text[^"]*counted from the whole file/);
 });
 
 test('a replay trace keeps the classifier answer beside the one that routed', async () => {
