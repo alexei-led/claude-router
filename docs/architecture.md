@@ -450,7 +450,7 @@ Each routed or passed spawn gets a record. Its replies are priced on the model t
 
 ## Consultant
 
-The consultant is experimental and off by default. A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
+The consultant is off by default. A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
 
 ### When Router asks
 

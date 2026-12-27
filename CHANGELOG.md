@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changes
+
+- The **Consultant** is no longer labelled experimental. It is still off by default.
+
 ### Fixes
 
 - A secret in a long text can no longer reach the classifier in part. Router now masks secrets before it shortens a prompt, a recent message or a subagent's task, not after.

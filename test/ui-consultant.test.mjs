@@ -376,11 +376,11 @@ for (const surface of ['terminal', 'desktop'])
           now: NOW,
         },
       );
-    const title = surface === 'terminal' ? 'CONSULTANT (experimental)' : 'Consultant (experimental)';
+    const title = surface === 'terminal' ? 'CONSULTANT' : 'Consultant';
     assert.ok(!texts(draw(OFF, {})).includes(title));
     const policy = draw(OFF, { tab: 'policy' });
     assert.equal(byKey(policy, 'consultant-power').type, 'Button');
-    assert.ok(texts(policy).includes('experimental'));
+    assert.ok(!texts(policy).includes('experimental'));
     assert.ok(texts(draw(ON, {})).includes('No consultations this session.'));
     const consultStore = {
       days: {
