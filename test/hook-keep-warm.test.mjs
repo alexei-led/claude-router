@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DECISIONS_PREFIX } from '../lib/decisions.mjs';
+import { answering, CONFIG, drain, harness, JEV_KEY, step, texts } from './harness.mjs';
+import { jevResponse } from './helpers.mjs';
+import { eachRow } from './table.mjs';
+
+const HIGH = jevResponse('high', { micro: 0, low: 0, medium: 0.05, high: 0.95, uncertain: 0 }, 0.2);
+const START = Date.parse('2026-11-16T10:00:00Z');
+const MINUTE = 60_000;
+const PREFIX = { input_tokens: 500, cache_read_input_tokens: 78_000, cache_creation_input_tokens: 2000 };
+const READ = { input_tokens: 20, cache_read_input_tokens: 80_000, cache_creation_input_tokens: 0, output_tokens: 4 };
+
+// One routed main reply that left an 80K prefix in a five-minute cache, and timers that wait for the test.
+async function replied(t, { config, usage = {}, fork = () => ({ isAnswered: true, text: 'ok', usage: READ }) } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: START });
+  const h = harness(JEV_KEY);
+  if (config) h.files.set(CONFIG, JSON.stringify(config));
+  h.env.set('CLAUDE_CODE_PROMPT_CACHE_TTL', '5m');
+  answering(h, HIGH);
+  const forks = [];
+  h.fork((request) => {
+    forks.push(request);
+    return fork(request);
+  });
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.submit({ text: 'Task.', origin: { kind: 'composer' }, wait: false }, () =>
+    h.event('turn.start', { turnId: 't1', text: 'Task.' }),
+  );
+  await drain(
+    h.step({ ...step, turnId: 't1' }, (request) => ({
+      stopReason: 'tool_use',
+      usage: { model: request.model, ...PREFIX, output_tokens: 500, ...usage },
+    })),
+  );
+  const timers = h.holdTimers();
+  // Fires the waiting ping at its own time; false when none waits.
+  const fire = async () => {
+    const timer = timers.shift();
+    if (!timer) return false;
+    t.mock.timers.tick(timer.ms);
+    await timer();
+    return true;
+  };
+  return { h, forks, timers, fire };
+}
+
+const during = (h, body, input = { tool: 'Bash' }) => h.tool(input, body);
+const lastAt = (h) => Math.max(...Object.values(h.loop().models).map((state) => state.lastAt));
+
+test('a long tool keeps the cache warm once per lifetime, at a cost Router records', async (t) => {
+  const { h, forks, timers, fire } = await replied(t);
+  const routed = h.requests.length;
+  let pingsUsd;
+  await during(h, async () => {
+    assert.deepEqual(
+      timers.map((timer) => timer.ms),
+      [4 * MINUTE],
+    );
+    await fire();
+    await fire();
+    pingsUsd = h.preferences.get('usage:v1:s1').days['2026-11-16'].pings;
+    return { result: 'done' };
+  });
+  assert.equal(forks.length, 2);
+  assert.match(forks[0].prompt, /do not call any tool/i);
+  assert.equal(timers.length, 0, 'the tool ended, so no ping waits');
+  assert.equal(h.requests.length, routed, 'a ping is no routed request');
+  assert.equal(pingsUsd[0], 2);
+  assert.ok(pingsUsd[1] > 0);
+  // The next step knows the lifetime restarted at the second ping; this one brings no reply of its own.
+  await drain(h.step({ ...step, turnId: 't1', index: 1, messageCount: 3 }, { stopReason: 'tool_use', usage: null }));
+  assert.equal(lastAt(h), START + 8 * MINUTE);
+  await h.event('turn.complete', { turnId: 't1' });
+  const listing = await h.event('command.run', { command: 'router', args: 'decisions' });
+  assert.match(listing.text, /ping +keep-warm +claude-opus\S+ +≈\$[\d.]+ +2 pings until/);
+  assert.equal(h.preferences.get(`${DECISIONS_PREFIX}s1`).rows.filter((row) => row.kind === 'ping').length, 1);
+  // Its own line in the pane, inside the total.
+  assert.match(texts(await h.render()).join('\n'), /keep-warm/i);
+});
+
+test('pinging stops before it costs as much as the rewrite it saves', async (t) => {
+  const { h, forks, fire } = await replied(t);
+  await during(h, async () => {
+    for (let i = 0; i < 40 && (await fire()); i += 1);
+  });
+  // An 80K prefix on a five-minute cache: a rewrite costs 1.25x input, a read 0.05x.
+  assert.ok(forks.length > 5 && forks.length < 25, `${forks.length} pings`);
+});
+
+test('a ping that fails or reads no cache is the last one', (t) =>
+  eachRow(
+    [
+      {
+        name: 'no cache read',
+        fork: () => ({ isAnswered: true, text: 'ok', usage: { ...READ, cache_read_input_tokens: 9000 } }),
+      },
+      { name: 'API error', fork: () => ({ isAnswered: false, reason: 'api-error' }) },
+      {
+        name: 'engine refusal',
+        fork: () => {
+          throw new Error('refused');
+        },
+      },
+    ],
+    ({ name }) => name,
+    async ({ fork }) => {
+      t.mock.timers.reset();
+      const { h, forks, timers, fire } = await replied(t, { fork });
+      await during(h, async () => {
+        await fire();
+        assert.equal(timers.length, 0);
+      });
+      await during(h, async () => assert.equal(timers.length, 0));
+      assert.equal(forks.length, 1);
+    },
+  ));
+
+test('no ping waits where none can pay or the person is asked', (t) =>
+  eachRow(
+    [
+      { name: 'setting off', options: { config: { keepWarm: 'off' } } },
+      { name: 'small prefix', options: { usage: { cache_read_input_tokens: 5000 } } },
+      { name: 'no cache used', options: { usage: { cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
+      { name: 'not a Claude model', options: { usage: { model: 'kimi-k3' } } },
+      { name: 'a question for the person', tool: { tool: 'AskUserQuestion' } },
+      { name: 'a subagent’s tool', tool: { tool: 'Bash', agentId: 'a1' } },
+      { name: 'a permission prompt', ask: true },
+      { name: 'routing off', off: true },
+      { name: 'a lapsed cache', late: true },
+    ],
+    ({ name }) => name,
+    async ({ options, tool, ask, off, late }) => {
+      t.mock.timers.reset();
+      const { h, forks, timers } = await replied(t, options);
+      if (off) await h.event('command.run', { command: 'router', args: 'off' });
+      if (late) t.mock.timers.tick(6 * MINUTE);
+      await during(
+        h,
+        async () => {
+          if (ask) await h.event('classic.PermissionRequest', { tool_name: 'Edit' });
+          assert.equal(timers.length, 0);
+        },
+        tool,
+      );
+      assert.equal(forks.length, 0);
+    },
+  ));

@@ -70,6 +70,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
 | `policy` | 16 keys | See section | [Policy and modes](#policy-and-modes) |
 | `consultant` | 6 keys | See section | [Consultant](#consultant) |
+| `keepWarm` | `on`, `off` | `on` | [Keeping the cache warm](#keeping-the-cache-warm) |
 | `baselineTier` | `micro`, `low`, `medium`, `high` | `low` | [Built-in defaults](#built-in-defaults) |
 | `routes` | One route per tier | See section | [Built-in defaults](#built-in-defaults) |
 | `activityRouting` | `on`, `off` | `on` | [Activity routing](#activity-routing) |
@@ -259,7 +260,7 @@ The numbers show the shape. They are not ratings.
 
 ## Cache behavior
 
-`cache` controls cost estimates only. It does not change the provider's cache.
+`cache` controls cost estimates only. It does not change the provider's cache; [keeping the cache warm](#keeping-the-cache-warm) does.
 
 | Key | Claude default | Other providers | Effect |
 | --- | --- | --- | --- |
@@ -307,6 +308,26 @@ Where the cache is not `explicit`, a reply whose `input_tokens` and `cache_creat
 Two aliases of one model ID share a cache, so the first alias with a `cache` sets it for both.
 
 [Cache and cost](architecture.md#cache-and-cost) has the estimate rules.
+
+### Keeping the cache warm
+
+A tool that runs longer than the cache lifetime (5 minutes, or 1 hour on a Claude plan) makes the next request write the whole context again. With `keepWarm: "on"`, the default, Router sends one `$.model.fork` a minute before the lifetime ends, and again each lifetime, while a tool of the main conversation runs.
+
+| Question | Answer |
+| --- | --- |
+| What is sent | Your conversation as the last request sent it (system prompt, tools, messages, the last reply), plus one line that asks for a one-word reply without tools |
+| To whom | The model and provider that answered that request, through Claude Code. Nothing goes to the classifier |
+| What it costs | One cache read of the conversation, a small write and the reply, each lifetime. On API billing you pay it; on a plan it counts against your limits, at a rate Router does not know |
+| Where you see it | **Keep-warm** in the cost on the Now and Usage tabs and in `/router`, inside the total and apart from the replies; `ping` rows in `/router decisions` |
+| Which tools | `Bash`, `PowerShell`, `Agent`, `Task`, `TaskOutput`, `Skill` and MCP tools, from the moment they are allowed to run |
+
+No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache, the prefix is under 20,000 tokens or unknown, or the cache already lapsed. Pinging stops until the next reply when its cost would reach that of the rewrite, a ping fails, or it reads less than half of the prefix from the cache.
+
+It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, or after a permission prompt until a tool from the list starts. It cannot tell when an MCP tool is waiting for your answer. Subagents' own caches are not kept warm.
+
+```json
+{ "keepWarm": "off" }
+```
 
 ## Routing engine
 

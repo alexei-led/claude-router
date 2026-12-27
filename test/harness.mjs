@@ -106,6 +106,7 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
   let sessionId = 's1';
   let snapshot = new Map();
   let messages = async () => [{ role: 'user', content: [{ type: 'text', text: 'One edit.' }] }];
+  let fork = null;
   let http = async () => {
     throw new Error('unexpected HTTP');
   };
@@ -199,10 +200,12 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
     },
     settings: { read: async () => settings },
     clock: {
-      after: (_ms, fn) => {
-        if (heldTimers) heldTimers.push(fn);
+      // A held timer carries its delay, and leaves the held list when it is cancelled.
+      after: (ms, fn) => {
+        const held = heldTimers;
+        if (held) held.push(Object.assign(fn, { ms }));
         else timers.push(Promise.resolve(fn()));
-        return { cancel: () => {} };
+        return { cancel: () => held?.includes(fn) && held.splice(held.indexOf(fn), 1) };
       },
       every: (ms, fn) => {
         const interval = { ms, fn, due: intervalClock + ms };
@@ -215,6 +218,13 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
         }),
     },
     http: { fetch: (...args) => http(...args) },
+    // No test may reach a model: one that forks sets the answer (`h.fork`).
+    model: {
+      fork: async (request) => {
+        if (!fork) throw new Error('unexpected model fork');
+        return fork(request);
+      },
+    },
     // `agents` as `$.agent.list()` lists them.
     agent: { list: async () => agents },
     ui: {
@@ -258,7 +268,11 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
         item.event === event &&
         (!item.matcher ||
           Object.entries(item.matcher).every(([key, value]) =>
-            Array.isArray(value) ? value.includes(input[key]) : value === input[key],
+            value instanceof RegExp
+              ? value.test(input[key])
+              : Array.isArray(value)
+                ? value.includes(input[key])
+                : value === input[key],
           )),
     );
     if (!entry?.onError) return entry?.hook;
@@ -338,6 +352,15 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
     loop: () => state.get('loops:main')?.value,
     http: (fn) => {
       http = fn;
+    },
+    fork: (fn) => {
+      fork = fn;
+    },
+    // A tool call past its permission check: `run` is the tool itself.
+    tool: async (input, run) => {
+      snapshot = new Map();
+      const hook = handler('tool.run', input);
+      return hook ? hook($, input, run) : run(input);
     },
     messages: (fn) => {
       messages = fn;
