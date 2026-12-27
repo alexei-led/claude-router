@@ -2,13 +2,17 @@
 worth: yes
 added: 2026-12-27
 ---
-# nothing tells a user what their own history says would save most
+# the cost doctor does not yet say what could go to a subagent, or what a change would save
 
-Picked for 2.4.0. On 2026-12-27 a manual read of 30 days of transcripts found larger savings in context size than in
-routing: most main-thread input cost came from requests above 300K tokens. Router reports what routing did, not what to
-change.
+`scripts/cost-doctor.mjs` (2.4.0) reads transcripts and advises on three things: main-thread cost by context size,
+cache written again after it expired, and cache written on model switches. It predicts no saving.
 
-A "cost doctor" reads history and only advises: a compaction window that is too large, cache written again after it
-expired, costly model switches, and work that could go to a subagent. Start as a script under `scripts/`. Whether a Mod
-can read transcripts is not checked; the usage records in `$.store` may be enough for part of it. Drop it if the advice
-only repeats the obvious. Name it so that nobody reads it as Claude Code's advisor.
+What remains:
+
+- It does not say which work could go to a subagent.
+- A compaction what-if was tried by hand and did not calibrate (it reproduced 82% of the recorded cost). A saving from a
+  counterfactual needs a model that first reproduces the record.
+- It counts no output cost, no fast-mode price, and no `advisor_message` iterations in a reply's usage.
+- It runs only from a checkout or the package. Whether a Mod can read transcripts is not checked; the usage records in
+  `$.store` may be enough to show part of it in the pane.
+- Drop it if the advice only repeats the obvious.

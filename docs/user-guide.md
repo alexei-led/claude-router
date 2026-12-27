@@ -571,6 +571,18 @@ The router finds plan billing from the plan windows Claude Code reports. Without
 
 These figures hold tokens and output length the same, although another model can write more or less. A route that changes only effort costs the same per token and shows only its cache writes. For the method, see [Routing vs no routing](evaluation.md#routing-vs-no-routing).
 
+### Check your own history
+
+The cost doctor reads your local Claude Code transcripts and says where the input cost went. It changes nothing. From a checkout of this repository, with Node 22 or newer:
+
+```sh
+node scripts/cost-doctor.mjs [--days 30] [--window 300000] [projects dir ...]
+```
+
+It reads `~/.claude*/projects` and `CLAUDE_CONFIG_DIR`, or the `projects` directories you name. It reports main-thread input cost by context size, cache written again after it expired (during a tool call or while waiting for your next prompt), and cache written on model switches. `--window` is the context size it compares against. The output is an estimate at list price and holds counts, tokens, dollars and timestamps, never transcript text. It predicts no saving. Expiry is judged only for Claude models, which state how long their cache lives. A model with no list price is counted but not priced. Claude Code deletes transcripts after [`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays), 30 days by default.
+
+It is not Claude Code's `/advisor`.
+
 ## When a model fails
 
 The [consultant](#consultant) can advise after a [repeated command failure](architecture.md#when-router-asks). It does not replace the holds and retries for API errors below.

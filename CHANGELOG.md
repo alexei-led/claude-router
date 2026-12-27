@@ -5,6 +5,7 @@
 ### Changes
 
 - The **Consultant** is no longer labelled experimental. It is still off by default.
+- Cost doctor: `node scripts/cost-doctor.mjs` reads your local Claude Code transcripts and shows where input cost went (large contexts, expired cache, model switches), with advice. It changes nothing.
 
 ### Fixes
 
