@@ -54,7 +54,8 @@ test('only a current, attributable Claude plan window indicates pressure', () =>
   for (const model of [{ id: 'gpt-test' }, { id: 'claude-other', account: 'second' }]) {
     const other = { billing: 'plan', ...model };
     assert.equal(active({ models: { other } }, high), false);
-    assert.equal(active({ models: { ...DEFAULTS.models, other } }, high), false);
+    // Only a model on the Claude account makes its window unattributable.
+    assert.equal(active({ models: { ...DEFAULTS.models, other } }, high), model.account !== undefined);
   }
 });
 

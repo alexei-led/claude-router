@@ -399,6 +399,12 @@ Open `/router`. Check the selected file, the classifier and the routing state be
 | `422 unknown variant 'tool_definition'` | Start with `ENABLE_TOOL_SEARCH=false`. |
 | A provider answers with another model | Some providers serve an unlisted ID with a different model. Use IDs from the provider's own list. |
 
+### Plan usage from claude-proxy
+
+claude-proxy v0.10.0 or later reports the plan usage of its Codex and Synthetic accounts at `GET /_proxy/quota`. Router reads it when the engine is `shadow` or `auto`, the profile has a `plan` model on an [account](configuration.md#accounts-and-fallback-chains) other than Claude's, and `ANTHROPIC_BASE_URL` is plain `http` on a loopback host. `claude-proxy run` and `connect` set that address and the access token, so there is nothing to configure. Router matches the proxy's model IDs to yours, without a `[1m]` suffix.
+
+A turn never waits for the read: it uses the last reading, at most one read per minute. With an older proxy the rows show `unknown`. See [what Auto does with it](configuration.md#plan-accounts-near-their-limit).
+
 ## Add another provider
 
 No code change or registration is needed. Choose a name, create its file, and set `CLAUDE_ROUTER_PROVIDER` to the name. This works for OpenRouter, Ollama, a Codex-backed gateway, or any endpoint that Claude Code already reaches.

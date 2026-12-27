@@ -120,6 +120,12 @@ Only `prompt.submit` carries the origin. An idle prompt starts its turn inside `
 
 A progress origin marks the turn as the same task. A goal origin, such as `composer` or `peer`, can replace the goal. The goal lives in memory only, so a resume or reload loses it.
 
+### Plan usage from a local proxy
+
+One request leaves Router besides the classifier's: `GET <ANTHROPIC_BASE_URL>/_proxy/quota`, for [claude-proxy's plan usage](providers.md#plan-usage-from-claude-proxy). It goes only to plain `http` on `localhost`, `127.0.0.0/8` or `::1`. Its one header is the `X-Claude-Proxy-Key` line of `ANTHROPIC_CUSTOM_HEADERS`. No other header, no body and no session text is sent, the token is not logged or stored, and a redirect is not followed.
+
+It runs from a timer, off the turn path, with a 5 second timeout and at most once a minute. Any status but 200, an unknown `version` or another shape is no data. `lib/quota.mjs` parses the reply and names the accounts near their limit; the replay trace records those names.
+
 ## Responsibilities
 
 ```mermaid
@@ -354,7 +360,7 @@ stateDiagram-v2
 
 | Key | Owner | Content |
 | --- | --- | --- |
-| `view` | `updateView` | What the band and pane draw. `router.view` is its write-through cache |
+| `view` | `updateView` | What the band and pane draw, with the last plan usage read in `quota`. `router.view` is its write-through cache |
 | `loops`, id `main` | The main step | Route in use, votes, cache observations, model holds, and `auto` and `shadow` state |
 | `loops`, id `first` | Auto dispatch | First request and attempt ID for per-message effort, fallback suspension, and whether effort-first already used startup |
 | `loops`, id `intent` | Command handling | The pending pin or effort change, or `false` after retirement. The record version identifies the command. |

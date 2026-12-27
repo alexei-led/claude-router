@@ -9,6 +9,7 @@
 - With `context.sendNamedFile` on (still off by default), a file longer than 4,000 characters now goes to the classifier with a short digest of the whole file: its size, its open and done checkboxes and, for Markdown, its first headings. So it sees that a plan has 14 open tasks after the part it reads.
 - With the same setting, a subagent that Router classifies also gets the start and digest of a file its task names. Claude writes that task, so Claude picks the file. `/router decisions` shows what went out for your prompts, and the agent's band for a subagent.
 - When Router switches models, `/router decisions` now shows whether compacting the conversation first would have been cheaper, and `/router report` counts those cases. This is a trial that only records: Router never compacts and your routes do not change.
+- Auto now leaves a plan that is near its limit for another of your plans, before it spends credits. With claude-proxy v0.10.0 or later it sees your Codex and Synthetic usage, and the pane and `/router` show each plan account's used share, reset and the age of the reading.
 
 ### Fixes
 
