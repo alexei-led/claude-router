@@ -175,7 +175,7 @@ When routing is unavailable, the header reads `ROUTER  unavailable  Claude’s m
 | **CURRENT ROUTE** | Model, effort, billing and the reason. If another model replied, the heading reads **Requested route** and a warning names the replier. Under an activity override a line adds the tier's own route: `code at low runs on Sonnet 5.6 · high · tier route Haiku 5.5 · high` |
 | **NEXT TURN** | **Effort −**, **+** and **Cancel**, and one pin per tier. A newer pin or effort choice replaces the older one. With routing off the pane names Claude's model |
 | **HELD OUT** | Models and accounts held after an error, each with a **Release** button. Shows even with routing off. See [When a model fails](#when-a-model-fails) |
-| **PLAN** | Claude Code's 5-hour and 7-day windows with reset times, on a Claude plan only. Yellow at 75%, red at 90% |
+| **PLAN** | Claude Code's 5-hour and 7-day windows with reset times, on a Claude plan. With [plan usage from claude-proxy](providers.md#plan-usage-from-claude-proxy), a row for each Codex or Synthetic plan account too: its used share, reset and the reading's age, or `unknown`. Yellow at 75%, red at 90% |
 | **CONTEXT** | Context use against the window of the next model, and cache reuse of the last reply and the session. **details** adds counters |
 | **SESSION** | Cost, difference against no routing, replies, agents and switches, then a strip that colors each reply by tier. See below |
 
@@ -359,7 +359,7 @@ Type `/router ` and a letter to see the matching words in the prompt.
 | `/router engine <table\|shadow\|auto>` | Select the engine. Saved as a project override with **Undo**. Applies next turn. Values are case-sensitive |
 | `/router effort <up\|down\|cancel>` | Step effort once on the last served model, or cancel. See [Change one turn's effort](#change-one-turns-effort) |
 | `/router pin <micro\|low\|medium\|high>` | Pin the next turn and its tool continuations. Routing must be on |
-| `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it |
+| `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it for the 100 newest sessions; an older one uses the mode from your setup, project or profile |
 | `/router activities <off\|on>` | Set activity routing. Saved as a project override with **Undo** |
 | `/router use [name]` | Use a [setup](#switch-between-setups) for this session from the next turn, or `profile` to go back. With no name, list them |
 | `/router save <name>` | Keep this session's routing changes as a setup |
