@@ -13,7 +13,8 @@
       ".claude-plugin/*.json",
       "hooks/*.json",
       "hooks/*.mjs",
-      "experiments/cache-economics/*.mjs"
+      "experiments/cache-economics/*.mjs",
+      "experiments/delegate/*.mjs"
     ]
   },
   "formatter": {

@@ -39,7 +39,7 @@ const normModel = (m) => m.replace(/-\d{8}$/, '');
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '-');
 const mtok = (n) => (n / 1e6).toFixed(1);
 
-function* transcriptFiles(dir, { sinceMs, subagents }) {
+export function* transcriptFiles(dir, { sinceMs, subagents }) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
@@ -80,6 +80,7 @@ function requestOf(j, sinceMs) {
     read,
     write,
     input,
+    output: u.output_tokens ?? 0,
     prompt: read + write + input,
     ttl: w1h > 0 ? '1h' : w5m > 0 ? '5m' : null,
     w1h,
@@ -92,7 +93,7 @@ function requestOf(j, sinceMs) {
 
 // A streamed message is written to the transcript several times under one ID; stop_reason is only set on the last.
 // `keep` picks the first or the last record of each ID.
-async function requestsOf(file, sinceMs, needle = 'input_tokens', keep = 'first') {
+export async function requestsOf(file, sinceMs, needle = 'input_tokens', keep = 'first') {
   const byId = new Map();
   for await (const j of jsonLines(file, needle)) {
     const r = requestOf(j, sinceMs);
