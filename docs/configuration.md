@@ -70,6 +70,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | `modes` | `cost` and `quality` policy | See section | [Policy and modes](#policy-and-modes) |
 | `policy` | 16 keys | See section | [Policy and modes](#policy-and-modes) |
 | `consultant` | 6 keys | See section | [Consultant](#consultant) |
+| `keepWarm` | `on`, `off` | `on` | [Keeping the cache warm](#keeping-the-cache-warm) |
 | `baselineTier` | `micro`, `low`, `medium`, `high` | `low` | [Built-in defaults](#built-in-defaults) |
 | `routes` | One route per tier | See section | [Built-in defaults](#built-in-defaults) |
 | `activityRouting` | `on`, `off` | `on` | [Activity routing](#activity-routing) |
@@ -259,7 +260,7 @@ The numbers show the shape. They are not ratings.
 
 ## Cache behavior
 
-`cache` controls cost estimates only. It does not change the provider's cache.
+`cache` controls cost estimates only. It does not change the provider's cache; [keeping the cache warm](#keeping-the-cache-warm) renews part of it.
 
 | Key | Claude default | Other providers | Effect |
 | --- | --- | --- | --- |
@@ -307,6 +308,30 @@ Where the cache is not `explicit`, a reply whose `input_tokens` and `cache_creat
 Two aliases of one model ID share a cache, so the first alias with a `cache` sets it for both.
 
 [Cache and cost](architecture.md#cache-and-cost) has the estimate rules.
+
+### Keeping the cache warm
+
+A tool that runs longer than the cache lifetime (5 minutes, or 1 hour on a Claude plan) lets the cached context expire, so the next request writes it again. With `keepWarm: "on"`, the default, Router sends one `$.model.fork` a minute before the lifetime ends, and again each lifetime, while a tool of the main conversation runs.
+
+The saving is partial. A fork does not carry the reply that called the tool and marks no cache on its last message, so it reads, and renews, only up to an earlier cache mark. That is about what the last request read from the cache. What that request added is sent again uncached, and the next request still writes it, along with the reply and the tool's result. In one live measurement the next request read 58,961 tokens and wrote 7,630 after a ping, against 12,159 and 54,298 without one.
+
+| Question | Answer |
+| --- | --- |
+| What is sent | Your conversation as the last request sent it (system prompt, tools, messages), without the reply it got, plus one line that asks for a one-word reply without tools |
+| To whom | The model and provider that answered that request, through Claude Code. Nothing goes to the classifier |
+| What it costs | Each lifetime: a cache read of the earlier part, the rest at the input price, and the reply. The rest is often the larger share of the cost. On API billing you pay it; on a plan it counts against your limits, at a rate Router does not know |
+| Where you see it | **Keep-warm** in the cost on the Now and Usage tabs and in `/router`, inside the total and apart from the replies; `ping` rows in `/router decisions` |
+| Which tools | `Bash`, `PowerShell`, `Agent`, `Task`, `TaskOutput`, `Skill` and MCP tools, from the moment they are allowed to run |
+
+A ping goes out only while everything this wait has spent, plus the next ping, stays under what writing the renewed part again would cost above reading it. Before the first ping of a wait, Router estimates that ping from the last request: what it read from the cache is the renewed part, what it wrote or sent uncached goes at the input price, and the reply is taken as 200 tokens. After a ping, its real read and cost are used.
+
+No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache and an `output` price, the last request read fewer than 20,000 tokens from the cache (as a first request often does), or the cache already lapsed. Pinging stops until the next reply when a ping fails, reads under 20,000 tokens from the cache, or sends or writes more than it reads. After a ping, Router's estimates count only the part it read as warm.
+
+It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a permission prompt until a tool from the list starts (a subagent's included), or while an MCP server waits for your answer to its question. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
+
+```json
+{ "keepWarm": "off" }
+```
 
 ## Routing engine
 

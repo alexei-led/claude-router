@@ -67,6 +67,8 @@ sequenceDiagram
 | `turn.start` | Fixes the turn's config and routing mode, and drops the cached account holds |
 | `turn.step` | Routes a main step. A subagent step passes unchanged |
 | `agent.spawn` | Chooses one model for a [subagent](#subagents) |
+| `tool.run` | While a long main-thread tool runs, times a [keep-warm ping](configuration.md#keeping-the-cache-warm) (`$.model.fork`). The ping raises no `turn.step` |
+| `classic.PermissionRequest` | Stops that ping: a dialog may be waiting for the person |
 | `turn.complete` | Ends reviews, places the route line, writes the records, and can run a failed turn again |
 | `classic.PostToolBatch` | Can attach consultant advice after a [repeated command failure](#when-router-asks) |
 | `classic.StopFailure` | Classifies an API error and holds a model or an account |
