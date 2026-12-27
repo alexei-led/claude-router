@@ -351,7 +351,7 @@ With `auto`, the classifier's tier becomes a **demand** from 0 to 3. `mode` sele
 `balanced` prefers credits in two cases:
 
 1. Demand is 2 or above, and a credits route beats the best plan route by 1 capability point.
-2. The Claude plan is at least 85% used in its 5-hour or 7-day window. Every `plan` model must be a `claude-` model on the default account. A toast tells you when this happens.
+2. Every plan account with an adequate route is [near its limit](#plan-accounts-near-their-limit). A toast tells you when this happens.
 
 No mode is a spending limit. Requirements stay within 0 to 3. A tier pin sets the exact demand for one turn and skips the preferences, not the hard limits. If no route qualifies, Auto uses [the strongest rated route](auto-engine.md#demand-target-and-move), except that a [held model](auto-engine.md#a-held-model) can give way to a stronger unrated one.
 
@@ -791,6 +791,15 @@ Your endpoint must serve both models, for example [through model-proxy](provider
 A chain is invalid if a target is not in `models`, repeats, is the source itself, or has an unsupported effort. It also cannot mix a `requiresOwnHistory` model with another one. A `credits` model cannot use the account `plan`. An account name has up to 64 letters, digits, dots, dashes and underscores, and starts with a letter or digit.
 
 The pane shows chains and holds but does not edit them.
+
+### Plan accounts near their limit
+
+A plan account is near its limit when a usage window is at 85% or more. In every mode, Auto then prefers an adequate `plan` route on another account. When none is left, `balanced` uses credits.
+
+- Claude: Claude Code's 5-hour and 7-day windows count for the default account `plan`, while every `plan` model on it is a `claude-` model. With Claude models only, every `plan` model must be on it.
+- Other accounts: Router reads Codex and Synthetic usage from [claude-proxy](providers.md#plan-usage-from-claude-proxy) v0.10.0 or later, on Claude Code 2.1.333 or later. Give those models their own `account`. The pane and `/router` show one row for each, with the used share, the reset and the age of the reading.
+
+A reading with a reset time counts until that time. One without it, such as Synthetic's weekly budget, counts for 15 minutes. An unknown or old reading is neither pressure nor zero use. Router places no hold before a failure.
 
 ## Convert an older file
 

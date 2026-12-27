@@ -22,7 +22,7 @@ A route is `{ model: alias, effort }`. The effort is a supported level, a number
 | `facts.failure` | A repeated tool error: signature and message index | No escalation |
 | `facts.dwellAllowed` | `minDwellRequests` requests passed since the last switch | A cheaper move waits |
 | `facts.downAllowed` | Dwell plus a [checkpoint](routing.md#changes-during-a-task) since the last switch | A cheaper move on the same task waits |
-| `facts.planPressure` | A current Claude plan window is at 85% or more | No pressure |
+| `facts.planPressure` | The [plan accounts near their limit](configuration.md#plan-accounts-near-their-limit), 85% or more | No pressure |
 | `held` | Model IDs that an API failure holds out | Nothing is held |
 | `availableModels`, `nativeModel` | Claude Code's model list and the session model | Every model is allowed |
 
@@ -126,7 +126,7 @@ A target reason says what narrowed the choice:
 | Target reason | Meaning |
 | --- | --- |
 | `prefer-plan` | Plan and credit routes qualify, and the plan wins |
-| `plan-pressure` | `balanced`: credit routes win while the Claude plan is near its limit |
+| `plan-pressure` | A plan route on an account near its limit gives way to one on another account. With none left, `balanced` uses credits |
 | `credit-gap` | `balanced`, demand 2 or more: credits buy `balancedCreditGap` more capability |
 | `quality-headroom` | `quality`, demand 2 or more: routes with `qualityHeadroom` to spare win |
 | `plan-equivalent` | `balanced`, below demand: a plan route replaces a credit route that is no stronger on any activity and no cheaper |

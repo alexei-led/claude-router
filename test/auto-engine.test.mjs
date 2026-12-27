@@ -2189,3 +2189,39 @@ for (const [name, autoPolicy, start, turns, models = {}] of [
     });
     assert.deepEqual(seen, turns);
   });
+
+test('a plan account near its limit gives way to another plan, then to credits', () => {
+  // Rated above the demand, so quality mode's margin is met too.
+  const rated = (input, extra) => model(2.5, input, extra);
+  const cfg = config({
+    near: rated(1),
+    clear: rated(2, { account: 'second' }),
+    credit: rated(3, { billing: 'credits' }),
+  });
+  const run = (incumbent, planPressure, mode = 'balanced') => {
+    const candidates = assessCandidates({ config: cfg, incumbent: route(incumbent), facts: facts(), now: T0 });
+    const { route: chosen, reason } = selectTarget({ candidates, demand: 2, mode, planPressure });
+    return [chosen.model, reason];
+  };
+  assert.deepEqual(run('near', false), ['near', 'prefer-plan']);
+  assert.deepEqual(run('near', ['plan']), ['clear', 'plan-pressure']);
+  // Already clear: nothing to leave, so the move is not named after pressure.
+  assert.deepEqual(run('clear', ['plan']), ['clear', 'prefer-plan']);
+  assert.deepEqual(run('near', ['plan'], 'quality'), ['clear', 'plan-pressure']);
+  assert.deepEqual(run('near', ['plan', 'second']), ['credit', 'plan-pressure']);
+  assert.deepEqual(run('near', ['plan', 'second'], 'quality'), ['near', 'prefer-plan']);
+});
+
+test('quality headroom does not keep a plan near its limit, or spend credits to replace it', () => {
+  const pick = (credit) => {
+    const cfg = config({
+      near: model(3, 1),
+      clear: model(2.5, 2, { account: 'second' }),
+      ...(credit ? { credit: model(3, 3, { billing: 'credits' }) } : {}),
+    });
+    const candidates = assessCandidates({ config: cfg, incumbent: route('near'), facts: facts(), now: T0 });
+    return selectTarget({ candidates, demand: 2, mode: 'quality', planPressure: ['plan'] }).route.model;
+  };
+  assert.equal(pick(false), 'clear');
+  assert.equal(pick(true), 'clear');
+});

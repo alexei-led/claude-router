@@ -60,6 +60,7 @@ import {
   supportedVersion,
   TIERS,
   tuningOf,
+  versionAtLeast,
 } from '../lib/config.mjs';
 import {
   CONSULT_SYSTEM,
@@ -82,7 +83,7 @@ import {
   recordConsultAttempt,
 } from '../lib/consultant.mjs';
 import { cachePolicy, nextContextTokens, reportedUsage } from '../lib/cost.mjs';
-import { billingOf, planLimits, planPressure } from '../lib/costs.mjs';
+import { billingOf, planLimits } from '../lib/costs.mjs';
 import {
   addTurnRow,
   appendDecisions,
@@ -203,6 +204,7 @@ import {
   SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
 import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
+import { otherPlanAccounts, parseQuota, pressuredAccounts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
 import { startedSince } from '../lib/records.mjs';
 import {
   appendTrace,
@@ -506,6 +508,8 @@ function createRouter(options) {
     // Whether this session already said its auto catalog declares no capability, so it says it once.
     capabilityNoticed: false,
     pressureNoticed: false,
+    /** @type {{ at: number, accounts: ReturnType<typeof parseQuota> } | null} */
+    quota: null,
     projectNoticed: false,
     copiedNoticed: false,
     // The session start or surface attachment a notice can be drawn for; null before either.
@@ -1839,6 +1843,7 @@ async function refreshAfterStart($, router) {
   const holds = await readHolds($, router);
   const { patch, read } = await readLedgers($, router);
   await updateView($, router, { ...patch, holds }).catch(() => {});
+  scheduleQuota($, router);
   await loadDecisionRecord($, router).catch(() => {});
   await settleConsultRows($, router, sessionId).catch(() => {});
   await loadLearned($, router).catch(() => {});
@@ -1885,6 +1890,7 @@ function refreshPane($, router) {
 }
 
 async function refreshPaneNow($, router) {
+  scheduleQuota($, router);
   await showVersions($, router).catch(() => {});
   await loadDecisionRecord($, router).catch(() => {});
   await updateView($, router, { holds: await readHolds($, router), ...(await storeView($, router)) });
@@ -2451,7 +2457,49 @@ function detailText(config, view, usage) {
   ].join('\n');
 }
 
-const pressureAt = (cfg, context, now) => cfg.routingEngine !== 'table' && planPressure(cfg, context, now);
+const pressureAt = (router, cfg, context, now) =>
+  cfg.routingEngine !== 'table' && pressuredAccounts(cfg, context, router.quota?.accounts, now);
+
+// claude-proxy's plan usage (lib/quota.mjs): read off the turn path, so a turn decides on the last reading it has.
+const QUOTA_TTL_MS = 60_000;
+const QUOTA_TIMEOUT_MS = 5_000;
+
+function scheduleQuota($, router) {
+  const cfg = router.config;
+  if (!cfg || cfg.routingEngine === 'table' || !otherPlanAccounts(cfg).length) return;
+  if (router.quota && Date.now() - router.quota.at < QUOTA_TTL_MS) return;
+  // Taken before the read: a second event meanwhile starts none, and a failure waits the same minute.
+  router.quota = { at: Date.now(), accounts: router.quota?.accounts ?? null };
+  $.clock.after(0, () => readQuota($, router).catch(() => {}));
+}
+
+// The token is the only header sent, to plain http on loopback only, and a redirect is not followed. No error is
+// reported: a proxy without the endpoint is an ordinary setup.
+async function readQuota($, router) {
+  const url = quotaUrl(await $.env.get('ANTHROPIC_BASE_URL'));
+  const key = proxyKey(await $.env.get('ANTHROPIC_CUSTOM_HEADERS'));
+  if (!url || !key) return;
+  // An older Claude Code ignores `redirect` and follows one, token and all: it gets no read.
+  if (!versionAtLeast((await $.session.version().catch(() => null))?.version, QUOTA_FROM)) return;
+  const slot = router.quota;
+  const timer = new AbortController();
+  let accounts = null;
+  try {
+    const response = await Promise.race([
+      $.http.fetch(url, { method: 'GET', headers: { 'X-Claude-Proxy-Key': key }, redirect: 'manual' }),
+      $.clock.sleep(QUOTA_TIMEOUT_MS, { signal: timer.signal }).then(() => null),
+    ]);
+    if (response?.status === 200) accounts = parseQuota(response.text);
+  } catch {
+  } finally {
+    timer.abort();
+  }
+  // A new session dropped the slot meanwhile.
+  if (router.quota !== slot || !slot) return;
+  // A failed read adds no data: the last reading counts until it expires (accountUsage).
+  slot.accounts = accounts ?? slot.accounts;
+  await updateView($, router, { quota: slot.accounts ?? [] });
+}
 
 async function contextOf($, loop) {
   const previous = loop.lastRequest ? loop.lastRequest.tokens + loop.lastRequest.outputTokens : null;
@@ -3040,7 +3088,7 @@ async function decideTurn($, router, e, signal, step) {
       router.turnConfigs.set(e.turnId, { config: { ...cfg, routingMode: step.cfg.routingMode }, configured: cfg });
     const outage = adviceOutage(loop.noAdvice, result);
     const now = Date.now();
-    const facts = { ...promptFacts, planPressure: pressureAt(cfg, context, now) };
+    const facts = { ...promptFacts, planPressure: pressureAt(router, cfg, context, now) };
     const traceInput = {
       facts,
       advice: result.advice,
@@ -3321,7 +3369,7 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
     const facts = {
       ...stepFacts(cfg, router, currentLoop, e, messages, context),
       midTurn: true,
-      planPressure: pressureAt(cfg, context, now),
+      planPressure: pressureAt(router, cfg, context, now),
     };
     const traceInput = {
       facts,
@@ -4320,7 +4368,7 @@ async function earlyConsult($, router, e, next, kind) {
   );
   if (!live()) return null;
   const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
-  const pair = await hardConsultPair($, cfg, configured, loop, preview, settings, context, facts, result);
+  const pair = await hardConsultPair($, router, cfg, configured, loop, preview, settings, context, facts, result);
   const common = {
     configured,
     mode: cfg.routingMode?.mode,
@@ -4349,7 +4397,7 @@ async function earlyConsult($, router, e, next, kind) {
   if (!job?.advice || !live()) return { ...common, job, attach: false };
   const [freshSettings, freshContext] = await Promise.all([$.settings.read().catch(() => null), contextOf($, loop)]);
   const refreshed = freshSettings
-    ? await hardConsultPair($, cfg, configured, loop, preview, freshSettings, freshContext, facts, result)
+    ? await hardConsultPair($, router, cfg, configured, loop, preview, freshSettings, freshContext, facts, result)
     : null;
   const attach = Boolean(
     live() &&
@@ -4361,12 +4409,12 @@ async function earlyConsult($, router, e, next, kind) {
   return { ...common, job, attach };
 }
 
-async function hardConsultPair($, cfg, configured, loop, preview, settings, context, facts, result) {
+async function hardConsultPair($, router, cfg, configured, loop, preview, settings, context, facts, result) {
   const allHolds = await accountHoldsOf($, cfg);
   const now = Date.now();
   const accountHolds = withoutDueAccountHolds(allHolds, now);
   const input = {
-    facts: { ...facts, contextTokens: context.tokens, planPressure: pressureAt(cfg, context, now) },
+    facts: { ...facts, contextTokens: context.tokens, planPressure: pressureAt(router, cfg, context, now) },
     advice: result.advice,
     nativeModel: preview.model,
     configured,
@@ -4795,7 +4843,7 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   const facts = {
     ...stepFacts(cfg, router, loop, request, messages, context, true),
     midTurn: true,
-    planPressure: pressureAt(cfg, context, Date.now()),
+    planPressure: pressureAt(router, cfg, context, Date.now()),
   };
   const failure = facts.failure;
   if (!failure || !failures.some((call) => call.tool_use_id === failure.toolId)) return null;
@@ -6905,6 +6953,25 @@ async function* dispatchStep($, router, e, next, step) {
   return yield* sendRouted($, router, e, next, { ...step, loop, loopVersion: reserved });
 }
 
+// Said once a session, when a move onto credits was made for a plan near its limit.
+function noticePlanPressure($, router, cfg, decision) {
+  // A shadow target or a move delayed by dwell is not a request on credits.
+  if (
+    router.pressureNoticed ||
+    decision.auto?.targetReason !== 'plan-pressure' ||
+    cfg.models[decision.route.model]?.billing !== 'credits'
+  )
+    return;
+  router.pressureNoticed = true;
+  const near = decision.auto.planPressure;
+  const others = Array.isArray(near) && near.some((account) => account !== PLAN_ACCOUNT);
+  $.ui.toast(
+    others
+      ? `Balanced Auto is using credits to conserve plan quota on ${near.join(', ')} (at least 85% used).`
+      : 'Balanced Auto is using credits to conserve the Claude plan (at least 85% used).',
+  );
+}
+
 async function* sendRouted($, router, e, next, step) {
   const { cfg, sessionId, nativeModel, context, availableModels, turn } = step;
   let { loop, loopVersion } = step;
@@ -6925,15 +6992,7 @@ async function* sendRouted($, router, e, next, step) {
   // Only a route approved by the candidate gate may use a recovery-only model.
   if (cfg.routingEngine === 'auto') {
     next.routedModel = loop.decision.model;
-    // A shadow target or a move delayed by dwell is not a request on credits.
-    if (
-      !router.pressureNoticed &&
-      loop.decision.auto?.targetReason === 'plan-pressure' &&
-      cfg.models[loop.decision.route.model]?.billing === 'credits'
-    ) {
-      router.pressureNoticed = true;
-      $.ui.toast('Balanced Auto is using credits to conserve the Claude plan (at least 85% used).');
-    }
+    noticePlanPressure($, router, cfg, loop.decision);
   }
   let request = routedRequest(e, loop.decision);
   // Read again, not `turn`: a pinned turn's decision (decideTurn) fixed its pin's configs during this step.
@@ -7071,7 +7130,7 @@ async function continueAuto($, router, cfg, prior, e, context, { wire, ...traceI
   const facts = {
     ...stepFacts(cfg, router, loop, e, messages ?? [], context),
     midTurn: true,
-    planPressure: planPressure(cfg, context, now),
+    planPressure: pressureAt(router, cfg, context, now),
   };
   // An unreadable transcript cannot establish that an image-ineligible request is safe.
   facts.hasImages = messages ? hasImages(messages) : true;
@@ -7329,7 +7388,7 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
   const now = Date.now();
   const traceInput = {
     hasImages: images,
-    planPressure: cfg.routingEngine === 'shadow' && planPressure(cfg, context, now),
+    planPressure: cfg.routingEngine === 'shadow' && pressureAt(router, cfg, context, now),
     nativeModel,
     contextTokens: context.tokens,
     contextKnown: context.known,
@@ -8188,6 +8247,8 @@ async function startSession($, router, e) {
   router.noticeSurfaces.clear();
   router.capabilityNoticed = false;
   router.pressureNoticed = false;
+  // The view is new: the next event reads the quota again.
+  router.quota = null;
   router.projectNoticed = false;
   router.copiedNoticed = false;
   router.consultStrengthNoticed = false;
@@ -8370,6 +8431,7 @@ export function register(on, options) {
   // Since 2.1.321 a subagent's loop raises turn.start too, with its agentId; the goal and prompt state is the main loop's.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) await startTurn($, router, e).catch(() => {});
+    scheduleQuota($, router);
     return next(e);
   });
 
@@ -8427,6 +8489,8 @@ export function register(on, options) {
     // The router's bookkeeping never keeps the turn from completing.
     await completeTurn($, router, e).catch(() => {});
     if (e.agentId === undefined) await completeFailedTurn($, router, e).catch(() => {});
+    // So the next turn has a recent reading.
+    scheduleQuota($, router);
     return next(e);
   });
 
