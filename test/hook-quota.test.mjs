@@ -163,3 +163,20 @@ for (const [used, expected] of [
     await drain(h.step({ ...step, turnId: 'next' }));
     assert.equal(h.requests.at(-1).model, expected);
   });
+
+test('a shadow trace keeps which account is full, and replay leaves it without the dwell', async (t) => {
+  const { h, reply } = await session(t, { routingEngine: 'shadow', status: 404 });
+  reply.status = 200;
+  t.mock.timers.tick(60_000);
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('turn.start', { turnId: 'next', text: 'One edit.' });
+  await drain(h.step({ ...step, turnId: 'next' }));
+  await h.event('turn.complete', { turnId: 'next' });
+  const trace = traceOf(h);
+  const ops = trace.events.flatMap((e) => e.operations ?? []).filter((o) => o.kind !== 'observed');
+  assert.deepEqual(ops.at(-1).planFull, ['codex-work']);
+  assert.deepEqual(
+    replayAuto(trace, replayTable(trace).rows).map((r) => r.pair.model),
+    ['gpt-work', 'claude-haiku-5-5'],
+  );
+});
