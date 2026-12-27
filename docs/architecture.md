@@ -220,7 +220,7 @@ flowchart LR
 - **Band.** `model/band.mjs` returns segments with a priority, and `fitSegments` drops the lowest when the row is narrow. The terminal band also reads the config and view for its hover controls.
 - **Fallback.** If a graphical renderer throws, `orTerminal` logs the error and draws the terminal tree. Without an `onFallback` callback the error passes through, so a test fails.
 - **Color.** `lib/ui/tokens.mjs` is the only file with colors. A model names a tone. Theme tones use Claude Code theme keys. Tiers, model families and activities use hex values.
-- **Width.** From 72 columns (`PANEL_COLUMNS`) the terminal pane draws its sections in boxes.
+- **Width.** From 72 columns (`PANEL_COLUMNS`) the terminal pane draws its sections in boxes. A row wider than a narrow pane moves whole parts to the next line; a table that would lose its columns that way has a narrow layout of its own.
 - **State.** `ui.render` writes nothing. The hook owns the view and binds the actions.
 
 The [user guide](user-guide.md#open-the-router-pane) explains what each screen shows.

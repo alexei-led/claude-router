@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -20,7 +20,7 @@ Box flexDirection="column"
       "  "
     Text color="success"
       "Jev ready · 347 ms"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="1 Now" variant="secondary"
     Text
       " "
@@ -39,7 +39,7 @@ Box flexDirection="column"
     Button key="help" label="?" variant="secondary"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Button key="period-session" label="Session" variant="primary"
     Text
       " "
@@ -60,7 +60,7 @@ Box flexDirection="column"
       " "
     Text dimColor=true
       "  p next"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "this session · your model "
     Text color="#e0708a" weight="semibold"
@@ -68,7 +68,7 @@ Box flexDirection="column"
   Button dimColor=true key="delete-history" label="Delete history"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="success" weight="semibold"
       "−$1.40 (−35%)"
     Text
@@ -77,7 +77,7 @@ Box flexDirection="column"
       "   3 replies so far: one model switch can still move this a lot"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         ""
@@ -87,7 +87,7 @@ Box flexDirection="column"
       "    vs unrouted"
     Text dimColor=true
       "    unrouted"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         "main · 3 replies"
@@ -97,7 +97,7 @@ Box flexDirection="column"
       "         −$0.40"
     Text dimColor=true
       "      ≈$1.50"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text dimColor=true
         "  cheaper models"
@@ -105,7 +105,7 @@ Box flexDirection="column"
       "        "
     Text color="success"
       "         −$0.44"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text dimColor=true
         "  cache rebuilds"
@@ -115,7 +115,7 @@ Box flexDirection="column"
       "         +$0.04"
     Text dimColor=true
       "   9% of the saving"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         "agents · 7"
@@ -127,7 +127,7 @@ Box flexDirection="column"
       "      ≈$2.50"
   Text dimColor=true
     "─────────────────────────────────────────────────────────────"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text weight="semibold"
         "session · API estimate"
@@ -143,7 +143,7 @@ Box flexDirection="column"
     "  3 replies · 1 turn · input 3.3K · cache hit 73% · output 30"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "BY  "
     Button key="group-activity" label="Activity" variant="primary"
@@ -159,7 +159,7 @@ Box flexDirection="column"
       "  g next"
   Text dimColor=true
     "                         replies      cost    vs unrouted   mostly on"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-activity:code" label="▸" plain=true
@@ -176,7 +176,7 @@ Box flexDirection="column"
       "   Sonnet 5.6 · high"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "COST BY HOUR"
     Text dimColor=true
@@ -184,14 +184,14 @@ Box flexDirection="column"
     Button hotkey="c" key="usage-compare" label="What if"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "CACHE WRITES"
     Text dimColor=true
       " · cost of each write beyond a cache read of the same tokens · only new context is normal"
   Text dimColor=true
     "                               replies   tokens     cost"
-  Box
+  Box flexWrap="wrap"
     Text
       "    "
     Box flexShrink=0 width=26
@@ -203,7 +203,7 @@ Box flexDirection="column"
       "    95.0K"
     Text color="warning"
       "   ≈$0.36"
-  Box
+  Box flexWrap="wrap"
     Text
       "    "
     Box flexShrink=0 width=26
@@ -215,7 +215,7 @@ Box flexDirection="column"
       "    90.0K"
     Text color="warning"
       "   ≈$0.34"
-  Box
+  Box flexWrap="wrap"
     Text
       "    "
     Box flexShrink=0 width=26
@@ -233,7 +233,7 @@ Box flexDirection="column"
     " "
   Text dimColor=true
     "                               replies     read      hit   writes"
-  Box
+  Box flexWrap="wrap"
     Text
       "    "
     Box flexShrink=0 width=26
@@ -241,7 +241,7 @@ Box flexDirection="column"
         "Sonnet 5.6"
     Text
       "       2       0%       0%   ≈$0.70"
-  Box
+  Box flexWrap="wrap"
     Text
       "    "
     Box flexShrink=0 width=26
@@ -253,12 +253,12 @@ Box flexDirection="column"
     "  read = cache reads of read + written tokens · hit = replies that read the cache"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "SUBAGENTS"
     Text dimColor=true
       " · this session   subagent routing on"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="#c3e88d"
@@ -281,7 +281,7 @@ Box flexDirection="column"
       " · "
     Text color="#c792ea"
       "Opus 5.6 2"
-  Box
+  Box flexWrap="wrap"
     Text
       "  7 agents"
     Text dimColor=true
@@ -292,7 +292,7 @@ Box flexDirection="column"
       " · "
     Text
       "□ 2 on Claude Code’s pick"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="success" weight="semibold"
@@ -303,14 +303,14 @@ Box flexDirection="column"
       " on 6 routed agents"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text weight="semibold"
       "  ROUTED"
     Text dimColor=true
       " · the router picked the model at spawn"
   Text dimColor=true
     "    type               agents              cost    vs CC"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-subagent:Explore" label="▸" plain=true
@@ -320,7 +320,7 @@ Box flexDirection="column"
       Text
         "Explore"
     Box flexShrink=0 width=12
-      Box
+      Box flexWrap="wrap"
         Text color="#c3e88d"
           "■■■"
     Text
@@ -329,7 +329,7 @@ Box flexDirection="column"
       "   ≈$0.30"
     Text color="success"
       "   −$1.20 ▼"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-subagent:dev-flow:reviewer" label="▸" plain=true
@@ -339,7 +339,7 @@ Box flexDirection="column"
       Text
         "dev-flow:reviewer"
     Box flexShrink=0 width=12
-      Box
+      Box flexWrap="wrap"
         Text color="#c3e88d"
           "■"
         Text color="#f78c6c"
@@ -354,12 +354,12 @@ Box flexDirection="column"
       "   +$0.20 ▲"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text weight="semibold"
       "  NOT ROUTED"
     Text dimColor=true
       " · Claude Code picked the model"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-subagent-pass:workflow" label="▸" plain=true
@@ -369,7 +369,7 @@ Box flexDirection="column"
       Text
         "workflow agent"
     Box flexShrink=0 width=12
-      Box
+      Box flexWrap="wrap"
         Text color="#c792ea"
           "□"
     Text
