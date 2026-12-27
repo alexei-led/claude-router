@@ -1163,6 +1163,13 @@ test('local command output in a prompt reaches neither the classifier nor a hard
   assert.doesNotMatch(sent, /fixture-local-canary/);
 });
 
+test('a keyword typed after local command output still skips the hard consultation', async () => {
+  const { main, warm, calls } = await setup();
+  await warm();
+  await main('t1', `${LOCAL_OUTPUT}maxthink ${PROMPT}`);
+  assert.equal(calls.completions.length, 0);
+});
+
 test('a hard consultation reads no file that only a command’s output names', async () => {
   const { h, main, warm, calls } = await setup({ context: { sendNamedFile: true } });
   h.files.set('/fixture/project/docs/other.md', 'fixture-other-canary');

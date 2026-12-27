@@ -4344,7 +4344,7 @@ async function earlyConsult($, router, e, next, kind) {
     view.phase === 'unavailable' ||
     !consultEnabled(config, 'hard', view.mode) ||
     !userSubmit(e, kind) ||
-    promptKeyword(e.text) ||
+    promptKeyword(userText(e.text)) ||
     router.prompts.has(router.mainTurnId) ||
     router.consultRunning
   )
@@ -6816,9 +6816,9 @@ async function sendPing($, router, warm) {
 
 // A ping changes one thing routing knows: the lifetime of part of the cache the last request used has started again.
 // The next main step applies it to the loop it loads, since a `$.state.get` beside the running tool may read an older
-// moment. The state holds one prefix and one time, so only the renewed part is kept: in the minute the rest still
-// lives, Router counts less warm cache than there is, never more. Only the pinged model's state is renewed: a
-// substituted reply leaves none for the model that served it, and another model's cache was not read.
+// moment. The state holds one prefix and one time, so only the renewed part counts as warm: while the rest still
+// lives, Router counts less warm cache than there is, never more. `restAt` keeps when the rest's lifetime began, for
+// the cash cap. Only the pinged model's state is renewed: a substituted reply leaves none for the model that served it, and another model's cache was not read.
 function renewedLoop(router, cfg, loop) {
   const states = Object.entries(loop.models ?? {});
   const newest = Math.max(...states.map(([, state]) => state.lastAt));
