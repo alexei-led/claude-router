@@ -7,6 +7,7 @@ import {
   readTrace,
   storedBytes,
   storedTrace,
+  TRACE_BUDGET_BYTES,
   TRACE_PREFIX,
   TRACE_RETAIN_MS,
   TRACE_SESSION_BYTES,
@@ -842,4 +843,27 @@ test('an unreadable record stays as it is, and the session records its new event
   await turn(fresh);
   assert.equal(ends(aside(fresh)), 1);
   assert.ok(aside(fresh).incomplete.includes('resume'));
+});
+
+test('an unreadable record still counts against the trace budget, so another record is evicted for it', async () => {
+  const main = `${TRACE_PREFIX}s1`;
+  const other = `${TRACE_PREFIX}other`;
+  const padding = 'x'.repeat(TRACE_BUDGET_BYTES * 0.6);
+  const stored = (updatedAt, events) => ({ version: 3, startedAt: updatedAt, updatedAt, events, padding });
+  // The oldest record, and one past retention.
+  for (const age of [2000, TRACE_RETAIN_MS + 1000]) {
+    const unreadable = stored(Date.now() - age, [{ type: 'from-a-newer-version' }]);
+    const h = setup(
+      {},
+      new Map([
+        [main, unreadable],
+        [other, stored(Date.now() - 1000, [])],
+      ]),
+    );
+    await begin(h);
+    await turn(h);
+    assert.deepEqual(h.preferences.get(main), unreadable);
+    assert.equal(h.preferences.has(other), false);
+    assert.equal(ends(readTrace(h.preferences.get(`${main}:aside`))), 1);
+  }
 });
