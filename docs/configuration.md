@@ -313,7 +313,7 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 
 A tool that runs longer than the cache lifetime (5 minutes, or 1 hour on a Claude plan) lets the cached context expire, so the next request writes it again. With `keepWarm: "on"`, the default, Router sends one `$.model.fork` a minute before the lifetime ends, and again each lifetime, while a tool of the main conversation runs.
 
-The saving is partial. A fork does not carry the reply that called the tool and marks no cache on its last message, so it reads, and renews, only up to an earlier cache mark. That is about what the last request read from the cache. What that request added is sent again uncached, and the next request still writes it, along with the reply and the tool's result. In one live measurement the next request read 53,589 tokens and wrote 14,691 after a ping, against 12,159 and 56,189 without one.
+The saving is partial. A fork does not carry the reply that called the tool and marks no cache on its last message, so it reads, and renews, only up to an earlier cache mark. That is about what the last request read from the cache. What that request added is sent again uncached, and the next request still writes it, along with the reply and the tool's result. In one live measurement the next request read 58,961 tokens and wrote 7,630 after a ping, against 12,159 and 54,298 without one.
 
 | Question | Answer |
 | --- | --- |

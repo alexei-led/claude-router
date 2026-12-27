@@ -82,7 +82,7 @@ import {
   recordConsult,
   recordConsultAttempt,
 } from '../lib/consultant.mjs';
-import { cachePolicy, nextContextTokens, reportedUsage } from '../lib/cost.mjs';
+import { cacheKey, cachePolicy, nextContextTokens, reportedUsage } from '../lib/cost.mjs';
 import { billingOf, planLimits } from '../lib/costs.mjs';
 import {
   addTurnRow,
@@ -453,7 +453,7 @@ function createRouter(options) {
     // A dialog may be waiting for the person: no ping until a long tool starts or the question is answered.
     asking: false,
     // When a ping last restarted a cache lifetime and for how many tokens, until a reply says so itself.
-    renewed: /** @type {{ at: number, tokens: number } | null} */ (null),
+    renewed: /** @type {{ at: number, tokens: number, model: string } | null} */ (null),
     // The model hold that a turn's failed retry renewed, until a model answers (undoRenewedHold).
     renewedHold:
       /** @type {{turnId:string, key:string, was:import('../lib/failover.mjs').Hold, since:number} | null} */ (null),
@@ -6738,7 +6738,7 @@ async function sendPing($, router, warm) {
       const read = Math.min(result.usage.cache_read_input_tokens, warm.usage.cache_read_input_tokens);
       warm.ping = { read, usd };
       warm.at = at;
-      if (router.warm === warm) router.renewed = { at, tokens: read };
+      if (router.warm === warm) router.renewed = { at, tokens: read, model: warm.usage.model };
     }
     await recordPing($, router, warm, { at, usd, failure });
   } finally {
@@ -6751,23 +6751,22 @@ async function sendPing($, router, warm) {
 // A ping changes one thing routing knows: the lifetime of part of the cache the last request used has started again.
 // The next main step applies it to the loop it loads, since a `$.state.get` beside the running tool may read an older
 // moment. The state holds one prefix and one time, so only the renewed part is kept: in the minute the rest still
-// lives, Router counts less warm cache than there is, never more.
+// lives, Router counts less warm cache than there is, never more. Only the pinged model's state is renewed: a
+// substituted reply leaves none for the model that served it, and another model's cache was not read.
 function renewedLoop(router, cfg, loop) {
   const states = Object.entries(loop.models ?? {});
   const newest = Math.max(...states.map(([, state]) => state.lastAt));
   const { renewed } = router;
   if (!(renewed && newest < renewed.at)) return loop;
+  // A key is the model's, with `@effort` where efforts do not share a cache.
+  const id = cacheKey(cfg, renewed.model);
+  const [pinged] = states.filter(([name]) => name.split('@')[0] === id).sort(([, a], [, b]) => b.lastAt - a.lastAt);
+  if (!pinged) return loop;
   // A replay of the trace cannot see the ping.
   traceGap(router, cfg.routingEngine);
-  const models = Object.fromEntries(
-    states.map(([key, state]) => [
-      key,
-      state.lastAt === newest
-        ? { ...state, lastAt: renewed.at, prefixTokens: Math.min(state.prefixTokens, renewed.tokens) }
-        : state,
-    ]),
-  );
-  return { ...loop, models };
+  const [key, warm] = pinged;
+  const prefixTokens = Math.min(warm.prefixTokens, renewed.tokens);
+  return { ...loop, models: { ...loop.models, [key]: { ...warm, lastAt: renewed.at, prefixTokens } } };
 }
 
 async function recordPing($, router, warm, { at, usd, failure }) {

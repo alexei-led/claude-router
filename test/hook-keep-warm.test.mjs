@@ -87,6 +87,20 @@ test('a long tool keeps the cache warm once per lifetime, at a cost Router recor
   assert.match(texts(await h.render()).join('\n'), /keep-warm/i);
 });
 
+test('a ping after a substituted reply renews no other model’s cache', async (t) => {
+  const { h, fire } = await replied(t);
+  t.mock.timers.tick(3 * MINUTE);
+  const substituted = { model: 'claude-sonnet-5-6', ...PREFIX, output_tokens: 500 };
+  const next = { ...step, turnId: 't1', index: 1, messageCount: 3 };
+  await drain(h.step(next, { stopReason: 'tool_use', usage: substituted }));
+  await during(h, async () => {
+    assert.equal(await fire(), true);
+    return { result: 'done' };
+  });
+  await drain(h.step({ ...next, index: 2, messageCount: 5 }, { stopReason: 'tool_use', usage: null }));
+  assert.equal(lastAt(h), START);
+});
+
 test('a tool that starts while its reply still streams is kept warm', async (t) => {
   const tool = Promise.withResolvers();
   let running;
