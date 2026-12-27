@@ -5,6 +5,7 @@
 ### Fixes
 
 - A narrow pane, such as one docked beside the transcript in a 120-column terminal, no longer breaks words in the middle: the header, the tabs, buttons and costs move to the next line whole, and the Usage tables put figures under their labels where they do not fit side by side.
+- A narrow band still says that a file was sent for a subagent, instead of dropping the note.
 
 ## 2.4.0 (2026-12-27)
 
