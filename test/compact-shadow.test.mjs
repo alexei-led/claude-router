@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compactProposal, compactSummary, readCompact } from '../lib/compact-shadow.mjs';
-import { readDecisions } from '../lib/decisions.mjs';
+import { DEFAULTS } from '../lib/config.mjs';
+import { decisionRow, readDecisions } from '../lib/decisions.mjs';
+import { nativeFacts } from '../lib/route.mjs';
 
 const model = (id, k) => ({ id, input: 5 * k, cacheRead: 0.5 * k, output: 25 * k });
 const config = {
@@ -51,4 +53,20 @@ test('a row keeps only known compaction fields, and rows without them still read
   assert.deepEqual(read({ code: 'mid-turn', ctx: 5, note: 'text', usd: 'x' }).compact, { code: 'mid-turn', ctx: 5 });
   assert.equal(readCompact(null), null);
   assert.equal(compactSummary([row]), null);
+});
+
+test('a check the consultant already advised on still marks the row as failing', () => {
+  const run = (id) => [
+    { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'npm test' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Exit code 1\nboom', is_error: true }] },
+  ];
+  const edit = [{ role: 'assistant', content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: {} }] }];
+  const messages = [{ role: 'user', content: 'Fix the tests.' }, ...run('a'), ...edit, ...run('b')];
+  const facts = nativeFacts(
+    { context: DEFAULTS.context, policy: DEFAULTS.policy },
+    { advisedFailures: ['b'] },
+    { messages },
+  );
+  assert.equal(facts.failure, null);
+  assert.equal(decisionRow({ kind: 'start', turnId: 't1', facts }).stuck, true);
 });

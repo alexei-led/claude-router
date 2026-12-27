@@ -3531,7 +3531,8 @@ function paneSnapshot(router, view) {
 
 // Publish usage only after the reply wins its versioned write. On a conflict,
 // saveReply can still show a current Auto reply without touching the winning loop.
-async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, request, response, nativeModel }) {
+async function observeRouted($, router, next, step) {
+  const { turnId, cfg, loop, loopVersion, request, sentAt, response, nativeModel } = step;
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
   const ttl = await cacheTtlOf($);
@@ -3595,7 +3596,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     router.agentClears.clear();
     await updateView($, router, { holds: await holdsAfter($, router, observed.held) }).catch(() => {});
   }
-  weighCompaction(router, cfg, loop, { turnId, request, usage: response.usage, ttl: compared?.ttl, at });
+  weighCompaction(router, cfg, loop, { turnId, request, usage: response.usage, ttl: compared?.ttl, at: sentAt });
   // A substituted reply is not the tier's: the strip and trend must not count it as one.
   const tier = isSameModel(request.model, response.usage?.model) ? loop.decision.tier : null;
   observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId });
@@ -6954,6 +6955,8 @@ async function* sendRouted($, router, e, next, step) {
   const withheld = probation ? /** @type {unknown[]} */ ([]) : null;
   rememberDispatch(router, e.turnId, loop.decision.route ? request : null);
   const ids = consultBatchIds(router, cfg);
+  // Kept for the compaction shadow: a cache is warm or cold when the request leaves, not when its reply arrives.
+  let sentAt = Date.now();
   let response = yield* sendMain($, router, request, next, cfg, withheld, ids);
   const unanswered = response?.stopReason === null && response.usage === null;
   if (probation && unanswered && !next.signal.aborted && (await $.session.id()) === sessionId) {
@@ -6978,6 +6981,7 @@ async function* sendRouted($, router, e, next, step) {
         rememberDispatch(router, e.turnId, request);
         const published = announceStandIn($, router, e, { ...retry, decision: loop.decision });
         ids?.clear();
+        sentAt = Date.now();
         response = yield* sendMain($, router, request, next, cfg, null, ids);
         await published;
       }
@@ -6987,7 +6991,8 @@ async function* sendRouted($, router, e, next, step) {
   if (withheld?.length) yield* withheld.splice(0);
   if (!next.signal.aborted && (await $.session.id()) === sessionId) {
     rememberServedEffort(router, e.turnId, request, response);
-    await observeRouted($, router, next, { turnId: e.turnId, cfg, loop, loopVersion, request, response, nativeModel });
+    const sent = { turnId: e.turnId, cfg, loop, loopVersion, request, sentAt, response, nativeModel };
+    await observeRouted($, router, next, sent);
     observeConsultBatch(router, cfg, sessionId, nativeModel, request, response, loop, ids, next.mainSerial);
   }
   // A traced request stopped before its reply is recorded as unanswered when the turn is written (settleTrace). One

@@ -245,6 +245,35 @@ test('a held move writes the mass it compared and the bar, and /router decisions
   assert.match(listed.text, new RegExp(`\\(downgrade-pending 60% vs bar ${Math.round(held.bar * 100)}%\\)`));
 });
 
+test('a switch weighs the caches as they were when its request left, however slow the reply', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
+  const records = [];
+  for (const replyMs of [0, 120_000]) {
+    const h = harness(JEV_KEY);
+    answering(h, jevResponse('low', { micro: 0, low: 0.95, medium: 0, high: 0.05, uncertain: 0 }, 0.2));
+    await h.event('session.start', { cwd: '/fixture' });
+    const big = (request, ms) => () => {
+      t.mock.timers.tick(ms);
+      return {
+        usage: {
+          model: request.model,
+          input_tokens: 100,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 300_000,
+          output_tokens: 10,
+        },
+      };
+    };
+    await turn(h, 't1', 'Rename one variable.', 'composer', { response: (r) => big(r, 0)() });
+    t.mock.timers.tick(180_000);
+    answering(h, HIGH);
+    const messages = [user('Rename one variable.'), assistant('done'), user('Design the cache.')];
+    await turn(h, 't2', 'Design the cache.', 'composer', { messages, response: (r) => big(r, replyMs)() });
+    records.push(decisions(h).rows.filter((row) => row.kind === 'start')[1].compact);
+  }
+  assert.deepEqual(records[1], records[0]);
+});
+
 test('a switch records what compacting first would have done beside what it wrote, and changes nothing', async () => {
   const h = harness(JEV_KEY);
   answering(h, jevResponse('low', { micro: 0, low: 0.95, medium: 0, high: 0.05, uncertain: 0 }, 0.2));
