@@ -12,11 +12,15 @@ const ANSWER = jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce');
 const PROXY = 'http://127.0.0.1:8080';
 
 // Sonnet's slot holds a Codex model on its own plan account, the cheaper of two adequate plan routes.
-async function session(t, { base = PROXY, status = 200, routingEngine = 'auto', version = QUOTA_FROM } = {}) {
+async function session(
+  t,
+  { base = PROXY, status = 200, routingEngine = 'auto', version = QUOTA_FROM, models, policy } = {},
+) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T12:00:00Z') });
   const h = shadowHarness({
     routingEngine,
-    models: {
+    ...(policy ? { policy } : {}),
+    models: models ?? {
       haiku: { capability: { medium: 2 } },
       sonnet: { id: 'gpt-work', account: 'codex-work', capability: { medium: 2 }, input: 0.01, output: 0.05 },
       opus: { capability: {} },
@@ -92,4 +96,29 @@ test('the token is not sent off loopback, for the table engine, or where a redir
   assert.deepEqual((await session(t, { base: 'https://proxy.example.com' })).reads, []);
   t.mock.timers.reset();
   assert.deepEqual((await session(t, { routingEngine: 'table' })).reads, []);
+});
+
+test('the move onto credits names the proxy account near its limit, not the Claude plan', async (t) => {
+  // The first turn runs on the Codex plan before the proxy reports anything.
+  const { h, reply } = await session(t, {
+    status: 404,
+    policy: { minDwellRequests: 0, reviewEveryRequests: 0 },
+    models: {
+      sonnet: { id: 'gpt-work', account: 'codex-work', capability: { medium: 2 }, input: 0.01, output: 0.05 },
+      haiku: { capability: { medium: 2 }, billing: 'credits' },
+      opus: { capability: {} },
+      fable: { capability: {} },
+    },
+  });
+  assert.equal(h.requests.at(-1).model, 'gpt-work');
+  reply.status = 200;
+  t.mock.timers.tick(60_000);
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('turn.start', { turnId: 'next', text: 'One edit.' });
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.requests.at(-1).model, 'claude-haiku-5-5');
+  assert.deepEqual(
+    h.toasts.filter((toast) => /credits/.test(toast)),
+    ['Balanced Auto is using credits to conserve plan quota on codex-work (at least 85% used).'],
+  );
 });

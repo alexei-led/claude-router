@@ -256,3 +256,64 @@ test('a held below-demand upgrade leaves the stronger effort pending in adaptive
   assert.deepEqual(result.move.route, { model: 'opus', effort: 'low' });
   assert.equal(result.state.routedDemand, 1);
 });
+
+test('an episode return never goes to another account near its limit', () => {
+  const input = fixture();
+  const models = { ...input.config.models, sonnet: { ...input.config.models.sonnet, account: 'second' } };
+  const returned = (planPressure) =>
+    proposeAutoRoute({ ...input, config: { ...input.config, models }, facts: { ...input.facts, planPressure } }).move
+      .route.model;
+  assert.equal(returned(false), 'sonnet');
+  assert.equal(returned(['second']), 'opus');
+  // Both on one account: the cheaper model is how that account is spared.
+  assert.equal(
+    proposeAutoRoute({ ...input, facts: { ...input.facts, planPressure: ['plan'] } }).move.route.model,
+    'sonnet',
+  );
+});
+
+test('only pressure on the running account stops the effort step', () => {
+  const cfg = loadConfig({
+    userFile: {
+      routingEngine: 'auto',
+      autoPolicy: 'episode',
+      models: {
+        haiku: { capability: {} },
+        fable: { capability: {} },
+        sonnet: { capability: { low: 1, high: 2, xhigh: 2.5 } },
+        opus: { capability: { xhigh: 3 } },
+      },
+      policy: { upgradeVotes: 1 },
+      cache: { mode: 'disabled' },
+    },
+  });
+  const loop = reply(cfg, { requests: 0, models: {}, resolutions: {} }, home, 'startup', 1);
+  const reason = (planPressure) =>
+    proposeAutoRoute({
+      config: cfg,
+      incumbent: home,
+      now: T0 + 100,
+      mode: 'balanced',
+      activity: 'code',
+      advice: {
+        ...advice('high', { high: 1 }),
+        activity: { choice: 'code', probabilities: { code: 1 } },
+        phase: { choice: 'produce', probabilities: { produce: 1 } },
+      },
+      state: { ...initialAutoState({ demand: 1 }), turn: 3 },
+      contextKnown: true,
+      loop,
+      facts: {
+        ...loop,
+        historyMeasured: true,
+        contextTokens: 1000,
+        dwellAllowed: true,
+        downAllowed: true,
+        planPressure,
+      },
+    }).move.reason;
+  assert.equal(reason(false), 'effort-step');
+  assert.equal(reason(['codex-work']), 'effort-step');
+  assert.notEqual(reason(['plan']), 'effort-step');
+  assert.notEqual(reason(true), 'effort-step');
+});

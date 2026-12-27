@@ -2212,6 +2212,34 @@ test('a plan account near its limit gives way to another plan, then to credits',
   assert.deepEqual(run('near', ['plan', 'second'], 'quality'), ['near', 'prefer-plan']);
 });
 
+test('pressure never buys credits over an adequate plan, or moves a route on a clear account', () =>
+  // [ratings of the near plan, the clear plan and credits, the running route, the choice]
+  eachRow(
+    [
+      [[3, 2, 3], 'near', ['clear', 'plan-pressure']],
+      [[2.5, 2, 3], 'near', ['clear', 'plan-pressure']],
+      [[3, 2, 3], 'clear', ['clear', 'prefer-plan']],
+      // The running route cannot meet the demand, but its account is clear: the usual votes move it.
+      [[2, 1, 2], 'clear', ['credit', null]],
+    ],
+    ([ratings, incumbent]) => `ratings ${ratings.join('/')}, running ${incumbent}`,
+    ([[near, clear, credit], incumbent, expected]) => {
+      const cfg = config({
+        near: model(near, 1),
+        clear: model(clear, 2, { account: 'second' }),
+        credit: model(credit, 3, { billing: 'credits' }),
+      });
+      const candidates = assessCandidates({ config: cfg, incumbent: route(incumbent), facts: facts(), now: T0 });
+      const { route: chosen, reason } = selectTarget({
+        candidates,
+        demand: 2,
+        mode: 'balanced',
+        planPressure: ['plan'],
+      });
+      assert.deepEqual([chosen.model, reason], expected);
+    },
+  ));
+
 test('quality headroom does not keep a plan near its limit, or spend credits to replace it', () => {
   const pick = (credit) => {
     const cfg = config({
