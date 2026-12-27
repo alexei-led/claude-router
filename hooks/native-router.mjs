@@ -32,6 +32,7 @@ import { cacheLossOf } from '../lib/cache-loss.mjs';
 import { emptyLearned, mergeLearned, readLearned, storedLearned } from '../lib/cache-model.mjs';
 import { ClassifierClient } from '../lib/classifier-client.mjs';
 import { classifierDestination, resolveCredentials } from '../lib/classifier-contract.mjs';
+import { compactProposal } from '../lib/compact-shadow.mjs';
 import {
   ACTIVITY_MODES,
   activeClassifier,
@@ -80,7 +81,7 @@ import {
   recordConsult,
   recordConsultAttempt,
 } from '../lib/consultant.mjs';
-import { nextContextTokens, reportedUsage } from '../lib/cost.mjs';
+import { cachePolicy, nextContextTokens, reportedUsage } from '../lib/cost.mjs';
 import { billingOf, planLimits, planPressure } from '../lib/costs.mjs';
 import {
   addTurnRow,
@@ -238,6 +239,7 @@ import {
   continueRoute,
   economicConfig,
   emptyLoop,
+  HISTORY_SHRINK,
   hasRoutedDecision,
   historyCompatible,
   invalidateChangedRouteCheckpoint,
@@ -3593,6 +3595,7 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
     router.agentClears.clear();
     await updateView($, router, { holds: await holdsAfter($, router, observed.held) }).catch(() => {});
   }
+  weighCompaction(router, cfg, loop, { turnId, request, usage: response.usage, ttl: compared?.ttl, at });
   // A substituted reply is not the tier's: the strip and trend must not count it as one.
   const tier = isSameModel(request.model, response.usage?.model) ? loop.decision.tier : null;
   observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId });
@@ -3639,6 +3642,49 @@ async function observeRouted($, router, next, { turnId, cfg, loop, loopVersion, 
           })
         : null,
     });
+}
+
+// Compaction shadow (compact-shadow.mjs): when this reply is the first after Router moved the main thread to another
+// model, the turn's row of that switch records what compacting first would have cost and what the switch wrote. It
+// only records: nothing compacts and no route changes. `loop` is as it was before the reply.
+function weighCompaction(router, cfg, loop, { turnId, request, usage, ttl, at }) {
+  const last = loop.lastRequest;
+  if (!last || !usage || isSameModel(request.model, last.model) || !isSameModel(request.model, usage.model)) return;
+  const written = [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens];
+  if (!written.every((n) => Number.isSafeInteger(n) && n >= 0)) return;
+  const [input, creation, read] = written;
+  // A shorter prompt is a history compacted or rewound since the last reply: there was no full context to carry over.
+  if (input + creation + read < last.tokens * HISTORY_SHRINK) return;
+  const rows = router.turnDecisions.get(turnId) ?? [];
+  const onModel = (row) =>
+    typeof row.route === 'string' && isSameModel(request.model, row.route.slice(0, row.route.lastIndexOf('@')));
+  const choices = rows.filter((row) => ['start', 'review', 'observed'].includes(row.kind));
+  // The switch is the first of the latest rows that name the new model.
+  const chosen = choices[choices.findLastIndex((row) => !onModel(row)) + 1];
+  // A pin is the user's move, not Router's.
+  if (!chosen || chosen.pinned) return;
+  const proposal = compactProposal({
+    config: cfg,
+    from: { id: last.model, effort: last.effort },
+    to: { id: usage.model, effort: request.effort ?? null },
+    tokens: last.tokens + last.outputTokens,
+    states: loop.models,
+    requests: loop.requests,
+    learned: router.learned,
+    at,
+    ttl,
+    horizon: cfg.policy.downgradeHorizonTurns,
+    turnStart: request.index === 0,
+    // A held model cannot write a summary of its own conversation.
+    failing: chosen.stuck === true || chosen.reason === 'model-held',
+  });
+  // An automatic cache reports no write: the input it missed is what it now holds.
+  const automatic = cachePolicy(cfg, usage.model).mode === 'automatic';
+  const compact = { ...proposal, wrote: automatic ? input + creation : creation };
+  router.turnDecisions.set(
+    turnId,
+    rows.map((row) => (row === chosen ? { ...row, compact } : row)),
+  );
 }
 
 // observeResponse, and the reply added to what the router has learned about its model's cache. Synchronous, so no reply is lost between

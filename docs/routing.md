@@ -213,6 +213,16 @@ A pinned turn does not move. The next turn starts from the route the last turn e
 
 The [consultant](architecture.md#when-router-asks) can replace a move to a stronger model with advice. It runs only at an eligible prompt or repeated-failure boundary, not on a background review.
 
+## Compacting before a switch (shadow)
+
+When Router moves the main conversation to another model, it works out whether compacting on the current model first would have been cheaper. It only records this: it never compacts, and no route changes because of it. The row of the switch in `/router decisions` shows the verdict, and `/router report` counts them beside the predicted and actual cache write of the switch.
+
+Both sides are priced over `policy.downgradeHorizonTurns` requests. Switching with the full context writes what the new model does not already hold, then reads it. Compacting first pays one summary request on the current model (a cache read, or a write when its cache is cold) and its output, then writes and reads the smaller context. The summary (about 4,500 output tokens), the compacted size (about 37,000) and the added time (about 44 s median, 66 s p90) are medians over 305 compactions, kept in `lib/compact-shadow.mjs`.
+
+It says "would compact" only when the context is at least 150,000 tokens, the switch is at the start of a turn, no check is failing repeatedly and the current model is not held, and the saving is at least a quarter of what the full switch costs. Otherwise it names the first condition that failed: `unpriced`, `small-context`, `mid-turn`, `failing` or `no-clear-saving`. Decisions and constraints that a summary loses are not priced.
+
+A version that compacts would have to hold the switch until after `turn.complete`, because Claude Code refuses `$.session.compact` during a turn.
+
 ## Why these defaults
 
 The numbers come from Anthropic's system cards and from a replay of one developer's sessions at list prices. They do not measure this router's answer quality or your bill.
