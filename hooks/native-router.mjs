@@ -188,6 +188,7 @@ import {
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
   absorbedKeys,
+  activeSessions,
   archiveKey,
   archiveValue,
   deadKeys,
@@ -1150,7 +1151,22 @@ async function savedMode($, router) {
   if (saved !== 'manual' && saved !== 'auto') return null;
   router.modes.set(sessionId, saved);
   router.storedModes.set(sessionId, saved);
+  claimChoice($, `${MODE_PREFIX}${sessionId}`, saved, () => router.modes.get(sessionId) === saved);
   return saved;
+}
+
+// A saved choice a session reads is written again as the newest key, so a start's pruning, which lists the oldest keys
+// and deletes them later, does not take it from a resumed session. From a timer, as a draw reads choices too. A key gone
+// meanwhile comes back only while `inUse`: the person may have cleared it.
+function claimChoice($, key, saved, inUse) {
+  $.clock.after(0, async () => {
+    try {
+      const value = (await $.store.get(key)) ?? (inUse() ? saved : undefined);
+      if (value === undefined) return;
+      await $.store.delete(key);
+      await $.store.set(key, value);
+    } catch {}
+  });
 }
 
 // A store that cannot be read gives `fallback`, as no saved mode does: one failed read never turns routing off.
@@ -1211,6 +1227,8 @@ async function routingModeOf($, router) {
   if (!router.routingModes.has(sessionId)) {
     const saved = await $.store.get(`${ROUTING_MODE_PREFIX}${sessionId}`).catch(() => null);
     router.routingModes.set(sessionId, ROUTING_MODES.includes(saved) ? saved : null);
+    if (ROUTING_MODES.includes(saved))
+      claimChoice($, `${ROUTING_MODE_PREFIX}${sessionId}`, saved, () => router.routingModes.get(sessionId) === saved);
   }
   const routingMode = resolveRoutingMode({ ...active, session: router.routingModes.get(sessionId) });
   return routingMode.source === 'setup' ? { ...routingMode, setup: setup.name } : routingMode;
@@ -1426,6 +1444,7 @@ async function chosenSetup($, router) {
   }
   const use = { sessionId, name: typeof name === 'string' ? name : null };
   Object.assign(router, { setupUse: use });
+  if (use.name) claimChoice($, `${SETUP_USE_PREFIX}${sessionId}`, use.name, () => router.setupUse?.name === use.name);
   return use;
 }
 
@@ -1637,7 +1656,9 @@ function foldLater($, router, chunks, sessionId, resets = router.statsResets, do
         endFold($, router, sessionId);
         return;
       }
-      if (chunk.drop) {
+      if (chunk.stillDead) {
+        for (const key of chunk.drop) if (await chunk.stillDead(key)) await deleteUnless($, [key]);
+      } else if (chunk.drop) {
         const changed =
           chunk.held && ((current, key) => JSON.stringify(current) !== JSON.stringify(chunk.held.get(key)));
         for (const key of await deleteUnless($, chunk.drop, changed)) done.add(key);
@@ -1869,10 +1890,15 @@ async function refreshAfterStart($, router) {
   // One fold chain per process: the lease names a session, and two chains of one session would both pass it.
   if ((await $.session.id()) !== sessionId || router.folding) return;
   const keys = await $.store.keys();
-  const dead = [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX].flatMap((prefix) =>
-    deadKeys(keys, { modePrefix: prefix, ownMode: `${prefix}${sessionId}` }),
-  );
-  const chunks = foldChunks(read, { sessionId, now: Date.now(), dead });
+  const usage = read.find((one) => one.kind === 'usage')?.entries ?? [];
+  const active = activeSessions(usage, { prefix: LEDGERS.usage.prefix, read: LEDGERS.usage.read, now: Date.now() });
+  const deadIn = (listing, current) =>
+    [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX].flatMap((prefix) =>
+      deadKeys(listing, { modePrefix: prefix, ownMode: `${prefix}${current}`, active }),
+    );
+  // Listed again at each delete: a session resumed since has moved its keys to the newest (claimChoice).
+  const stillDead = async (key) => deadIn(await $.store.keys(), await $.session.id()).includes(key);
+  const chunks = foldChunks(read, { sessionId, now: Date.now(), dead: deadIn(keys, sessionId), stillDead });
   if (!chunks.length || router.folding) return;
   // biome-ignore lint/nursery/useAtomicUpdates: read and set with no await between, so no other chain starts in between
   router.folding = true;

@@ -382,11 +382,13 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 
 `$.store` is one JSON file for all sessions of the plugin.
 
+A session that reads one of the three per-session choices writes it again as the newest key, and a start's pruning lists the keys again before each delete, so a resume during the pruning keeps them.
+
 | Key | Content | Lifetime |
 | --- | --- | --- |
-| `mode:<session>` | Routing on or off | The newest 100 stay |
-| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; the newest 100 stay |
-| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; the newest 100 stay |
+| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a reply today or yesterday |
+| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; else as `mode:` |
+| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; else as `mode:` |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |
 | `holds/<account>` | An account hold | Until an answer, a release or a newer hold |

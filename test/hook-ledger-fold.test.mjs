@@ -449,6 +449,43 @@ test('a session start deletes all but the newest session modes in the background
   assert.equal(preferences.get('routing-mode:s1'), 'quality');
 });
 
+// Saved choices of 105 sessions of each kind, `old0` the oldest.
+const choices = () =>
+  [
+    ['mode:', 'manual'],
+    ['routing-mode:', 'cost'],
+    ['setup-use:', 'cheap'],
+  ].flatMap(([prefix, value]) => Array.from({ length: 105 }, (_, i) => [`${prefix}old${i}`, value]));
+const WITH_SETUP = JSON.stringify({ setups: { cheap: { mode: 'cost' } } });
+const chosenOf = (preferences, id) =>
+  ['mode:', 'routing-mode:', 'setup-use:'].map((prefix) => preferences.get(`${prefix}${id}`));
+
+test('a session resumed while another start prunes keeps its saved choices', async () => {
+  const preferences = new Map(choices());
+  const pruning = harness(JEV_KEY, preferences);
+  pruning.files.set(CONFIG, WITH_SETUP);
+  const timers = heldTimers(pruning);
+  await pruning.event('session.start', { cwd: '/fixture' });
+  // The start has listed what to delete; the deletes wait.
+  await timers.later.shift()();
+  const resumed = harness(JEV_KEY, preferences);
+  resumed.files.set(CONFIG, WITH_SETUP);
+  resumed.clear('old0');
+  await resumed.event('session.start', { cwd: '/fixture' });
+  await timers.runAll();
+  assert.deepEqual(chosenOf(preferences, 'old0'), ['manual', 'cost', 'cheap']);
+  assert.deepEqual(chosenOf(preferences, 'old1'), [undefined, undefined, undefined]);
+});
+
+test('a start leaves the saved choices of a session that replied today, however old', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const preferences = new Map([...choices(), [`${USAGE}old0`, settled('2026-11-25')]]);
+  const h = harness(JEV_KEY, preferences);
+  await h.event('session.start', { cwd: '/fixture' });
+  assert.deepEqual(chosenOf(preferences, 'old0'), ['manual', 'cost', 'cheap']);
+  assert.deepEqual(chosenOf(preferences, 'old1'), [undefined, undefined, undefined]);
+});
+
 test('Delete history answers the press before the records are deleted, and stops a fold', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const preferences = new Map(others(FOLD_MIN + 12));
