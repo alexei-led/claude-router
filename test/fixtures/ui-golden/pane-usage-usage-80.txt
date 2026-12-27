@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -20,7 +20,7 @@ Box flexDirection="column"
       "  "
     Text color="success"
       "Jev ready · 347 ms"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="1 Now" variant="secondary"
     Text
       " "
@@ -39,7 +39,7 @@ Box flexDirection="column"
     Button key="help" label="?" variant="secondary"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Button key="period-session" label="Session" variant="primary"
     Text
       " "
@@ -60,7 +60,7 @@ Box flexDirection="column"
       " "
     Text dimColor=true
       "  p next"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "this session · your model "
     Text color="#e0708a" weight="semibold"
@@ -68,14 +68,14 @@ Box flexDirection="column"
   Button dimColor=true key="delete-history" label="Delete history"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="success" weight="semibold"
       "−$5.70 (−50%)"
     Text
       " vs unrouted"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         ""
@@ -85,7 +85,7 @@ Box flexDirection="column"
       "    vs unrouted"
     Text dimColor=true
       "    unrouted"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         "main · 20 replies"
@@ -95,7 +95,7 @@ Box flexDirection="column"
       "         −$4.70"
     Text dimColor=true
       "      ≈$9.00"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text dimColor=true
         "  cheaper models"
@@ -103,7 +103,7 @@ Box flexDirection="column"
       "        "
     Text color="success"
       "         −$4.92"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text dimColor=true
         "  cache rebuilds"
@@ -113,7 +113,7 @@ Box flexDirection="column"
       "         +$0.22"
     Text dimColor=true
       "   4% of the saving"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         "agents · 7"
@@ -125,7 +125,7 @@ Box flexDirection="column"
       "      ≈$2.50"
   Text dimColor=true
     "─────────────────────────────────────────────────────────────"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text weight="semibold"
         "session · API estimate"
@@ -141,7 +141,7 @@ Box flexDirection="column"
     "  20 replies · 10 turns · input 22.0K · cache hit 73% · output 200"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "BY  "
     Button key="group-activity" label="Activity" variant="primary"
@@ -157,7 +157,7 @@ Box flexDirection="column"
       "  g next"
   Text dimColor=true
     "                         replies      cost    vs unrouted   mostly on"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-activity:code" label="▸" plain=true
@@ -172,7 +172,7 @@ Box flexDirection="column"
       "         −$1.20"
     Text dimColor=true
       "   Sonnet 5.6 · high"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-activity:explore" label="▸" plain=true
@@ -189,7 +189,7 @@ Box flexDirection="column"
       "   Haiku 5.5 · high"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "COST BY HOUR "
     Text color="suggestion"
@@ -199,12 +199,12 @@ Box flexDirection="column"
     Button hotkey="c" key="usage-compare" label="What if"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "WORTH A LOOK"
     Text dimColor=true
       " · from the numbers; answer quality is not measured"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="#d77757" italic=true
@@ -220,12 +220,12 @@ Box flexDirection="column"
     Button key="insight-cost" label="Routes"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "SUBAGENTS"
     Text dimColor=true
       " · this session   subagent routing on"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="#c3e88d"
@@ -248,7 +248,7 @@ Box flexDirection="column"
       " · "
     Text color="#c792ea"
       "Opus 5.6 2"
-  Box
+  Box flexWrap="wrap"
     Text
       "  7 agents"
     Text dimColor=true
@@ -259,7 +259,7 @@ Box flexDirection="column"
       " · "
     Text
       "□ 2 on Claude Code’s pick"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="success" weight="semibold"
@@ -270,14 +270,14 @@ Box flexDirection="column"
       " on 6 routed agents"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text weight="semibold"
       "  ROUTED"
     Text dimColor=true
       " · the router picked the model at spawn"
   Text dimColor=true
     "    type               agents              cost    vs CC"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-subagent:Explore" label="▸" plain=true
@@ -287,7 +287,7 @@ Box flexDirection="column"
       Text
         "Explore"
     Box flexShrink=0 width=12
-      Box
+      Box flexWrap="wrap"
         Text color="#c3e88d"
           "■■■"
     Text
@@ -296,7 +296,7 @@ Box flexDirection="column"
       "   ≈$0.30"
     Text color="success"
       "   −$1.20 ▼"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-subagent:dev-flow:reviewer" label="▸" plain=true
@@ -306,7 +306,7 @@ Box flexDirection="column"
       Text
         "dev-flow:reviewer"
     Box flexShrink=0 width=12
-      Box
+      Box flexWrap="wrap"
         Text color="#c3e88d"
           "■"
         Text color="#f78c6c"
@@ -321,12 +321,12 @@ Box flexDirection="column"
       "   +$0.20 ▲"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text weight="semibold"
       "  NOT ROUTED"
     Text dimColor=true
       " · Claude Code picked the model"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-subagent-pass:workflow" label="▸" plain=true
@@ -336,7 +336,7 @@ Box flexDirection="column"
       Text
         "workflow agent"
     Box flexShrink=0 width=12
-      Box
+      Box flexWrap="wrap"
         Text color="#c792ea"
           "□"
     Text

@@ -787,3 +787,71 @@ export function hangs(tree, words, labelWidth) {
   if (label.props.width !== labelWidth || label.props.flexShrink !== 0) return 'no fixed-width label beside it';
   return value === column ? 'hangs' : 'not beside its label';
 }
+
+// The cells a node takes on one terminal row, as Claude Code draws it: a Button is its label, in `[ ` and ` ]` unless
+// plain; a Select its value and `▾`; a Text that wraps or truncates can give its cells away.
+function rowCells(node) {
+  if (node === null || node === undefined || node === false) return 0;
+  if (typeof node !== 'object') return [...String(node)].length;
+  if (Array.isArray(node)) return node.reduce((sum, child) => sum + rowCells(child), 0);
+  const { type, props } = node;
+  if (type === 'Button') return props.label.length + (props.plain ? 0 : 4);
+  if (type === 'Select') {
+    const value = props.options.find((option) => option.value === props.value)?.label ?? props.value;
+    return (props.label ? `${props.label}: ` : '').length + [...value].length + 2;
+  }
+  if (type === 'Link') return props.href.length;
+  if (type === 'Text') return props.wrap ? 0 : rowCells(props.children);
+  if (props.width !== undefined) return props.width;
+  const sizes = [props.children].flat().map(rowCells);
+  return props.flexDirection === 'column' ? Math.max(0, ...sizes) : sizes.reduce((sum, size) => sum + size, 0);
+}
+
+const partsText = (node) => {
+  if (node === null || node === undefined || node === false) return '';
+  if (typeof node !== 'object') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return node.props.label ?? partsText(node.props.children);
+};
+
+/**
+ * The parts of a terminal tree that do not fit `columns`, each as its text: the engine squeezes the parts of a row that
+ * may not wrap, and breaks them in the middle of a word. A row that may wrap needs only each part to fit. A sentence on
+ * its own wraps by words, so it counts only with a longer word, or when it is laid out in columns. A Link and a Select are exempt.
+ */
+export function overflows(tree, columns) {
+  const wrong = [];
+  const walk = (node, room) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child, room);
+      return;
+    }
+    const { type, props } = node;
+    if (type === 'Text') {
+      const text = partsText(node);
+      const longest = Math.max(0, ...text.split(/\s+/).map((word) => [...word].length));
+      if (!props.wrap && (longest > room || (/\S {4,}\S/.test(text) && [...text].length > room))) wrong.push(text);
+      return;
+    }
+    // An address cannot be worded shorter, and a Select's value wraps by words inside the engine's control.
+    if (type === 'Link' || type === 'Select') return;
+    if (type !== 'Box') {
+      if (rowCells(node) > room) wrong.push(props.label ?? props.key);
+      return;
+    }
+    const inside = room - (props.borderStyle ? 2 : 0) - 2 * (props.paddingX ?? 0);
+    const children = [props.children].flat().filter(Boolean);
+    if (props.flexDirection === 'column' || props.flexWrap === 'wrap' || children.length === 1) {
+      for (const child of children) walk(child, props.width ?? inside);
+      return;
+    }
+    // A column that can shrink takes what the other parts of its row leave.
+    const column = children.find((child) => child.type === 'Box' && child.props.flexShrink === 1);
+    const fixed = rowCells(children.filter((child) => child !== column));
+    if (fixed > inside) wrong.push(partsText(node));
+    if (column) walk(column, inside - fixed);
+  };
+  walk(tree, columns);
+  return wrong;
+}

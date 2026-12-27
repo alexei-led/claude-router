@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -20,7 +20,7 @@ Box flexDirection="column"
       "  "
     Text color="success"
       "Jev ready · 347 ms"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="1 Now" variant="secondary"
     Text
       " "
@@ -39,7 +39,7 @@ Box flexDirection="column"
     Button key="help" label="?" variant="secondary"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Button key="period-session" label="Session" variant="primary"
     Text
       " "
@@ -60,7 +60,7 @@ Box flexDirection="column"
       " "
     Text dimColor=true
       "  p next"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "this session · your model "
     Text color="#e0708a" weight="semibold"
@@ -72,13 +72,13 @@ Box flexDirection="column"
     "Effort routing on one model: no saving is estimated; cost uses configured API rates."
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         ""
     Text dimColor=true
       "    cost"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text
         "main · 20 replies"
@@ -86,7 +86,7 @@ Box flexDirection="column"
       "  ≈$4.30"
   Text dimColor=true
     "──────────────────────────────────"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Text weight="semibold"
         "session · API estimate"
@@ -98,7 +98,7 @@ Box flexDirection="column"
     "  20 replies · 10 turns · input 22.0K · cache hit 73% · output 200"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "BY  "
     Button key="group-activity" label="Activity" variant="primary"
@@ -114,7 +114,7 @@ Box flexDirection="column"
       "  g next"
   Text dimColor=true
     "                         replies      cost   mostly on"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-activity:code" label="▸" plain=true
@@ -127,7 +127,7 @@ Box flexDirection="column"
       "      10    ≈$3.80"
     Text dimColor=true
       "   Sonnet 5.6 · high"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Button key="row-activity:explore" label="▸" plain=true
@@ -142,7 +142,7 @@ Box flexDirection="column"
       "   Haiku 5.5 · high"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "COST BY HOUR "
     Text color="suggestion"
@@ -152,12 +152,12 @@ Box flexDirection="column"
     Button hotkey="c" key="usage-compare" label="What if"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "WORTH A LOOK"
     Text dimColor=true
       " · from the numbers; answer quality is not measured"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="#d77757" italic=true
@@ -173,7 +173,7 @@ Box flexDirection="column"
     Button key="insight-cost" label="Routes"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "SUBAGENTS"
     Text dimColor=true

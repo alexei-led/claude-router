@@ -221,7 +221,7 @@ flowchart LR
 - **Band.** `model/band.mjs` returns segments with a priority, and `fitSegments` drops the lowest when the row is narrow. The terminal band also reads the config and view for its hover controls.
 - **Fallback.** If a graphical renderer throws, `orTerminal` logs the error and draws the terminal tree. Without an `onFallback` callback the error passes through, so a test fails.
 - **Color.** `lib/ui/tokens.mjs` is the only file with colors. A model names a tone. Theme tones use Claude Code theme keys. Tiers, model families and activities use hex values.
-- **Width.** From 72 columns (`PANEL_COLUMNS`) the terminal pane draws its sections in boxes.
+- **Width.** From 72 columns (`PANEL_COLUMNS`) the terminal pane draws its sections in boxes. A row wider than a narrow pane moves whole parts to the next line; a table that would lose its columns that way has a narrow layout of its own.
 - **State.** `ui.render` writes nothing. The hook owns the view and binds the actions.
 
 The [user guide](user-guide.md#open-the-router-pane) explains what each screen shows.
@@ -383,11 +383,14 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 
 `$.store` is one JSON file for all sessions of the plugin.
 
+A session that reads one of the three per-session choices, or starts a turn, writes `seen:<day>:<session>` once a day. A start's pruning lists the keys again before each delete and leaves the choices of a session so named today or yesterday, so a resume during the pruning keeps them. The choices themselves are not written again, so a change made meanwhile is not lost.
+
 | Key | Content | Lifetime |
 | --- | --- | --- |
-| `mode:<session>` | Routing on or off | The newest 100 stay |
-| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; the newest 100 stay |
-| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; the newest 100 stay |
+| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a `seen:` key or a routed reply of today or yesterday |
+| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; else as `mode:` |
+| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; else as `mode:` |
+| `seen:<day>:<session>` | Nothing: the session ran a turn or read a saved choice that day | Deleted by a start once older than yesterday |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |
 | `holds/<account>` | An account hold | Until an answer, a release or a newer hold |

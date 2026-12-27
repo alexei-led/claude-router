@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -20,7 +20,7 @@ Box flexDirection="column"
       "  "
     Text color="success"
       "Jev ready"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="1 Now" variant="secondary"
     Text
       " "
@@ -39,7 +39,7 @@ Box flexDirection="column"
     Button key="help" label="?" variant="secondary"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Button key="period-session" label="Session" variant="primary"
     Text
       " "
@@ -60,7 +60,7 @@ Box flexDirection="column"
       " "
     Text dimColor=true
       "  p next"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "this session · your model "
     Text
@@ -72,7 +72,7 @@ Box flexDirection="column"
     "no response yet has no list price in router.json models."
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "SUBAGENTS"
     Text dimColor=true

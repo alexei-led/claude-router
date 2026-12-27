@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -12,14 +12,14 @@ Box flexDirection="column"
       "  "
     Text color="success"
       "Jev ready · 347 ms"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "engine "
     Button key="engine-table" label="table" variant="primary"
     Text
       " "
     Button key="engine-auto" label="auto" variant="secondary"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="Now" variant="primary"
     Text
       " "
@@ -40,7 +40,7 @@ Box flexDirection="column"
     " "
   Text color="suggestion" weight="semibold"
     "CURRENT ROUTE"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="#e0708a"
@@ -51,12 +51,12 @@ Box flexDirection="column"
       "GLM 5.4 · max"
     Text dimColor=true
       " · credits"
-    Box
+    Box flexWrap="wrap"
       Text
         "   "
       Text color="#d77757" italic=true
         "code"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "  why   "
     Text
@@ -65,12 +65,12 @@ Box flexDirection="column"
     "        Jev 88% ≥ 82% · switch ≈ $0.48"
   Text color="suggestion" weight="semibold"
     "NEXT TURN"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "  Effort    "
     Button key="effort-down" label="−"
     Button key="effort-up" label="+"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "  Pin tier  "
     Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ Haiku·medium —"},{"value":"low","label":"▂▄ Haiku·high 3%"},{"value":"medium","label":"▂▄▆ Opus·medium 7%"},{"value":"high","label":"▶ ▂▄▆█ Opus·xhigh 88%"}] value="none"
@@ -78,12 +78,12 @@ Box flexDirection="column"
     "    other models: /model, with routing off"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "HELD OUT"
     Text dimColor=true
       "  routing skips these until they are back"
-  Box
+  Box flexWrap="wrap"
     Text weight="semibold"
       "  Claude plan"
     Text dimColor=true
@@ -93,7 +93,7 @@ Box flexDirection="column"
     Button key="release-account-plan" label="Release"
   Text dimColor=true
     "    covers Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5"
-  Box
+  Box flexWrap="wrap"
     Text weight="semibold"
       "  GLM 5.4"
     Text dimColor=true
@@ -105,12 +105,12 @@ Box flexDirection="column"
     "  chains: router.json → fallbacks · /router holds"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "RECENT DECISIONS"
   Text dimColor=true
     "time   route                   work  calls  why"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "15:50"
     Text
@@ -129,7 +129,7 @@ Box flexDirection="column"
       "      —  "
     Text
       "↑ clearly stron…"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "15:55"
     Text
@@ -148,7 +148,7 @@ Box flexDirection="column"
       "      …  "
     Text
       "= no advice"
-  Box
+  Box flexWrap="wrap"
     Text
       "       "
     Text color="warning"
@@ -161,12 +161,12 @@ Box flexDirection="column"
     "every row: /router decisions"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "PLAN"
     Text dimColor=true
       "  Claude plan usage"
-  Box
+  Box flexWrap="wrap"
     Text
       "  5h    "
     Text color="success"
@@ -177,7 +177,7 @@ Box flexDirection="column"
       "  37%"
     Text dimColor=true
       "   resets 17:00"
-  Box
+  Box flexWrap="wrap"
     Text
       "  7d    "
     Text color="warning"
@@ -188,7 +188,7 @@ Box flexDirection="column"
       "  81%"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "SESSION"
     Text dimColor=true
@@ -196,7 +196,7 @@ Box flexDirection="column"
     Text
       "  "
     Button key="band-detail-toggle" label="band: 2 rows"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text weight="semibold"
@@ -204,7 +204,7 @@ Box flexDirection="column"
     Text dimColor=true
       "  API estimate · credits ≈$0.00  "
     Button key="usage-session" label="Usage"
-  Box
+  Box flexWrap="wrap"
     Text
       "  "
     Text color="success" weight="semibold"
@@ -213,7 +213,7 @@ Box flexDirection="column"
       " vs unrouted"
     Text dimColor=true
       " ≈$11.50"
-  Box
+  Box flexWrap="wrap"
     Text
       "  main  "
     Text
@@ -224,7 +224,7 @@ Box flexDirection="column"
       "████████████████"
     Text dimColor=true
       ""
-  Box
+  Box flexWrap="wrap"
     Text
       "  agents"
     Text
@@ -235,14 +235,14 @@ Box flexDirection="column"
       "██████"
     Text dimColor=true
       "░░░░░░░░░░"
-    Box
+    Box flexWrap="wrap"
       Text
         "  "
       Text color="success"
         "−$1.00"
       Text dimColor=true
         " vs their picks"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "  tiers "
     Text color="#5f9fe0" weight="semibold"
@@ -253,7 +253,7 @@ Box flexDirection="column"
       "█"
     Text dimColor=true
       "·"
-  Box
+  Box flexWrap="wrap"
     Text
       "        "
     Text color="#5f9fe0"
@@ -274,7 +274,7 @@ Box flexDirection="column"
     " "
   Text color="suggestion" weight="semibold"
     "CONTEXT"
-  Box
+  Box flexWrap="wrap"
     Text
       "  ctx    "
     Text color="success"
@@ -285,15 +285,15 @@ Box flexDirection="column"
       "  12%"
     Text dimColor=true
       "   ~120.3K / 1.00M"
-  Box
+  Box flexWrap="wrap"
     Text
       "  cache  "
-    Box
+    Box flexWrap="wrap"
       Text color="success"
         "90%"
       Text dimColor=true
         " last reply"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         " · "
       Text

@@ -7,6 +7,9 @@
 - The output of local commands and `!` commands, and what you type after `!`, is no longer sent to the classifier or the consultant as part of your conversation.
 - When a plan account has used up a limit that does not refill (100%), Auto no longer waits out `minDwellRequests` to move your turns to a plan account under 85%, or to credits where it may use them. On the same task the move still waits for a passed check.
 - `cashCapUsd` now also covers the part of a credits model's cache that a keep-warm ping did not renew. Once that part has expired, a model whose cache was only partly kept warm is held back when writing the rest would cost more than the cap.
+- A narrow pane, such as one docked beside the transcript in a 120-column terminal, no longer breaks words in the middle: the header, the tabs, buttons and costs move to the next line whole, and the Usage tables put figures under their labels where they do not fit side by side.
+- A narrow band still says that a file was sent for a subagent, instead of dropping the note.
+- Resuming an old session while another one is starting no longer loses its saved routing on or off, `/router mode` or setup, and a session resumed or running a turn today or yesterday keeps them however many newer sessions there are.
 
 ## 2.4.0 (2026-12-27)
 
