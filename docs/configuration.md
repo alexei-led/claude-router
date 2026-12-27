@@ -589,7 +589,7 @@ Router replaces text that looks like a secret with `[redacted]` before it sends 
 | JSON web tokens | `eyJ….eyJ….…` |
 | Passwords in URLs | `scheme://user:password@host` |
 
-**Redaction can miss a secret.** It does not catch other formats, other lowercase key names such as `signingkey=`, an assignment in the middle of a line, or part of a token cut by `maxTextChars`. Do not paste real secrets into a prompt.
+**Redaction can miss a secret.** It does not catch other formats, other lowercase key names such as `signingkey=`, or an assignment in the middle of a line. Do not paste real secrets into a prompt.
 
 To turn it off, set this in your profile. Project settings cannot change it:
 
