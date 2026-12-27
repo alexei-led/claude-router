@@ -67,7 +67,7 @@ async function turn({
   await h.event('turn.complete', { turnId: 't1' });
   const { rows } = h.preferences.get(`${DECISIONS_PREFIX}s1`);
   const [row] = rows;
-  return { h, bodies, row, rows, sent: bodies[0].state.namedFileContent?.text ?? null, read };
+  return { h, bodies, row, rows, sent: bodies[0]?.state.namedFileContent?.text ?? null, read };
 }
 
 function changeOnSecondStat(h, name) {
@@ -204,6 +204,13 @@ test('a command’s output in the prompt is neither sent nor read for a file nam
   });
   assert.equal(sent, BRIEF);
   assert.doesNotMatch(JSON.stringify(bodies), /fixture-local-canary/);
+});
+
+test('a turn that holds only a command’s output asks no classifier and keeps the route', async () => {
+  // What a `!` command that Claude answers starts its turn with.
+  const { bodies, row } = await turn({ prompt: '<bash-stdout>2 files</bash-stdout><bash-stderr></bash-stderr>' });
+  assert.deepEqual(bodies, []);
+  assert.equal(row.reason, 'no-advice');
 });
 
 for (const [name, input, tier] of [

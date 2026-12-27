@@ -434,8 +434,8 @@ function createRouter(options) {
     // clients of their own (reviewClientOf, spawnClientOf).
     clients: new Map(),
     prompts: new Map(),
-    // The files each turn's prompt names, read from its full text, and the excerpt and digest sent of one (namedBrief), with its
-    // path in the project. In memory only.
+    // The files each turn's prompt names, read from its full text, and the excerpt and digest sent of one (namedBrief),
+    // with its path in the project; `untyped` when the prompt holds nothing a person typed. In memory only.
     turnFiles: new Map(),
     decisions: new Map(),
     // Where each turn's prompt came from (originKind), matched at turn.start: the submission running its prompt.submit
@@ -3096,9 +3096,10 @@ async function decideTurn($, router, e, signal, step) {
     router.consultEarly.delete(e.turnId);
     const reuse = !explicit && reusableConsult(router, e, cfg, step, early);
     const adviceStarted = Date.now();
+    const unasked = asksNothing(router, e.turnId, explicit);
     const result = reuse
       ? early.result
-      : explicit
+      : unasked
         ? { advice: null, error: null }
         : await askTurnClassifier(
             $,
@@ -3118,7 +3119,7 @@ async function decideTurn($, router, e, signal, step) {
     // The wait for advice alone, comparable with the activity probe's p95; the routing after it is not the classifier's.
     const adviceMs = reuse
       ? early.adviceMs
-      : explicit || !classifierTimed(result.error)
+      : unasked || !classifierTimed(result.error)
         ? null
         : Date.now() - adviceStarted;
     if (controller.signal.aborted || (await $.session.id()) !== sessionId || (await modeOf($, router)) !== 'auto')
@@ -3923,16 +3924,17 @@ async function startTurn($, router, e) {
   if (!(await ensureInitialized($, router)) || router.sessionEpoch !== sessionEpoch) return;
   await fixTurnConfig($, router, e.turnId, sessionEpoch);
   if (router.sessionEpoch !== sessionEpoch) return;
-  const text = maskedClip(userText(e.text), router.config.context);
+  const typed = userText(e.text);
+  const text = maskedClip(typed, router.config.context);
   const origin = originOfTurn(router, e);
   router.turnOrigins.set(e.turnId, origin);
   const sessionId = await $.session.id();
   // A turn started meanwhile owns the goal; this turn still asks the classifier about its own prompt.
   router.prompts.set(e.turnId, text);
   // Before the prompt is clipped: a cut path can name another file.
-  router.turnFiles.set(e.turnId, { names: namedFiles(userText(e.text)) });
-  if (consultEnabled(router.config, 'failure', router.view?.mode))
-    router.consultPrompts.set(e.turnId, userText(e.text));
+  // A `!` command that Claude answers starts a turn with its output alone.
+  router.turnFiles.set(e.turnId, { names: namedFiles(typed), untyped: Boolean(e.text) && !typed });
+  if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, typed);
   if (router.goalEpoch !== epoch || router.goalTurnId !== e.turnId) return;
   const previous = router.goal?.sessionId === sessionId ? router.goal.text : null;
   const candidate = isGoalOrigin(origin) ? text : null;
@@ -4019,6 +4021,10 @@ function clearGoal(router) {
   for (const [turnId, note] of router.progressNotes) router.prompts.set(turnId, note);
   router.progressNotes.clear();
 }
+
+// A turn with nothing to judge: a pin, or a prompt that holds nothing a person typed. It keeps the route, and is no
+// outage.
+const asksNothing = (router, turnId, explicit) => explicit || router.turnFiles.get(turnId)?.untyped === true;
 
 async function askTurnClassifier($, router, cfg, credentials, asked, signal, goal, origin, names = []) {
   const started = Date.now();
