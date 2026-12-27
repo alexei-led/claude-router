@@ -44,6 +44,7 @@ test('a secret value is redacted and its name kept', async () =>
         '{"client-certificate-data":[redacted],"header":"Bearer [redacted]"}',
       ],
       ['client-key-data: >-\n  LS0tsynthetic\nname: a', 'client-key-data: [redacted]\nname: a'],
+      ['client-key-data:\ncurl -u me:fake-value host', 'client-key-data: [redacted] -u me:[redacted] host'],
       ['Authorization: Basic fake-fixture\r\nAccept: text/plain', 'Authorization: [redacted]\r\nAccept: text/plain'],
       ['{"Authorization": "Basic dXNlcjpwYXNz"}', '{"Authorization": [redacted]'],
       ["{'Authorization': 'Token abc'}", "{'Authorization': [redacted]"],
@@ -144,11 +145,18 @@ test('a secret that nothing closes within a very long text is never sent in part
   const solid = 'KEYBODYfixture'.repeat(10_000);
   const spaced = 'KEYBODYfixture '.repeat(10_000);
   const lines = 'KEYBODYfixture\n'.repeat(10_000);
+  const token = `ghp_${'A1b2'.repeat(9)}`;
+  // After the line break it fills the masked end, so its name is left out.
+  const kubeKey = solid.slice(0, context.maxTextChars + 65_536 - 10);
   await eachRow(
     [
       ['a JSON password', `{"password":"${solid}"}`],
       ['a JSON passphrase with spaces', `Fix it {"password":"${spaced}"}`],
       ['an XML element with spaces', `Fix it <password>${spaced}</password>`],
+      ['a JSON password that starts with a known token', `{"password":"${token} ${spaced}"}`],
+      ['an XML element that starts with a known token', `<token>${token} ${spaced}</token>`],
+      ['a JSON secret that holds a connection string', `{"db_secret":"Server=a;Password=\\"${spaced}\\";"}`],
+      ['a kubeconfig key below its name', `${'log line\n'.repeat(12_000)}client-key-data: |\n  ${kubeKey}\n`],
       ['a long token no pattern knows yet', `Fix it eyJ${solid}`],
       ['a private key with no END line', `First\n${begin}\n${lines}`],
       ['such a key before another block', `First\n${begin}\n${lines}-----END CERTIFICATE-----\nNext`],
@@ -175,6 +183,9 @@ test('a very long line keeps its start and nothing from the masking cut', () => 
     assert.doesNotMatch(sent, /ghp_/);
     assert.equal(sent.length, context.maxTextChars);
   }
+  // Prose after a bare `<token>` is masked to the cut, which takes nothing from the text before it.
+  const named = maskedClip(`router: opus. What is <token> ${'word '.repeat(30_000)}`, context);
+  assert.equal(named, 'router: opus. What is  […] ');
 });
 
 test('redacts an unterminated private key block to the end of the text', () => {
