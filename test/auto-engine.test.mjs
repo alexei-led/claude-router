@@ -2205,7 +2205,7 @@ test('a plan account near its limit gives way to another plan, then to credits',
   };
   assert.deepEqual(run('near', false), ['near', 'prefer-plan']);
   assert.deepEqual(run('near', ['plan']), ['clear', 'plan-pressure']);
-  // Already clear: nothing to leave, so the reason does not let a move pass the dwell wait.
+  // Already clear: nothing to leave, so the move is not named after pressure.
   assert.deepEqual(run('clear', ['plan']), ['clear', 'prefer-plan']);
   assert.deepEqual(run('near', ['plan'], 'quality'), ['clear', 'plan-pressure']);
   assert.deepEqual(run('near', ['plan', 'second']), ['credit', 'plan-pressure']);

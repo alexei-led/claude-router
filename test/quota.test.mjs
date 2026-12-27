@@ -46,7 +46,7 @@ test('rows show each other plan account, and no current reading is unknown', () 
   const rows = (now) => accountRows(config, parseQuota(REPLY), now).map((row) => accountText(row));
   const at = rows(NOW);
   assert.match(at[0], /^codex-work 100% \(resets .+, 0m old\)$/);
-  assert.match(at[1], /^codex-personal 42\.5% \(resets .+, 1m old\)$/);
+  assert.match(at[1], /^codex-personal 42% \(resets .+, 1m old\)$/);
   assert.equal(at[2], 'codex-spare unknown');
   assert.equal(at[3], 'synthetic 38% (regenerates, 0m old)');
   // A reading with no reset time goes stale; one with a reset time counts until then.
@@ -55,6 +55,9 @@ test('rows show each other plan account, and no current reading is unknown', () 
   assert.match(later[0], /^codex-work 100%/);
   // Past its 5h reset the account's weekly window is what is left.
   assert.match(rows(Date.parse('2026-12-27T15:00:00Z'))[0], /^codex-work 71%/);
+  // A provider can send a long fraction. It is cut, not rounded: 84.96 is not yet at the 85% threshold.
+  const long = parseQuota(REPLY.replace('"used_percent": 42.5', '"used_percent": 84.96125371428571'));
+  assert.match(accountText(accountRows(config, long, NOW)[1]), /^codex-personal 84% /);
   assert.deepEqual(accountRows(config, undefined, NOW), []);
 });
 
