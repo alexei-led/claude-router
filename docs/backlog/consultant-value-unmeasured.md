@@ -2,9 +2,9 @@
 worth: later
 added: 2026-12-21
 ---
-# the consultant ships without a measured benefit
+# the consultant's effect on quality and total cost is unmeasured
 
-2.1.0 ships the consultant as experimental and off by default. No live run has yet shown that advice saves cost or keeps quality against a normal switch:
+The consultant shipped in 2.1.0 as experimental and off by default. No live run has yet shown that advice saves cost or keeps quality against a normal switch:
 
 - live5 (2026-12-21) never consulted: the test profiles gave models no `strength`. It served as an A/A run: one graded step and about 8% list cost apart between identical arms.
 - live6 skipped every hard prompt as `cheaper`, because a resumed `claude -p` process priced the switch at zero context (fixed in 2.1.0).
@@ -20,5 +20,6 @@ What would settle it:
 3. Real opt-in use. After about 30 calls in at least five sessions: keep it if at least 80% of started calls end `held`, the mean wait is at most 45 s and adviser cost per held turn is at most $0.30 (failed calls included). Consider a default for a workload only with matched grades and lower total cost in repeated pairs. Remove it if fewer than half hold and the pairs show no benefit.
 
 On 2026-12-27 the maintainer's installed records met the third test: 40 calls in 16 sessions, 37 `held`, about 18 s of
-mean wait and about $0.05 for each held turn. Picked for 2.4.0: drop "experimental" and keep it off by default. This
-says nothing about quality, which the first two tests still have to show.
+mean wait and about $0.05 for each held turn. The "experimental" label was dropped on that, and it stays off by
+default. This says nothing about quality: the first two tests are still open, and they decide whether it can be a
+default for any workload.

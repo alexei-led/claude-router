@@ -396,7 +396,7 @@ While a setup is in use, **Routes** and **Policy** show the routes and policy it
 
 ### Consultant
 
-The consultant is experimental and off by default. It gives the main model advice instead of taking over the turn. Before you turn it on, read [what Router sends](architecture.md#context-and-delivery). A call can send prompt text and recent file contents to the consultant model.
+The consultant is off by default. It gives the main model advice instead of taking over the turn. Before you turn it on, read [what Router sends](architecture.md#context-and-delivery). A call can send prompt text and recent file contents to the consultant model.
 
 | Where | What you can do |
 | --- | --- |

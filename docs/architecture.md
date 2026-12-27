@@ -376,7 +376,7 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 | Key | Content | Lifetime |
 | --- | --- | --- |
 | `mode:<session>` | Routing on or off | The newest 100 stay |
-| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use` |
+| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; the newest 100 stay |
 | `setup-use:<session>` | The setup the session uses | Until `/router use profile`; the newest 100 stay |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |
@@ -388,7 +388,7 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 | `activity:metrics:v1:<session>` | Latency, unpriced and cheaper-move counts | Until **Delete history** |
 | `<prefix>archive:<session>` | Folded records of finished sessions | As its kind |
 | `decisions:v1:<session>` | The newest 60 decision rows | 30 days, 20 other sessions |
-| `trace:v3:<session>` | Shadow trace | [Evaluation](evaluation.md#traces-and-replay) |
+| `trace:v3:<session>` | Shadow trace, with `:aside` added while the session's own record is unreadable | [Evaluation](evaluation.md#traces-and-replay) |
 | `cache:learned:v1` | Learned hit rates of automatic caches, 24 models at most, written when a turn that learned something completes | Permanent |
 | `savings:reset:v1` | Time of the last **Delete history** | Permanent |
 | `ledger:fold:v1` | Lease for folding | 2 minutes |
@@ -450,7 +450,7 @@ Each routed or passed spawn gets a record. Its replies are priced on the model t
 
 ## Consultant
 
-The consultant is experimental and off by default. A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
+The consultant is off by default. A consultation is one tool-less request for advice from another model. When Router uses the advice, it keeps the main model and can raise its effort. See the [Stage 4 evidence](reports/consultant-stage4.md) for the measured results and their limits.
 
 ### When Router asks
 

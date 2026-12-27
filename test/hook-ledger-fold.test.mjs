@@ -430,12 +430,23 @@ test('a session start leaves the metrics of a session at work, and folds an idle
 });
 
 test('a session start deletes all but the newest session modes in the background', async () => {
-  const preferences = new Map(Array.from({ length: 105 }, (_, i) => [`mode:old${i}`, 'auto']));
+  const kinds = [
+    ['mode:', 'auto'],
+    ['routing-mode:', 'cost'],
+  ];
+  // This session's override is the oldest of its kind, and stays.
+  const preferences = new Map([
+    ['routing-mode:s1', 'quality'],
+    ...kinds.flatMap(([prefix, value]) => Array.from({ length: 105 }, (_, i) => [`${prefix}old${i}`, value])),
+  ]);
   const h = harness(JEV_KEY, preferences);
   await h.event('session.start', { cwd: '/fixture' });
-  const modes = [...preferences.keys()].filter((key) => key.startsWith('mode:'));
-  assert.equal(modes.length, 100);
-  assert.ok(!preferences.has('mode:old0') && preferences.has('mode:old104'));
+  for (const [prefix] of kinds) {
+    const others = [...preferences.keys()].filter((key) => key.startsWith(prefix) && key !== `${prefix}s1`);
+    assert.equal(others.length, 100, prefix);
+    assert.ok(!preferences.has(`${prefix}old0`) && preferences.has(`${prefix}old104`), prefix);
+  }
+  assert.equal(preferences.get('routing-mode:s1'), 'quality');
 });
 
 test('Delete history answers the press before the records are deleted, and stops a fold', async (t) => {
