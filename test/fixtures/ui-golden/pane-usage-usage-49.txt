@@ -160,18 +160,18 @@ Box flexDirection="column"
     Text dimColor=true
       "  g next"
   Text dimColor=true
-    "                      replies    cost vs unrouted"
+    "                     replies     cost vs unrouted"
   Box flexWrap="wrap"
     Text
       "  "
     Button key="row-activity:code" label="▸" plain=true
     Text
       " "
-    Box flexShrink=0 width=18
+    Box flexShrink=0 width=17
       Text color="#d77757" italic=true
         "code"
     Text
-      "     10  ≈$3.80"
+      "     10   ≈$3.80"
     Text color="success"
       "      −$1.20"
   Box flexWrap="wrap"
@@ -180,11 +180,11 @@ Box flexDirection="column"
     Button key="row-activity:explore" label="▸" plain=true
     Text
       " "
-    Box flexShrink=0 width=18
+    Box flexShrink=0 width=17
       Text color="#d77757" italic=true
         "explore"
     Text
-      "     10  ≈$0.50"
+      "     10   ≈$0.50"
     Text color="success"
       "      −$3.50"
   Text

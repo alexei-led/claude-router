@@ -376,5 +376,7 @@ test('a subagent band says at any width that a file was sent for it', () => {
   };
   // 18 columns hold the Back button and the note alone.
   for (let columns = 18; columns <= 140; columns += 1) assert.match(shown(columns, 'sent'), /file sent/, `${columns}`);
+  // The model goes last: 32 columns hold it and the note beside the button.
+  assert.match(shown(32, 'sent'), /Haiku 5\.5 {2}file sent/);
   assert.doesNotMatch(shown(40, 'content'), /file sent/);
 });
