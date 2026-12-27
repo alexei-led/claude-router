@@ -20,6 +20,7 @@
     "scripts/aa-evidence.mjs",
     "scripts/benchmark-routing.mjs",
     "scripts/check-evidence.mjs",
+    "scripts/cost-doctor.mjs",
     "scripts/evidence-probe.mjs",
     "scripts/evidence-report.mjs",
     "scripts/migrate-config.mjs",
