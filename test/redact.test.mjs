@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildRequest } from '../lib/classifier-apis.mjs';
 import { loadConfig } from '../lib/config.mjs';
-import { CLIP_MARKER, clip } from '../lib/facts.mjs';
+import { currentStepText, extractFacts, maskedClip } from '../lib/facts.mjs';
 import { redactSecrets } from '../lib/redact.mjs';
+import { emptyLoop, nativeFacts } from '../lib/route.mjs';
+import { spawnPrompt } from '../lib/subagents.mjs';
 import { eachRow } from './table.mjs';
 
 test('each token format is redacted without consuming punctuation', async () =>
@@ -105,15 +107,35 @@ test('redacts a PGP private key block through its matching END label', () => {
   assert.equal(redactSecrets(`${begin}\nnot a key\n-----END ${label}-----\n${end}\nNext`), '[redacted]\nNext');
 });
 
-test('redacts a private key block cut by clip without losing the unrelated tail', () => {
-  const clipped = clip(`First\n${begin}\n${'x'.repeat(200)}\n${end}\n${'z'.repeat(200)}\nNext`, 110);
-  const tail = clipped.slice(clipped.indexOf(CLIP_MARKER));
-  assert.equal(redactSecrets(clipped), `First\n[redacted]${tail}`);
+test('every clipped text is masked before it is cut, unless masking is off', async () => {
+  const key = [begin, ...Array(6).fill('KEYBODYfixture'), end].join('\n');
+  const long = `First ${'a'.repeat(300)}\n${key}\nNext`;
+  const context = { recentTurns: 6, maxTextChars: 240, redactSecrets: true };
+  const config = { ...loadConfig(), context };
+  const messages = [{ role: 'assistant', content: long }];
+  await eachRow(
+    [
+      ['a subagent spawn', () => spawnPrompt(config, { prompt: long })],
+      ['the current step', () => currentStepText(messages, '', context)],
+      ['a dialogue turn', () => extractFacts({ messages }, {}, context).turns[0].text],
+      [
+        'a preview prompt',
+        () => nativeFacts(config, emptyLoop(config, 'claude-opus-5-6'), { messages, prompt: long }).prompt,
+      ],
+    ],
+    ([name]) => `masks ${name}`,
+    ([, read]) => assert.doesNotMatch(read(), /KEYBODY/),
+  );
+  assert.match(maskedClip(long, { ...context, redactSecrets: false }), /KEYBODY/);
 });
 
-test('redacts both sides of a clipped private key block when its end is visible', () => {
-  const clipped = clip(`First\n${begin}\n${'x'.repeat(200)}\n${end}\nNext`, 110);
-  assert.equal(redactSecrets(clipped), 'First\n[redacted]\nNext');
+// Only the two ends of such a text are masked, so a cut there must not leave part of a secret behind.
+test('a very long text keeps no part of a secret that a masking window cuts', () => {
+  const context = { maxTextChars: 100_000, redactSecrets: true };
+  const key = [begin, ...Array(30_000).fill('KEYBODYfixture'), end].join('\n');
+  // The key fills most of the head window and crosses into the tail window, so both sides reach their cut.
+  const sent = maskedClip(`First\n${key}\nNext`, context);
+  assert.equal(sent, 'First\n[redacted] […] [redacted]\nNext');
 });
 
 test('redacts an unterminated private key block to the end of the text', () => {

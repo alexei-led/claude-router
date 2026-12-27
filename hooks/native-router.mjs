@@ -135,6 +135,7 @@ import {
   currentStepText,
   hasImages,
   historySignature,
+  maskedClip,
   observedActivity,
   observedActivityBoundary,
   progressEvidence,
@@ -3393,7 +3394,7 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
         prompt: facts.prompt,
         turns: facts.turns,
         activeGoal: router.turnGoals.get(e.turnId)?.goal,
-        currentStep: currentStepText(messages, facts.prompt, cfg.context.maxTextChars),
+        currentStep: currentStepText(messages, facts.prompt, cfg.context),
         fileExcerpt: router.turnFiles.get(e.turnId)?.brief?.text,
         unreadBrief: unreadBriefOf(
           router.turnOrigins.get(e.turnId),
@@ -3751,7 +3752,7 @@ async function startTurn($, router, e) {
   if (!(await ensureInitialized($, router)) || router.sessionEpoch !== sessionEpoch) return;
   await fixTurnConfig($, router, e.turnId, sessionEpoch);
   if (router.sessionEpoch !== sessionEpoch) return;
-  const text = clip(stripReminders(e.text), router.config.context.maxTextChars);
+  const text = maskedClip(stripReminders(e.text), router.config.context);
   const origin = originOfTurn(router, e);
   router.turnOrigins.set(e.turnId, origin);
   const sessionId = await $.session.id();
@@ -4753,7 +4754,7 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
     sessionId,
     turnId,
     messages,
-    // The classifier's prompt cache may have clipped the text before masking it. Only full text is safe here.
+    // The consultant gets the current prompt whole or not at all: the classifier's copy is clipped.
     prompt: router.consultPrompts.get(turnId) ?? '',
     images: facts.hasImages,
     failure: evidence,

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- A secret in a long text can no longer reach the classifier in part. Router now masks secrets before it shortens a prompt, a recent message or a subagent's task, not after.
+
 ## 2.3.1 (2026-12-26)
 
 ### Fixes

@@ -260,6 +260,25 @@ test('the OpenAI classifier request masks the prompt and recent dialogue', () =>
     },
   ));
 
+// Clipping removes the BEGIN line, so no pattern would know the rest of the key: masking has to come first.
+test('a secret that clipping would cut is masked in the prompt and the dialogue', async () => {
+  const h = harness(JEV_KEY);
+  const bodies = answering(h, jevResponse('medium', { medium: 1 }, 0, { code: 1 }));
+  const key = ['-----BEGIN PRIVATE KEY-----', ...Array(6).fill('KEYBODYfixture'), '-----END PRIVATE KEY-----'];
+  const long = [`First ${'a'.repeat(300)}`, ...key, 'Next'].join('\n');
+  const file = { context: { maxTextChars: 240 }, activityRouting: 'on' };
+  h.files.set(CONFIG, JSON.stringify(file));
+  await h.event('session.start', { cwd: '/fixture' });
+  h.messages(async () => [user(long), assistant(long), user(long)]);
+  await h.submit({ text: long, origin: { kind: 'composer' }, wait: false }, () =>
+    h.event('turn.start', { turnId: step.turnId, text: long }),
+  );
+  await drain(h.step({ ...step, messageCount: 3 }));
+  assert.ok(bodies.length > 0);
+  assert.match(bodies[0].state.currentRequest.text, /\[redacted\]\nNext$/);
+  assert.doesNotMatch(JSON.stringify(bodies), /KEYBODY/);
+});
+
 test('a background review masks its retained prompt, active goal, current step and recent dialogue', async () => {
   const h = harness(JEV_KEY);
   h.model('claude-opus-5-6');

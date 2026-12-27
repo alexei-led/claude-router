@@ -91,7 +91,8 @@ Only the active classifier receives text. The hook reads the transcript, and `st
 
 - `context.recentTurns` limits the dialogue (default 6 entries). `context.maxTextChars` limits each text (default 1,200 characters). A longer text keeps its head and its tail. `namedFileContent` is the exception: the first 4,000 characters of the file.
 - System messages, system reminders, tool inputs, tool results and images are never sent.
-- After clipping, [secret patterns](configuration.md#classifier-secret-redaction) become `[redacted]`. This can miss a secret, for example one that clipping cut.
+- Text that matches the [secret patterns](configuration.md#classifier-secret-redaction) becomes `[redacted]` before Router clips it. The patterns can still miss a secret.
+- A text longer than twice `maxTextChars` plus 131,072 characters is masked at its two ends only, each about `maxTextChars` plus 65,536 characters, cut at a line break. An end that has no line break there is left out.
 - A progress turn (`task-notification`, `observer`, `observer-activity`, `auto-continuation`) sends the active goal as `currentRequest` and the report as the newest dialogue entry. This also applies with activity routing off.
 - A subagent spawn sends its description and prompt as one clipped text, with no dialogue.
 - `system-one` requests also carry the model alias and effort of each tier's base route.
@@ -499,7 +500,7 @@ The count rule uses its own time window. It counts calls that started, including
 
 ### Context and delivery
 
-Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. A failure in a turn that began with routing off has no current prompt field: Router kept only a clipped copy of that prompt, and a clipped copy cannot be masked safely. The prompt can still appear, masked, among the recent prompts taken from the transcript. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
+Router calls `$.model.complete` once without tools. It sends read-only adviser instructions, a note about the main model, effort and trigger, and the current prompt. A failure in a turn that began with routing off has no current prompt field: Router kept only a clipped copy of that prompt, and sends no clipped copy as the current prompt. The prompt can still appear, masked, among the recent prompts taken from the transcript. For a failure it adds the command, the tail of its output and any recent successful edits that fit. It adds trimmed recent user prompts and project-relative paths from Read and edit calls. It then adds current file contents. It takes the newest evidence first within the packet limit.
 
 Router always masks the current and recent prompts, command and output with the classifier's secret patterns. It rejects secret-like paths, binary files and file text that matches those patterns. It checks that each file is inside the project root and that its resolved path, size and modification time still match after the read. It rejects symbolic links. Edits with secret-like text are omitted.
 
