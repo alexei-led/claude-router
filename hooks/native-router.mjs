@@ -144,7 +144,7 @@ import {
   promptIndex,
   recentFailedToolIds,
   routingBucket,
-  stripReminders,
+  userText,
 } from '../lib/facts.mjs';
 import {
   accountNames,
@@ -3897,15 +3897,16 @@ async function startTurn($, router, e) {
   if (!(await ensureInitialized($, router)) || router.sessionEpoch !== sessionEpoch) return;
   await fixTurnConfig($, router, e.turnId, sessionEpoch);
   if (router.sessionEpoch !== sessionEpoch) return;
-  const text = maskedClip(stripReminders(e.text), router.config.context);
+  const text = maskedClip(userText(e.text), router.config.context);
   const origin = originOfTurn(router, e);
   router.turnOrigins.set(e.turnId, origin);
   const sessionId = await $.session.id();
   // A turn started meanwhile owns the goal; this turn still asks the classifier about its own prompt.
   router.prompts.set(e.turnId, text);
   // Before the prompt is clipped: a cut path can name another file.
-  router.turnFiles.set(e.turnId, { names: namedFiles(stripReminders(e.text)) });
-  if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, e.text);
+  router.turnFiles.set(e.turnId, { names: namedFiles(userText(e.text)) });
+  if (consultEnabled(router.config, 'failure', router.view?.mode))
+    router.consultPrompts.set(e.turnId, userText(e.text));
   if (router.goalEpoch !== epoch || router.goalTurnId !== e.turnId) return;
   const previous = router.goal?.sessionId === sessionId ? router.goal.text : null;
   const candidate = isGoalOrigin(origin) ? text : null;
@@ -4386,7 +4387,7 @@ async function earlyConsult($, router, e, next, kind) {
       currentStep: facts.prompt,
     },
     kind,
-    namedFiles(stripReminders(e.text)),
+    namedFiles(userText(e.text)),
   );
   if (!live()) return null;
   const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
@@ -4407,7 +4408,7 @@ async function earlyConsult($, router, e, next, kind) {
     trigger: 'hard',
     sessionId,
     messages,
-    prompt: e.text,
+    prompt: userText(e.text),
     images,
     live,
     signal: next.signal,
@@ -5527,7 +5528,7 @@ async function decideSpawn($, router, cfg, e, definition, signal) {
     // The wait delays the subagent's start, so it is the classifier's deadline capped at SPAWN_DEADLINE_MS.
     const deadlineMs = Math.min(entry.timeoutMs, SPAWN_DEADLINE_MS);
     const started = Date.now();
-    const names = namedFiles(stripReminders(`${e.description ?? ''}\n${e.prompt ?? ''}`));
+    const names = namedFiles(userText(`${e.description ?? ''}\n${e.prompt ?? ''}`));
     brief = credentials.missing ? null : await namedBrief($, cfg, router, names, deadlineMs);
     // The file read spends that deadline too.
     const timeoutMs = brief ? Math.max(1, deadlineMs - (Date.now() - started)) : deadlineMs;

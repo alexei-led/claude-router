@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The output of local commands and `!` commands, and what you type after `!`, is no longer sent to the classifier or the consultant as part of your conversation.
+
 ## 2.4.0 (2026-12-27)
 
 ### Changes
