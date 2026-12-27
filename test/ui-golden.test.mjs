@@ -441,7 +441,15 @@ test('the pane in each state', () => {
 });
 
 // A pane docked beside the transcript of a 120-column terminal is about 49 columns, and drew words broken in two. 40 is
-// the narrowest the band's goldens draw; above 100 columns every row fits.
+// the narrowest the band's goldens draw; above 100 columns every row fits. A negative or non-finite Box width makes the
+// engine refuse the whole tree, so none is drawn from 4 columns on, with a breakdown group open too.
+const badWidths = (node) => {
+  if (Array.isArray(node)) return node.flatMap(badWidths);
+  if (!node || typeof node !== 'object') return [];
+  const { width } = node.props ?? {};
+  const own = typeof width === 'number' && !(width >= 0 && width < Number.POSITIVE_INFINITY) ? [width] : [];
+  return [...own, ...badWidths(node.props?.children)];
+};
 test('no row of the pane is wider than a narrow pane', () => {
   golden({ 'pane-usage-usage-49': pane(DEFAULTS, { ...RICH, tab: 'usage' }, CLAUDE, 49) });
   const states = [
@@ -451,8 +459,11 @@ test('no row of the pane is wider than a narrow pane', () => {
   ];
   const wrong = {};
   for (const [name, config, view, usage] of states)
-    for (let columns = 40; columns <= 100; columns += 1) {
-      const rows = overflows(pane(config, view, usage, columns), columns);
+    for (let columns = 4; columns <= 100; columns += 1) {
+      const tree = pane(config, view, usage, columns);
+      const widths = badWidths(tree);
+      if (widths.length) wrong[`${name} width at ${columns}`] = widths;
+      const rows = columns < 40 ? [] : overflows(tree, columns);
       if (rows.length) wrong[`${name} at ${columns}`] ??= rows;
     }
   assert.deepEqual(wrong, {});
