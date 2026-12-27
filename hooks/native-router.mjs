@@ -452,8 +452,8 @@ function createRouter(options) {
     warmTools: new Set(),
     // A dialog may be waiting for the person: no ping until a long tool starts or the question is answered.
     asking: false,
-    // When a ping last restarted the main cache's lifetime, until a reply says so itself.
-    renewedAt: /** @type {number | null} */ (null),
+    // When a ping last restarted a cache lifetime and for how many tokens, until a reply says so itself.
+    renewed: /** @type {{ at: number, tokens: number } | null} */ (null),
     // The model hold that a turn's failed retry renewed, until a model answers (undoRenewedHold).
     renewedHold:
       /** @type {{turnId:string, key:string, was:import('../lib/failover.mjs').Hold, since:number} | null} */ (null),
@@ -6642,6 +6642,7 @@ async function* sendMain($, router, request, next, cfg, withheld = null, ids = n
  * @property {string} turnId
  * @property {number} at when the request or the ping that last renewed the cache was sent
  * @property {number} spentUsd what this wait's pings have cost
+ * @property {{ read: number, usd: number } | null} ping what the last ping renewed and cost
  * @property {{ cancel: () => void } | null} timer
  * @property {boolean} busy a ping is being planned or sent
  * @property {boolean} stopped
@@ -6664,9 +6665,19 @@ function forgetWarm(router, turnEnded = false) {
 
 function rememberWarm(router, cfg, request, response, at) {
   if (!response?.usage?.model) return;
-  router.renewedAt = null;
+  router.renewed = null;
   const { usage } = response;
-  router.warm = { cfg, usage, turnId: request.turnId, at, spentUsd: 0, timer: null, busy: false, stopped: false };
+  router.warm = {
+    cfg,
+    usage,
+    turnId: request.turnId,
+    at,
+    spentUsd: 0,
+    ping: null,
+    timer: null,
+    busy: false,
+    stopped: false,
+  };
 }
 
 // What a ping of `warm` is worth now, or null when none may go out: turned off, routing off, an unknown lifetime or a
@@ -6674,7 +6685,7 @@ function rememberWarm(router, cfg, request, response, at) {
 async function pingPlanOf($, router, warm) {
   if (warm.cfg.keepWarm !== 'on' || (await routingOff($, router))) return null;
   const ttl = await cacheTtlOf($);
-  const plan = ttl && keepWarmPlan(warm.cfg, warm.usage, ttl, Date.now());
+  const plan = ttl && keepWarmPlan(warm.cfg, warm.usage, ttl, Date.now(), warm.ping);
   return plan && Date.now() < warm.at + plan.ttlMs && worthPing(plan, warm.spentUsd) ? { ...plan, ttl } : null;
 }
 
@@ -6715,17 +6726,19 @@ async function sendPing($, router, warm) {
     if (!plan || router.warm !== warm || !toolsAtWork(router)) return;
     const at = Date.now();
     const result = await $.model.fork({ prompt: KEEP_WARM_PROMPT }).catch(() => null);
-    const failure = pingFailure(result, plan);
+    const failure = pingFailure(result);
     // A fork's writes are five-minute ones, whatever the main thread's are. Its counters sum its requests, each about
-    // the size of the prefix, which therefore picks the long-context rate.
-    const usd = observedReplyUsd(warm.cfg, { ...result?.usage, model: warm.usage.model }, '5m', at, plan.prefix) ?? 0;
+    // the size of the last prompt, which therefore picks the long-context rate.
+    const usd = observedReplyUsd(warm.cfg, { ...result?.usage, model: warm.usage.model }, '5m', at, plan.prompt) ?? 0;
     warm.spentUsd += usd;
     warm.stopped = failure !== null;
     if ((await $.session.id()) !== sessionId) return;
     if (!failure) {
-      // biome-ignore lint/nursery/useAtomicUpdates: `busy` admits one sender, the only writer after the reply
+      // A summed read of two requests may exceed what one holds, so no more than the last request read counts.
+      const read = Math.min(result.usage.cache_read_input_tokens, warm.usage.cache_read_input_tokens);
+      warm.ping = { read, usd };
       warm.at = at;
-      if (router.warm === warm) router.renewedAt = at;
+      if (router.warm === warm) router.renewed = { at, tokens: read };
     }
     await recordPing($, router, warm, { at, usd, failure });
   } finally {
@@ -6735,16 +6748,24 @@ async function sendPing($, router, warm) {
   await armPing($, router);
 }
 
-// A ping changes one thing routing knows: the lifetime of the cache the last request used has started again. The next
-// main step applies it to the loop it loads, since a `$.state.get` beside the running tool may read an older moment.
+// A ping changes one thing routing knows: the lifetime of part of the cache the last request used has started again.
+// The next main step applies it to the loop it loads, since a `$.state.get` beside the running tool may read an older
+// moment. The state holds one prefix and one time, so only the renewed part is kept: in the minute the rest still
+// lives, Router counts less warm cache than there is, never more.
 function renewedLoop(router, cfg, loop) {
   const states = Object.entries(loop.models ?? {});
   const newest = Math.max(...states.map(([, state]) => state.lastAt));
-  if (!(router.renewedAt !== null && newest < router.renewedAt)) return loop;
+  const { renewed } = router;
+  if (!(renewed && newest < renewed.at)) return loop;
   // A replay of the trace cannot see the ping.
   traceGap(router, cfg.routingEngine);
   const models = Object.fromEntries(
-    states.map(([key, state]) => [key, state.lastAt === newest ? { ...state, lastAt: router.renewedAt } : state]),
+    states.map(([key, state]) => [
+      key,
+      state.lastAt === newest
+        ? { ...state, lastAt: renewed.at, prefixTokens: Math.min(state.prefixTokens, renewed.tokens) }
+        : state,
+    ]),
   );
   return { ...loop, models };
 }
@@ -8361,7 +8382,7 @@ async function startSession($, router, e) {
   forgetWarm(router);
   router.warmTools.clear();
   router.asking = false;
-  router.renewedAt = null;
+  router.renewed = null;
   clearConsults(router);
   for (const controller of router.controllers) controller.abort();
   for (const review of router.reviews.values()) review.controller.abort();

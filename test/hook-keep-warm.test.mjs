@@ -9,7 +9,8 @@ const HIGH = jevResponse('high', { micro: 0, low: 0, medium: 0.05, high: 0.95, u
 const START = Date.parse('2026-11-16T10:00:00Z');
 const MINUTE = 60_000;
 const PREFIX = { input_tokens: 500, cache_read_input_tokens: 78_000, cache_creation_input_tokens: 2000 };
-const READ = { input_tokens: 20, cache_read_input_tokens: 80_000, cache_creation_input_tokens: 0, output_tokens: 4 };
+// As measured: the ping reads up to an earlier cache mark and sends the rest uncached.
+const READ = { input_tokens: 2520, cache_read_input_tokens: 78_000, cache_creation_input_tokens: 0, output_tokens: 4 };
 
 // One routed main reply that left an 80K prefix in a five-minute cache, and timers that wait for the test.
 async function replied(
@@ -73,9 +74,11 @@ test('a long tool keeps the cache warm once per lifetime, at a cost Router recor
   assert.equal(h.requests.length, routed, 'a ping is no routed request');
   assert.equal(pingsUsd[0], 2);
   assert.ok(pingsUsd[1] > 0);
-  // The next step knows the lifetime restarted at the second ping; this one brings no reply of its own.
+  // The next step knows the lifetime restarted at the second ping, for the part it read and no more; this one brings
+  // no reply of its own.
   await drain(h.step({ ...step, turnId: 't1', index: 1, messageCount: 3 }, { stopReason: 'tool_use', usage: null }));
   assert.equal(lastAt(h), START + 8 * MINUTE);
+  assert.equal(Math.max(...Object.values(h.loop().models).map((state) => state.prefixTokens)), 78_000);
   await h.event('turn.complete', { turnId: 't1' });
   const listing = await h.event('command.run', { command: 'router', args: 'decisions' });
   assert.match(listing.text, /ping +keep-warm +claude-opus\S+ +≈\$[\d.]+ +2 pings until/);
@@ -154,24 +157,66 @@ test('a fork’s summed counters are not priced as one long prompt', async (t) =
   assert.ok(usd < 0.005, `$${usd}`);
 });
 
-test('pinging stops before it costs as much as the rewrite it saves', async (t) => {
-  const { h, forks, fire } = await replied(t);
-  await during(h, async () => {
-    for (let i = 0; i < 40 && (await fire()); i += 1);
-  });
-  // An 80K prefix on a five-minute cache: a rewrite costs 1.25x input, a read 0.05x.
-  assert.ok(forks.length > 5 && forks.length < 25, `${forks.length} pings`);
-});
+test('pinging stops before it costs as much as the rewrite it saves', (t) =>
+  eachRow(
+    [
+      // 78K renewed on a five-minute cache saves 1.2x input; each ping reads it at 0.05x and sends 2.5K at 1x.
+      { name: 'a short uncached rest', least: 10, most: 25 },
+      // What the last request wrote is the estimate of the uncached rest, and then each ping really sends it.
+      {
+        name: 'a large uncached rest',
+        usage: { cache_read_input_tokens: 53_000, cache_creation_input_tokens: 14_000 },
+        fork: () => ({
+          isAnswered: true,
+          text: 'ok',
+          usage: { ...READ, input_tokens: 14_000, cache_read_input_tokens: 53_000 },
+        }),
+        least: 2,
+        most: 4,
+      },
+      // Estimated to cost more than it saves, so none goes out.
+      {
+        name: 'more written than read',
+        usage: { cache_read_input_tokens: 22_000, cache_creation_input_tokens: 56_000 },
+        least: 0,
+        most: 0,
+      },
+      // The estimate allows the first; what that one really cost stops the next.
+      {
+        name: 'a ping dearer than estimated',
+        fork: () => ({ isAnswered: true, text: 'ok', usage: { ...READ, input_tokens: 60_000 } }),
+        least: 1,
+        most: 1,
+      },
+    ],
+    ({ name }) => name,
+    async ({ usage, fork, least, most }) => {
+      t.mock.timers.reset();
+      const { h, forks, fire } = await replied(t, { usage, fork });
+      await during(h, async () => {
+        for (let i = 0; i < 40 && (await fire()); i += 1);
+      });
+      assert.ok(forks.length >= least && forks.length <= most, `${forks.length} pings`);
+    },
+  ));
 
 test('a ping that fails or reads no cache is the last one', (t) =>
   eachRow(
     [
       {
-        name: 'no cache read',
+        name: 'too little read',
         fork: () => ({ isAnswered: true, text: 'ok', usage: { ...READ, cache_read_input_tokens: 9000 } }),
       },
       {
-        // A miss on the first of two requests, then a read of what it wrote.
+        name: 'mostly uncached',
+        fork: () => ({
+          isAnswered: true,
+          text: 'ok',
+          usage: { ...READ, input_tokens: 50_000, cache_read_input_tokens: 30_000 },
+        }),
+      },
+      {
+        // A miss on the first of two requests, then a read of what it wrote: the price stops it.
         name: 'a large cache write',
         fork: () => ({
           isAnswered: true,
