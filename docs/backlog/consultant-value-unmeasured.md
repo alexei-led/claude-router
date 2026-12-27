@@ -18,3 +18,7 @@ What would settle it:
    ([report](../reports/consultant-stage4.md)) advice passed one step more than Sonnet only, and the rule fixed before
    the test asked for two.
 3. Real opt-in use. After about 30 calls in at least five sessions: keep it if at least 80% of started calls end `held`, the mean wait is at most 45 s and adviser cost per held turn is at most $0.30 (failed calls included). Consider a default for a workload only with matched grades and lower total cost in repeated pairs. Remove it if fewer than half hold and the pairs show no benefit.
+
+On 2026-12-27 the maintainer's installed records met the third test: 40 calls in 16 sessions, 37 `held`, about 18 s of
+mean wait and about $0.05 for each held turn. Picked for 2.4.0: drop "experimental" and keep it off by default. This
+says nothing about quality, which the first two tests still have to show.

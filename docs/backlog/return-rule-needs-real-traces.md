@@ -14,3 +14,6 @@ Also open: `RETURN_CHANCE` and `LATE_RETURN_SHARE` are one developer's 60-day av
 learned store (`lib/cache-model.mjs`) could count episode lengths per cache key, as it counts hits. A downgrade back to
 the model Router left needs `minDwellRequests` (8) requests, which is more than the lookback of 6, so the credit for a
 return on the last warm requests can only reach upgrades unless the dwell is shortened. Keep the dwell and vote gates.
+
+`litellm-router` (off by default) takes the horizon from the median length of the last five tasks of the same phase,
+in place of a fixed number. Its evidence is two traces. Try it against the fixed 5 in replay before any live use.
