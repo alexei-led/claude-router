@@ -187,6 +187,19 @@ test('only leaving a full account for one that is not full skips the dwell', () 
     assert.equal(serve(demand, { planPressure: ['plan', 'second'], planFull: ['plan', 'second'] }).route.model, 'a');
   }
   assert.equal(serve(2, {}, { holdUntilTurn: 2 }).reason, 'hold');
+  // Balanced names the move for the credit route it also considers, and the account is as full.
+  const paid = config({
+    a: model(2, 1),
+    b: model(2, 4, { account: 'second' }),
+    c: model(3, 4, { billing: 'credits' }),
+  });
+  const moved = run({
+    config: paid,
+    mode: 'balanced',
+    state: { ...initialAutoState({ demand: 2 }), routedDemand: 2 },
+    facts: facts({ planPressure: ['plan'], planFull: ['plan'], dwellAllowed: false, downAllowed: false }),
+  }).move;
+  assert.deepEqual([moved.reason, moved.move, moved.route.model], ['credit-gap', true, 'c']);
 });
 
 test('balanced pressure never admits a route below demand, a held route or a cold write over the cap', () => {

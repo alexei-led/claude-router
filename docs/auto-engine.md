@@ -255,7 +255,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
 - Step 16 applies to a stronger target when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. In the effort-first policies, a tool step that can send the stronger model only at a higher effort than it needs leaves the move to the next turn. In `classic` the model moves at once, and the effort follows on the next turn.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
-- `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task. A `plan-pressure` move off an account in `facts.planFull` to one that is not in it skips the dwell; on the same task it still needs the checkpoint.
+- `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task. A move off an account in `facts.planFull` to a route that is not on one skips the dwell, whatever names it (`plan-pressure`, `credit-gap` or a cheaper demand); on the same task it still needs the checkpoint.
 - `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.
 
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.
