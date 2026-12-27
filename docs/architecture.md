@@ -90,7 +90,7 @@ Only the active classifier receives text. The hook reads the transcript, and `st
 | `namedFileContent` | Up to 4,000 characters of a file the typed prompt or a subagent's task names | [`context.sendNamedFile`](configuration.md#send-a-named-file-to-the-classifier) is on and the file passes its checks |
 | `namedFileDigest` | Line, character and checkbox counts of the whole file, and a Markdown file's first headings. Under 2,000 characters | The same, and the file is longer than the excerpt |
 
-- `context.recentTurns` limits the dialogue (default 6 entries). `context.maxTextChars` limits each text (default 1,200 characters). A longer text keeps its head and its tail. `namedFileContent` is the exception: the first 4,000 characters of the file.
+- `context.recentTurns` limits the dialogue (default 6 entries). `context.maxTextChars` limits each text (default 1,200 characters). A longer text keeps its head and its tail. Two are exceptions: `namedFileContent`, the first 4,000 characters of the file, and `namedFileDigest`, under 2,000 characters.
 - System messages, system reminders, tool inputs, tool results and images are never sent.
 - Text that matches the [secret patterns](configuration.md#classifier-secret-redaction) becomes `[redacted]` before Router clips it. The patterns can still miss a secret.
 - A text longer than twice `maxTextChars` plus 131,072 characters is masked at its two ends only, each about `maxTextChars` plus 65,536 characters, cut at a line break. If the start has no line break far enough in, Router cuts inside the line and keeps only its first characters. An end that has no line break there is left out.

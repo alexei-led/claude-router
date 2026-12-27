@@ -7,7 +7,7 @@
 - The **Consultant** is no longer labelled experimental. It is still off by default.
 - Cost doctor: `node scripts/cost-doctor.mjs` reads your local Claude Code transcripts and shows where input cost went (large contexts, expired cache, model switches), with advice. It changes nothing.
 - With `context.sendNamedFile` on (still off by default), a file longer than 4,000 characters now goes to the classifier with a short digest of the whole file: its size, its open and done checkboxes and, for Markdown, its first headings. So it sees that a plan has 14 open tasks after the part it reads.
-- With the same setting, a subagent that Router classifies also gets the start and digest of a file its task names. Claude writes that task, so Claude picks the file. `/router decisions` and the agent's band say what went out.
+- With the same setting, a subagent that Router classifies also gets the start and digest of a file its task names. Claude writes that task, so Claude picks the file. `/router decisions` shows what went out for your prompts, and the agent's band for a subagent.
 
 ### Fixes
 
