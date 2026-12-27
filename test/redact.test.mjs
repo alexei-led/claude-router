@@ -133,9 +133,33 @@ test('every clipped text is masked before it is cut, unless masking is off', asy
 test('a very long text keeps no part of a secret that a masking window cuts', () => {
   const context = { maxTextChars: 100_000, redactSecrets: true };
   const key = [begin, ...Array(30_000).fill('KEYBODYfixture'), end].join('\n');
-  // The key fills most of the head window and crosses into the tail window, so both sides reach their cut.
+  // The key is longer than both masking windows together.
   const sent = maskedClip(`First\n${key}\nNext`, context);
-  assert.equal(sent, 'First\n[redacted] […] [redacted]\nNext');
+  assert.equal(sent, 'First\n[redacted]\nNext');
+});
+
+// A cut can take away what closes a secret: a quote, an element's end tag, or a private key's END line.
+test('a secret that nothing closes within a very long text is never sent in part', async () => {
+  const context = { maxTextChars: 1_200, redactSecrets: true };
+  const solid = 'KEYBODYfixture'.repeat(10_000);
+  const spaced = 'KEYBODYfixture '.repeat(10_000);
+  const lines = 'KEYBODYfixture\n'.repeat(10_000);
+  await eachRow(
+    [
+      ['a JSON password', `{"password":"${solid}"}`],
+      ['a JSON passphrase with spaces', `Fix it {"password":"${spaced}"}`],
+      ['an XML element with spaces', `Fix it <password>${spaced}</password>`],
+      ['a long token no pattern knows yet', `Fix it eyJ${solid}`],
+      ['a private key with no END line', `First\n${begin}\n${lines}`],
+      ['such a key before another block', `First\n${begin}\n${lines}-----END CERTIFICATE-----\nNext`],
+    ],
+    ([name]) => name,
+    ([, text]) => assert.doesNotMatch(maskedClip(text, context), /KEYBODY/),
+  );
+  // An ordinary long prompt still keeps its head and its tail.
+  const prompt = maskedClip(`Fix the login.\n${'context line\n'.repeat(20_000)}Why does it fail?`, context);
+  assert.match(prompt, /^Fix the login\.[\s\S]* \[…\] [\s\S]*Why does it fail\?$/);
+  assert.equal(prompt.length, context.maxTextChars);
 });
 
 // A long line has no line break to cut at: its start must still be sent, and never the part at the cut.
