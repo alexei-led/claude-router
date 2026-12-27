@@ -342,6 +342,8 @@ test('a digest skips code fences and stays under 2,000 characters', () => {
     '10. Example\n\n    ```md\n    - [ ] quoted\n    ```',
     '- a\n  - b\n\n    ~~~\n    - [ ] quoted\n    ~~~',
     '- a\n    - ```sh\n      - [ ] quoted\n      ```',
+    // A tab reaches the next fourth column, so this code line is still inside the item's fence.
+    '1. Build\n\n   ```make\n   build:\n\techo\n   ```',
   ])
     assert.match(fileDigest(`${before}\n- [ ] a task\n`, 'a.md'), /Checkboxes: 1 open/, before);
   const many = `${'#'.repeat(6)} ${'h'.repeat(200)}\n- [ ] x\n`.repeat(500);
