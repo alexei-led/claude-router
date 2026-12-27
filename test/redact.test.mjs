@@ -45,6 +45,10 @@ test('a secret value is redacted and its name kept', async () =>
       ],
       ['client-key-data: >-\n  LS0tsynthetic\nname: a', 'client-key-data: [redacted]\nname: a'],
       ['client-key-data:\ncurl -u me:fake-value host', 'client-key-data: [redacted] -u me:[redacted] host'],
+      [
+        'client-certificate-data:\n    client-key-data: LS0tsynthetic',
+        'client-certificate-data:\n    client-key-data: [redacted]',
+      ],
       ['Authorization: Basic fake-fixture\r\nAccept: text/plain', 'Authorization: [redacted]\r\nAccept: text/plain'],
       ['{"Authorization": "Basic dXNlcjpwYXNz"}', '{"Authorization": [redacted]'],
       ["{'Authorization': 'Token abc'}", "{'Authorization': [redacted]"],
