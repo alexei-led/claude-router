@@ -37,9 +37,9 @@
   "scripts": {
     "setup": "npm ci --prefix tools --ignore-scripts && node scripts/install-git-hooks.mjs",
     "verify": "npm run check && npm run typecheck && npm test && npm run pack:dry && npm run validate && npm run test:plugin",
-    "test": "node --test --test-timeout=8000 test/*.test.mjs experiments/mod-router/scripts/*.test.mjs experiments/cache-economics/*.test.mjs",
-    "test:ci": "node --test --test-timeout=8000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/test-reporter.mjs --test-reporter-destination=stdout test/*.test.mjs experiments/mod-router/scripts/*.test.mjs experiments/cache-economics/*.test.mjs",
-    "check": "node scripts/ensure-tools.mjs && tools/node_modules/.bin/biome check --error-on-warnings lib scripts test hooks types .claude-plugin package.json biome.json tsconfig.json tools/package.json tools/package-lock.json experiments/mod-router experiments/cache-economics",
+    "test": "node --test --test-timeout=8000 test/*.test.mjs experiments/mod-router/scripts/*.test.mjs experiments/cache-economics/*.test.mjs experiments/delegate/*.test.mjs",
+    "test:ci": "node --test --test-timeout=8000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/test-reporter.mjs --test-reporter-destination=stdout test/*.test.mjs experiments/mod-router/scripts/*.test.mjs experiments/cache-economics/*.test.mjs experiments/delegate/*.test.mjs",
+    "check": "node scripts/ensure-tools.mjs && tools/node_modules/.bin/biome check --error-on-warnings lib scripts test hooks types .claude-plugin package.json biome.json tsconfig.json tools/package.json tools/package-lock.json experiments/mod-router experiments/cache-economics experiments/delegate",
     "typecheck": "node scripts/ensure-tools.mjs && tools/node_modules/.bin/tsc -p tsconfig.json",
     "validate": "claude plugin validate .claude-plugin/plugin.json && claude plugin validate .claude-plugin/marketplace.json",
     "test:plugin": "bash scripts/plugin-test.sh",

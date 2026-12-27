@@ -11,3 +11,8 @@ stronger model starts with a small context and leaves the main cache in place.
 Take a few hard turns from history, run both ways, and compare the graded result and the cost. Drop it if quality is
 lower, or the brief has to be nearly as large as the context. See also
 [the move to Opus without a measured gain](auto-switches-to-opus-without-measured-gain.md).
+
+2026-12-27: [the offline cost harness](../../experiments/delegate/README.md) is built. On recorded turns, delegating was
+cheaper on most turns of 7 or more requests and on few shorter ones, with a modeled subagent. Open: a paired live run
+for quality and the real brief size (billed, so it needs the maintainer's yes), and a signal for a long step before it
+starts.
