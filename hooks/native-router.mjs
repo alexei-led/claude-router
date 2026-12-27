@@ -6807,7 +6807,9 @@ function renewedLoop(router, cfg, loop) {
   traceGap(router, cfg.routingEngine);
   const [key, warm] = pinged;
   const prefixTokens = Math.min(warm.prefixTokens, renewed.tokens);
-  return { ...loop, models: { ...loop.models, [key]: { ...warm, lastAt: renewed.at, prefixTokens } } };
+  // What the ping did not read keeps the lifetime it had: the cash cap counts it once that is over (coldShare).
+  const rest = prefixTokens < warm.prefixTokens ? { restAt: warm.restAt ?? warm.lastAt } : {};
+  return { ...loop, models: { ...loop.models, [key]: { ...warm, ...rest, lastAt: renewed.at, prefixTokens } } };
 }
 
 async function recordPing($, router, warm, { at, usd, failure }) {

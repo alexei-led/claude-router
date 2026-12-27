@@ -871,6 +871,19 @@ test('cold-write cap boundary, warm explicit or automatic cache exception, and d
   }
 });
 
+test('the cash cap counts what a ping did not renew, once the first lifetime is over', () => {
+  const cfg = config({ a: model(3, 10, { billing: 'credits' }) }, { cache: { ...config().cache, mode: 'explicit' } });
+  cfg.policy = { ...cfg.policy, cashCapUsd: 0.005 };
+  const eligible = (entry) => {
+    const models = { a: { lastAt: T0, prefixTokens: 600, ...entry } };
+    return targetFor(cfg, 3, 'balanced', { facts: facts({ models }) }).candidates[0].eligible;
+  };
+  assert.equal(eligible({}), true);
+  assert.equal(eligible({ restAt: T0 }), true);
+  assert.equal(eligible({ restAt: T0 - 300_000 }), false);
+  assert.equal(eligible({ restAt: T0 - 300_000, prefixTokens: 900 }), true);
+});
+
 test('all efforts are candidates; no universal curve; native null and numeric efforts remain unknown', () => {
   const cfg = config({
     a: model(null, 1, { efforts: ['low', 'high'], capability: { low: 2.5 } }),

@@ -104,7 +104,7 @@ An accepted `execute` phase lowers the effective demand by half a level. The dis
 | `context-full` | The context fills more than 80% of its window |
 | `context-unknown` | The context is not measured, and its window is smaller than the current one |
 | `images` | The conversation has images, and the model cannot read them |
-| `cash-cap` | It bills credits, its cache is cold, and the write exceeds `cashCapUsd` |
+| `cash-cap` | It bills credits, and the cold write exceeds `cashCapUsd`: the whole prompt without a warm cache, or what a [keep-warm ping](configuration.md#keeping-the-cache-warm) did not renew, once that part expired |
 
 A Now tab row reads `model@effort · capability · billing · labels`. The labels are `target`, `incumbent`, the reasons above and `not auto-picked`, or `eligible`. An unrated route shows `unrated`. The list holds at most eight routes and counts the rest.
 
