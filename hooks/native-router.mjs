@@ -3168,6 +3168,7 @@ async function decideTurn($, router, e, signal, step) {
       sameTask: sameTaskOf(cfg, result.advice, facts),
       engine: cfg.routingEngine,
       alt,
+      fromHeld: previousHeld(cfg, loop, traceInput.held),
     });
     const activity = prepareActivity(
       $,
@@ -3599,7 +3600,7 @@ function paneSnapshot(router, view) {
 // Publish usage only after the reply wins its versioned write. On a conflict,
 // saveReply can still show a current Auto reply without touching the winning loop.
 async function observeRouted($, router, next, step) {
-  const { turnId, cfg, loop, loopVersion, request, sentAt, response, nativeModel } = step;
+  const { turnId, cfg, loop, loopVersion, request, sentAt, learned, response, nativeModel } = step;
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
   const ttl = await cacheTtlOf($);
@@ -3664,7 +3665,8 @@ async function observeRouted($, router, next, step) {
     router.agentClears.clear();
     await updateView($, router, { holds: await holdsAfter($, router, observed.held) }).catch(() => {});
   }
-  weighCompaction(router, cfg, loop, { turnId, request, usage: response.usage, ttl: compared?.ttl, at: sentAt });
+  const reply = { turnId, request, usage: response.usage, ttl: compared?.ttl, at: sentAt, learned };
+  weighCompaction(router, cfg, loop, reply);
   // A substituted reply is not the tier's: the strip and trend must not count it as one.
   const tier = isSameModel(request.model, response.usage?.model) ? loop.decision.tier : null;
   observeSessionSpeed(router, next, { cfg, loop, request, response, at, turnId });
@@ -3716,7 +3718,7 @@ async function observeRouted($, router, next, step) {
 // Compaction shadow (compact-shadow.mjs): when this reply is the first after Router moved the main thread to another
 // model, the turn's row of that switch records what compacting first would have cost and what the switch wrote. It
 // only records: nothing compacts and no route changes. `loop` is as it was before the reply.
-function weighCompaction(router, cfg, loop, { turnId, request, usage, ttl, at }) {
+function weighCompaction(router, cfg, loop, { turnId, request, usage, ttl, at, learned }) {
   const last = loop.lastRequest;
   if (!last || !usage || isSameModel(request.model, last.model) || !isSameModel(request.model, usage.model)) return;
   const written = [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens];
@@ -3739,13 +3741,13 @@ function weighCompaction(router, cfg, loop, { turnId, request, usage, ttl, at })
     tokens: last.tokens + last.outputTokens,
     states: loop.models,
     requests: loop.requests,
-    learned: router.learned,
+    learned,
     at,
     ttl,
     horizon: cfg.policy.downgradeHorizonTurns,
     turnStart: request.index === 0,
     // A held model cannot write a summary of its own conversation.
-    failing: chosen.stuck === true || chosen.reason === 'model-held',
+    failing: chosen.stuck === true || chosen.fromHeld === true,
   });
   // An automatic cache reports no write: the input it missed is what it now holds.
   const automatic = cachePolicy(cfg, usage.model).mode === 'automatic';
@@ -5128,6 +5130,13 @@ function announceSwitch($, wire, cfg, previous, decision, cause = /** @type {str
   if (wire) wire.switchFrom = previous;
   else if (!isSameModel(previous.model, decision.model) && !isSameModel(decision.model, previous.model))
     $.ui.toast(switchToast(cfg, previous, decision, decision.estimate, cause));
+}
+
+// Whether the model of the last reply is held as this turn is routed: it cannot then summarize the conversation. Read
+// at decision time, for the compaction shadow to weigh after the reply.
+function previousHeld(cfg, loop, held) {
+  const model = loop.lastRequest?.model;
+  return Boolean(model) && held.some((id) => samePhysicalModel(cfg, id, model, loop.resolutions));
 }
 
 // A candidate choice is provisional until the final write and wire check. Do not log a route
@@ -7143,11 +7152,7 @@ async function* dispatchStep($, router, e, next, step) {
 // Said once a session, when a move onto credits was made for a plan near its limit.
 function noticePlanPressure($, router, cfg, decision) {
   // A shadow target or a move delayed by dwell is not a request on credits.
-  if (
-    router.pressureNoticed ||
-    decision.auto?.targetReason !== 'plan-pressure' ||
-    cfg.models[decision.route.model]?.billing !== 'credits'
-  )
+  if (router.pressureNoticed || !decision.auto?.planPressure || cfg.models[decision.route.model]?.billing !== 'credits')
     return;
   router.pressureNoticed = true;
   const near = decision.auto.planPressure;
@@ -7201,8 +7206,10 @@ async function* sendRouted($, router, e, next, step) {
   const withheld = probation ? /** @type {unknown[]} */ ([]) : null;
   rememberDispatch(router, e.turnId, loop.decision.route ? request : null);
   const ids = consultBatchIds(router, cfg);
-  // Kept for the compaction shadow: a cache is warm or cold when the request leaves, not when its reply arrives.
+  // Kept for the compaction shadow: a cache is warm or cold when the request leaves, not when its reply arrives, and
+  // the learned record must not yet hold this reply.
   let sentAt = Date.now();
+  let { learned } = router;
   let response = yield* sendMain($, router, request, next, cfg, withheld, ids);
   const unanswered = response?.stopReason === null && response.usage === null;
   if (probation && unanswered && !next.signal.aborted && (await $.session.id()) === sessionId) {
@@ -7228,6 +7235,7 @@ async function* sendRouted($, router, e, next, step) {
         const published = announceStandIn($, router, e, { ...retry, decision: loop.decision });
         ids?.clear();
         sentAt = Date.now();
+        ({ learned } = router);
         response = yield* sendMain($, router, request, next, cfg, null, ids);
         await published;
       }
@@ -7237,7 +7245,7 @@ async function* sendRouted($, router, e, next, step) {
   if (withheld?.length) yield* withheld.splice(0);
   if (!next.signal.aborted && (await $.session.id()) === sessionId) {
     rememberServedEffort(router, e.turnId, request, response);
-    const sent = { turnId: e.turnId, cfg, loop, loopVersion, request, sentAt, response, nativeModel };
+    const sent = { turnId: e.turnId, cfg, loop, loopVersion, request, sentAt, learned, response, nativeModel };
     await observeRouted($, router, next, sent);
     observeConsultBatch(router, cfg, sessionId, nativeModel, request, response, loop, ids, next.mainSerial);
   }

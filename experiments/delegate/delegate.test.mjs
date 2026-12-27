@@ -23,3 +23,15 @@ test('a recorded hard turn is priced both ways at list rates, cache writes and t
   // Delegate: brief $0.0291, a 5m Opus subagent from 50k $0.4610, relay $0.0372, next turn on Sonnet $0.0245.
   assert.equal(c.delegated.toFixed(4), '0.5518');
 });
+
+test('a request that writes at both cache lifetimes is priced at the long-context rate as one request', () => {
+  const at = Date.parse('2026-12-20T12:00:00Z');
+  const request = { at, read: 0, input: 0, write: 120_000, w1h: 60_000, output: 0, prompt: 120_000 };
+  const back = { ...request, at: at + 1000, write: 0, w1h: 0, read: 0, prompt: 0 };
+  const { switched } = compare(
+    { before: { ...back, at: at - 1000 }, turn: [request], back, later: 0, ttl: '5m' },
+    { base: 'sonnet', strong: 'haiku', start: 0, brief: 0, result: 0, reread: 0 },
+  );
+  // Haiku's prompt of 120k is over 100k: both writes pay five times the $0.10 input price, at 1.25 and 2.
+  assert.equal(switched.toFixed(4), '0.0975');
+});

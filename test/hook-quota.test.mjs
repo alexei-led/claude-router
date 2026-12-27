@@ -12,11 +12,15 @@ const ANSWER = jevResponse('medium', { medium: 1 }, 0, { code: 1 }, 'produce');
 const PROXY = 'http://127.0.0.1:8080';
 
 // Sonnet's slot holds a Codex model on its own plan account, the cheaper of two adequate plan routes.
-async function session(t, { base = PROXY, status = 200, routingEngine = 'auto', version = QUOTA_FROM } = {}) {
+async function session(
+  t,
+  { base = PROXY, status = 200, body = REPLY, routingEngine = 'auto', version = QUOTA_FROM, models, policy } = {},
+) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T12:00:00Z') });
   const h = shadowHarness({
     routingEngine,
-    models: {
+    ...(policy ? { policy } : {}),
+    models: models ?? {
       haiku: { capability: { medium: 2 } },
       sonnet: { id: 'gpt-work', account: 'codex-work', capability: { medium: 2 }, input: 0.01, output: 0.05 },
       opus: { capability: {} },
@@ -31,7 +35,7 @@ async function session(t, { base = PROXY, status = 200, routingEngine = 'auto', 
   h.http(async (url, init) => {
     if (!url.endsWith('/_proxy/quota')) return { ok: true, status: 200, text: JSON.stringify(ANSWER), headers: {} };
     reads.push({ url, init });
-    return { ok: reply.status === 200, status: reply.status, text: REPLY, headers: {} };
+    return { ok: reply.status === 200, status: reply.status, text: body, headers: {} };
   });
   h.messages(async () => [user('One edit.')]);
   await h.event('session.start', { cwd: '/fixture' });
@@ -92,4 +96,51 @@ test('the token is not sent off loopback, for the table engine, or where a redir
   assert.deepEqual((await session(t, { base: 'https://proxy.example.com' })).reads, []);
   t.mock.timers.reset();
   assert.deepEqual((await session(t, { routingEngine: 'table' })).reads, []);
+});
+
+test('the move onto credits names the proxy account near its limit, not the Claude plan', async (t) => {
+  // The first turn runs on the Codex plan before the proxy reports anything.
+  const { h, reply } = await session(t, {
+    status: 404,
+    policy: { minDwellRequests: 0, reviewEveryRequests: 0 },
+    models: {
+      sonnet: { id: 'gpt-work', account: 'codex-work', capability: { medium: 2 }, input: 0.01, output: 0.05 },
+      haiku: { capability: { medium: 2 }, billing: 'credits' },
+      opus: { capability: {} },
+      fable: { capability: {} },
+    },
+  });
+  assert.equal(h.requests.at(-1).model, 'gpt-work');
+  reply.status = 200;
+  t.mock.timers.tick(60_000);
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('turn.start', { turnId: 'next', text: 'One edit.' });
+  await drain(h.step({ ...step, turnId: 'next' }));
+  assert.equal(h.requests.at(-1).model, 'claude-haiku-5-5');
+  assert.deepEqual(
+    h.toasts.filter((toast) => /credits/.test(toast)),
+    ['Balanced Auto is using credits to conserve plan quota on codex-work (at least 85% used).'],
+  );
+});
+
+// The running route's account is clear and too weak: the usual votes move it, onto credits all the same.
+test('a move onto credits from a clear account is announced, naming only the plans it left', async (t) => {
+  const body = JSON.parse(REPLY);
+  body.accounts[0].windows[0].used_percent = 95;
+  const { h } = await session(t, {
+    body: JSON.stringify(body),
+    policy: { minDwellRequests: 0, reviewEveryRequests: 0 },
+    models: {
+      opus: { capability: { medium: 1 } },
+      sonnet: { id: 'gpt-work', account: 'codex-work', capability: { medium: 2 }, input: 0.01, output: 0.05 },
+      haiku: { capability: { medium: 2 }, billing: 'credits' },
+      // Near its limit too, but not rated for the work: the move did not leave it.
+      fable: { id: 'gpt', account: 'codex-personal', capability: {} },
+    },
+  });
+  assert.equal(h.requests.at(-1).model, 'claude-haiku-5-5');
+  assert.deepEqual(
+    h.toasts.filter((toast) => /credits/.test(toast)),
+    ['Balanced Auto is using credits to conserve plan quota on codex-work (at least 85% used).'],
+  );
 });

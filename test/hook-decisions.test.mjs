@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { learnReply, storedLearned } from '../lib/cache-model.mjs';
 import { DECISIONS_PREFIX, MAX_RECORDS, RETAIN_MS } from '../lib/decisions.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, press, step, texts } from './harness.mjs';
 import { assistant, jevResponse, toolResult, user } from './helpers.mjs';
@@ -272,6 +273,144 @@ test('a switch weighs the caches as they were when its request left, however slo
     records.push(decisions(h).rows.filter((row) => row.kind === 'start')[1].compact);
   }
   assert.deepEqual(records[1], records[0]);
+});
+
+test('a switch is predicted from what the cache record held before its own reply', async () => {
+  const automatic = 'gpt-work';
+  const records = [];
+  // Earlier misses on the way back to the model: one, and with the next one the cache reads as cold.
+  for (const [read, misses] of [
+    [300_000, 1],
+    [0, 1],
+    [0, 2],
+  ]) {
+    const h = harness(JEV_KEY);
+    h.files.set(
+      CONFIG,
+      JSON.stringify({
+        routes: { low: { model: 'sonnet', effort: 'high' } },
+        models: {
+          sonnet: {
+            id: automatic,
+            input: 1,
+            output: 4,
+            cacheRead: 0.1,
+            cache: { mode: 'automatic', lifetimeMs: 3_600_000 },
+          },
+        },
+        policy: { downgradeVotes: 1, minDwellRequests: 1 },
+      }),
+    );
+    let learned = { models: {} };
+    for (let n = 0; n < misses; n += 1)
+      learned = learnReply(learned, automatic, {
+        previous: { prefixTokens: 1000, lastAt: 0, requests: 1 },
+        usage: { cache_read_input_tokens: 0 },
+        now: 1000,
+        requests: 3,
+        lifetimeMs: 1e9,
+        tokens: 1000,
+      });
+    h.preferences.set('cache:learned:v1', storedLearned(learned));
+    h.env.set('ANTHROPIC_BASE_URL', 'http://127.0.0.1:8080');
+    const reply = (hit) => ({
+      response: (request) => ({
+        usage: {
+          model: request.model,
+          input_tokens: 100_000,
+          cache_read_input_tokens: hit,
+          cache_creation_input_tokens: 0,
+          output_tokens: 10,
+        },
+      }),
+    });
+    const low = jevResponse('low', { micro: 0, low: 0.99, medium: 0, high: 0.01, uncertain: 0 }, 0);
+    answering(h, low);
+    await h.event('session.start', { cwd: '/fixture' });
+    const asked = [];
+    for (const [n, [answer, hit]] of [
+      [low, 0],
+      [HIGH, 0],
+      [low, read],
+    ].entries()) {
+      answering(h, answer);
+      asked.push(user(`Task ${n}.`));
+      await turn(h, `t${n}`, `Task ${n}.`, 'composer', { messages: [...asked], ...reply(hit) });
+      asked.push(assistant('done'));
+    }
+    assert.deepEqual(
+      h.requests.map((r) => r.model === automatic),
+      [true, false, true],
+    );
+    records.push(decisions(h).rows.filter((row) => row.kind === 'start')[2].compact);
+  }
+  assert.equal(records[1].write, records[0].write);
+  assert.equal(records[1].usd, records[0].usd);
+  // What was learned before does count.
+  assert.notEqual(records[2].usd, records[1].usd);
+});
+
+test('a switch away from a held Auto model is not one to summarize on', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(
+    CONFIG,
+    JSON.stringify({
+      routingEngine: 'auto',
+      autoPolicy: 'effort-first',
+      policy: { reviewEveryRequests: 0 },
+      models: { haiku: { capability: { medium: 1 } }, sonnet: { capability: { medium: 2, high: 3 } } },
+    }),
+  );
+  h.model('claude-haiku-5-5');
+  answering(h, jevResponse('low', { low: 1 }));
+  const big = (request) => ({
+    usage: {
+      model: request.model,
+      input_tokens: 100,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 300_000,
+      output_tokens: 10,
+    },
+  });
+  await h.event('session.start', { cwd: '/fixture' });
+  await turn(h, 't1', 'Rename one variable.', 'composer', { response: big });
+  await h.event('turn.start', { turnId: 'agent', text: 'agent' });
+  await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: 'haiku' }, { usage: undefined }));
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+  const messages = [user('Rename one variable.'), assistant('done'), user('Next.')];
+  await turn(h, 't2', 'Next.', 'composer', { messages, response: big });
+  const [first, second] = decisions(h).rows.filter((row) => row.kind === 'start');
+  assert.equal(second.reason, 'forced');
+  assert.notEqual(second.route, first.route);
+  assert.equal(second.compact.code, 'failing');
+});
+
+// The model the session leaves is healthy and can summarize, whatever stopped the one it was meant to go to.
+test('a held destination does not stop the summary of the model it left', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routes: { medium: { model: 'sonnet' }, high: { model: 'opus' } } }));
+  h.model('claude-haiku-5-5');
+  answering(h, jevResponse('low', { micro: 0, low: 0.99, medium: 0, high: 0.01, uncertain: 0 }, 0));
+  await h.event('session.start', { cwd: '/fixture' });
+  const big = (request) => ({
+    usage: {
+      model: request.model,
+      input_tokens: 100,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 300_000,
+      output_tokens: 10,
+    },
+  });
+  await turn(h, 't1', 'Rename one variable.', 'composer', { response: big });
+  await h.event('turn.start', { turnId: 'agent', text: 'agent' });
+  await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: 'claude-opus-5-6' }, { usage: undefined }));
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+  answering(h, HIGH);
+  const messages = [user('Rename one variable.'), assistant('done'), user('Design the cache.')];
+  await turn(h, 't2', 'Design the cache.', 'composer', { messages, response: big });
+  const [, second] = decisions(h).rows.filter((row) => row.kind === 'start');
+  assert.equal(second.reason, 'model-held');
+  assert.equal(second.compact.code, 'would-compact');
 });
 
 test('a switch records what compacting first would have done beside what it wrote, and changes nothing', async () => {

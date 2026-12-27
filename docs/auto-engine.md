@@ -219,7 +219,7 @@ When you select **Auto**, Balanced can try a higher effort on the current model 
 
 - The classifier must confidently raise demand to high for producing code. The current model must be confirmed Sonnet 5.6 at low, medium or high. The normal upgrade must already qualify for Opus 5.6 xhigh.
 - Both routes must be on the plan. Sonnet xhigh must be eligible, cost less at the upper estimate and rate 2.5 for code. The [bundled rating](plans/router-2.0/rating-sources.md#anthropic-preset) of 1.5 does **not** qualify. The [development screen](plans/router-2.0/stage8-screen.md) uses a separate explicit rating, not a new default.
-- The step does not apply on startup, direct reasoning or debugging requests, near the context limit, under plan pressure, or during recovery. Quality does not take this step. Cost keeps its hard exclusions.
+- The step does not apply on startup, direct reasoning or debugging requests, near the context limit, while the running route's account is near its limit, or during recovery. Quality does not take this step. Cost keeps its hard exclusions.
 - Demand and the Opus target stay at 3. The accepted level is only 2.5. An ordinary tool continuation keeps the eligible trial route. A fresh review, repeated failure or hard prompts that together pass the [bar](#move-reasons) can take the stronger model. A later drop and new rise in demand can qualify again.
 
 The [retry calculation](reports/stage8-contrast.md) shows why the time to a correct result matters. It supplies no measured probability of success.
