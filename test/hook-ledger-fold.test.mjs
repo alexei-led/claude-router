@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { emptyStore, STORE_KEY, STORE_PREFIX } from '../lib/activity-stats.mjs';
-import { FOLD_MIN } from '../lib/ledger-fold.mjs';
+import { FOLD_MIN, seenKey, seenSessions } from '../lib/ledger-fold.mjs';
 import { emptySavingsStore, SAVINGS_PREFIX } from '../lib/savings.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, press, step } from './harness.mjs';
@@ -447,6 +447,108 @@ test('a session start deletes all but the newest session modes in the background
     assert.ok(!preferences.has(`${prefix}old0`) && preferences.has(`${prefix}old104`), prefix);
   }
   assert.equal(preferences.get('routing-mode:s1'), 'quality');
+});
+
+// Saved choices of 105 sessions of each kind, `old0` the oldest.
+const choices = () =>
+  [
+    ['mode:', 'manual'],
+    ['routing-mode:', 'cost'],
+    ['setup-use:', 'cheap'],
+  ].flatMap(([prefix, value]) => Array.from({ length: 105 }, (_, i) => [`${prefix}old${i}`, value]));
+const WITH_SETUP = JSON.stringify({ setups: { cheap: { mode: 'cost' } } });
+const chosenOf = (preferences, id) =>
+  ['mode:', 'routing-mode:', 'setup-use:'].map((prefix) => preferences.get(`${prefix}${id}`));
+
+test('a session resumed while another start prunes keeps its saved choices', async () => {
+  const preferences = new Map(choices());
+  const pruning = harness(JEV_KEY, preferences);
+  pruning.files.set(CONFIG, WITH_SETUP);
+  const timers = heldTimers(pruning);
+  await pruning.event('session.start', { cwd: '/fixture' });
+  // The start has listed what to delete; the deletes wait.
+  await timers.later.shift()();
+  const resumed = harness(JEV_KEY, preferences);
+  resumed.files.set(CONFIG, WITH_SETUP);
+  resumed.clear('old0');
+  await resumed.event('session.start', { cwd: '/fixture' });
+  await timers.runAll();
+  assert.deepEqual(chosenOf(preferences, 'old0'), ['manual', 'cost', 'cheap']);
+  assert.deepEqual(chosenOf(preferences, 'old1'), [undefined, undefined, undefined]);
+});
+
+test('reading a saved choice leaves it as it is, so a change made meanwhile and a failed write lose nothing', async () => {
+  const touched = [];
+  const own = /^(mode|routing-mode|setup-use):/;
+  const preferences = new (class extends Map {
+    set(key, value) {
+      if (own.test(key)) touched.push(key);
+      return super.set(key, value);
+    }
+    delete(key) {
+      if (own.test(key)) touched.push(key);
+      return super.delete(key);
+    }
+  })();
+  for (const [key, value] of [
+    ['mode:old0', 'manual'],
+    ['routing-mode:old0', 'cost'],
+    ['setup-use:old0', 'cheap'],
+  ])
+    Map.prototype.set.call(preferences, key, value);
+  const h = harness(JEV_KEY, preferences);
+  h.files.set(CONFIG, WITH_SETUP);
+  h.clear('old0');
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.settle();
+  assert.deepEqual(touched, []);
+});
+
+test('a session with routing off keeps its saved choices while it runs, however many sessions come after', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const preferences = new Map([['mode:old0', 'manual']]);
+  const running = harness(JEV_KEY, preferences);
+  running.clear('old0');
+  await running.event('session.start', { cwd: '/fixture' });
+  const newer = (from) => {
+    for (let i = from; i < from + 105; i++) preferences.set(`mode:new${i}`, 'auto');
+  };
+  const another = () => harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
+  // Days later, with no reply routed: its turn is the only sign of it.
+  t.mock.timers.setTime(NOW + 3 * 24 * 60 * 60 * 1000);
+  await turn(running, 't2');
+  newer(0);
+  await another();
+  assert.equal(preferences.get('mode:old0'), 'manual');
+  // Resumed days later in the same process, which already holds its mode, with no turn yet.
+  t.mock.timers.setTime(NOW + 6 * 24 * 60 * 60 * 1000);
+  await running.event('session.start', { cwd: '/fixture' });
+  await running.settle();
+  newer(100);
+  await another();
+  assert.equal(preferences.get('mode:old0'), 'manual');
+  // Gone once it has been quiet since before yesterday, and nothing names it any more.
+  t.mock.timers.setTime(NOW + 9 * 24 * 60 * 60 * 1000);
+  newer(200);
+  await another();
+  assert.equal(preferences.get('mode:old0'), undefined);
+  assert.deepEqual(
+    [...preferences.keys()].filter((key) => key.endsWith(':old0')),
+    [],
+  );
+});
+
+test('a session stays named as at work when the time zone changes', (t) => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = 'Pacific/Pago_Pago';
+  const key = seenKey('s', Date.parse('2026-11-25T10:00:00Z'));
+  process.env.TZ = 'Pacific/Kiritimati';
+  const { active } = seenSessions([key], Date.parse('2026-11-26T11:00:00Z'));
+  assert.deepEqual([...active], ['s']);
 });
 
 test('Delete history answers the press before the records are deleted, and stops a fold', async (t) => {

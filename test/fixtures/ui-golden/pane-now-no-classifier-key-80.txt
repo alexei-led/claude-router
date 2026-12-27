@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -20,7 +20,7 @@ Box flexDirection="column"
       "  "
     Text dimColor=true
       "see below"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="1 Now" variant="primary"
     Text
       " "
@@ -37,7 +37,7 @@ Box flexDirection="column"
     Text
       " "
     Button key="help" label="?" variant="secondary"
-  Box
+  Box flexWrap="wrap"
     Text color="warning"
       "  Jev: no API key, keeping the model  "
     Button hotkey="k" key="key" label="Set up"
@@ -46,7 +46,7 @@ Box flexDirection="column"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1
     Text color="suggestion" weight="semibold"
       "CURRENT ROUTE"
-    Box
+    Box flexWrap="wrap"
       Text
         "  "
       Text color="#e0708a"
@@ -57,12 +57,12 @@ Box flexDirection="column"
         "Opus 5.6 · xhigh"
       Text dimColor=true
         " · plan"
-      Box
+      Box flexWrap="wrap"
         Text
           "   "
         Text color="#d77757" italic=true
           "code"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         "  why   "
       Text
@@ -71,24 +71,24 @@ Box flexDirection="column"
         "   Jev 88% ≥ 82% · switch ≈ $0.48"
     Text color="suggestion" weight="semibold"
       "NEXT TURN"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         "  Effort    "
       Button key="effort-down" label="−"
       Button key="effort-up" label="+"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         "  Pin tier  "
       Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ Haiku·medium —"},{"value":"low","label":"▂▄ Haiku·high 3%"},{"value":"medium","label":"▂▄▆ Opus·medium 7%"},{"value":"high","label":"▶ ▂▄▆█ Opus·xhigh 88%"}] value="none"
     Text dimColor=true
       "    other models: /model, with routing off"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1
-    Box
+    Box flexWrap="wrap"
       Text color="suggestion" weight="semibold"
         "RECENT DECISIONS"
     Text dimColor=true
       "time   took  route                   work  calls  why"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         "15:50"
       Text dimColor=true
@@ -109,7 +109,7 @@ Box flexDirection="column"
         "      —  "
       Text
         "↑ clearly stronger"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         "15:55"
       Text dimColor=true
@@ -130,7 +130,7 @@ Box flexDirection="column"
         "      …  "
       Text
         "= no advice"
-    Box
+    Box flexWrap="wrap"
       Text
         "             "
       Text color="warning"
@@ -142,12 +142,12 @@ Box flexDirection="column"
     Text dimColor=true
       "every row: /router decisions"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1
-    Box
+    Box flexWrap="wrap"
       Text color="suggestion" weight="semibold"
         "PLAN"
       Text dimColor=true
         "  Claude plan usage"
-    Box
+    Box flexWrap="wrap"
       Text
         "  5h    "
       Text color="success"
@@ -158,7 +158,7 @@ Box flexDirection="column"
         "  37%"
       Text dimColor=true
         "   resets 17:00"
-    Box
+    Box flexWrap="wrap"
       Text
         "  7d    "
       Text color="warning"
@@ -168,7 +168,7 @@ Box flexDirection="column"
       Text color="warning"
         "  81%"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1
-    Box
+    Box flexWrap="wrap"
       Text color="suggestion" weight="semibold"
         "SESSION"
       Text dimColor=true
@@ -176,7 +176,7 @@ Box flexDirection="column"
       Text
         "  "
       Button key="band-detail-toggle" label="band: 2 rows"
-    Box
+    Box flexWrap="wrap"
       Text
         "  "
       Text weight="semibold"
@@ -184,7 +184,7 @@ Box flexDirection="column"
       Text dimColor=true
         "  API estimate · plan quota, not a charge  "
       Button key="usage-session" label="Usage"
-    Box
+    Box flexWrap="wrap"
       Text
         "  "
       Text color="success" weight="semibold"
@@ -193,7 +193,7 @@ Box flexDirection="column"
         " vs unrouted"
       Text dimColor=true
         " ≈$11.50"
-    Box
+    Box flexWrap="wrap"
       Text
         "  main  "
       Text
@@ -204,14 +204,14 @@ Box flexDirection="column"
         "████████████████"
       Text dimColor=true
         ""
-      Box
+      Box flexWrap="wrap"
         Text
           "  "
         Text color="success"
           "−$4.70"
         Text dimColor=true
           " vs Opus 5.6 · xhigh"
-    Box
+    Box flexWrap="wrap"
       Text
         "  agents"
       Text
@@ -222,14 +222,14 @@ Box flexDirection="column"
         "██████"
       Text dimColor=true
         "░░░░░░░░░░"
-      Box
+      Box flexWrap="wrap"
         Text
           "  "
         Text color="success"
           "−$1.00"
         Text dimColor=true
           " vs their picks"
-    Box
+    Box flexWrap="wrap"
       Text dimColor=true
         "  tiers "
       Text color="#5f9fe0" weight="semibold"
@@ -240,7 +240,7 @@ Box flexDirection="column"
         "█"
       Text dimColor=true
         "·"
-    Box
+    Box flexWrap="wrap"
       Text
         "        "
       Text color="#5f9fe0"
@@ -260,7 +260,7 @@ Box flexDirection="column"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1
     Text color="suggestion" weight="semibold"
       "CONTEXT"
-    Box
+    Box flexWrap="wrap"
       Text
         "  ctx    "
       Text color="success"
@@ -271,15 +271,15 @@ Box flexDirection="column"
         "  12%"
       Text dimColor=true
         "   ~120.3K / 1.00M"
-    Box
+    Box flexWrap="wrap"
       Text
         "  cache  "
-      Box
+      Box flexWrap="wrap"
         Text color="success"
           "90%"
         Text dimColor=true
           " last reply"
-      Box
+      Box flexWrap="wrap"
         Text dimColor=true
           " · "
         Text

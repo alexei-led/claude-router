@@ -6,8 +6,8 @@ import { GATEWAY_SETTINGS } from '../lib/display.mjs';
 import { bandSegments, fitSegments, lineWidth, SEPARATOR } from '../lib/ui/model/band.mjs';
 import { partGlyphs } from '../lib/ui/terminal/band.mjs';
 import { toneColor } from '../lib/ui/tokens.mjs';
-import { BAND_STATES } from './band-states.mjs';
-import { ELEMENTS, quiet } from './harness.mjs';
+import { BAND_STATES, ROUTED } from './band-states.mjs';
+import { ELEMENTS, quiet, texts } from './harness.mjs';
 
 const ROUTER_BUTTON_COLUMNS = 8;
 const SIXTY_COLUMNS = 60 - ROUTER_BUTTON_COLUMNS;
@@ -360,4 +360,23 @@ test('the toast of a switch to a fallback names the holder and its end before th
     'Claude plan 5h limit · back 19:00 → GLM 5.4 · max',
   );
   assert.equal(switchToast(DEFAULTS, opus, glm, null), 'Model changed: Opus 5.6 · medium → GLM 5.4 · max · ! held out');
+});
+
+test('a subagent band says at any width that a file was sent for it', () => {
+  const agent = {
+    routedModel: 'claude-haiku-5-5',
+    coreModel: 'claude-opus-5-6',
+    move: 'down',
+    brief: 'sent',
+    briefChars: 4000,
+  };
+  const shown = (columns, brief) => {
+    const options = { columns, agentId: 'a1', agent: { ...agent, brief }, back: true };
+    return texts(renderBand(ELEMENTS, DEFAULTS, ROUTED, null, options, quiet)).join('');
+  };
+  // 18 columns hold the Back button and the note alone.
+  for (let columns = 18; columns <= 140; columns += 1) assert.match(shown(columns, 'sent'), /file sent/, `${columns}`);
+  // The model goes last: 32 columns hold it and the note beside the button.
+  assert.match(shown(32, 'sent'), /Haiku 5\.5 {2}file sent/);
+  assert.doesNotMatch(shown(40, 'content'), /file sent/);
 });

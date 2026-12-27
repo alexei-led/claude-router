@@ -144,3 +144,39 @@ test('a move onto credits from a clear account is announced, naming only the pla
     ['Balanced Auto is using credits to conserve plan quota on codex-work (at least 85% used).'],
   );
 });
+
+// The first reading arrives after the first turn chose its route, so the dwell of that choice still runs.
+for (const [used, expected] of [
+  [90, 'gpt-work'],
+  [100, 'claude-haiku-5-5'],
+])
+  test(`a plan account first seen at ${used}% ${used < 100 ? 'waits out' : 'skips'} the dwell`, async (t) => {
+    const { h, reply } = await session(t, {
+      status: 404,
+      body: REPLY.replace('"used_percent": 100', `"used_percent": ${used}`),
+    });
+    assert.equal(h.requests.at(-1).model, 'gpt-work');
+    reply.status = 200;
+    t.mock.timers.tick(60_000);
+    await h.event('turn.complete', { turnId: step.turnId });
+    await h.event('turn.start', { turnId: 'next', text: 'One edit.' });
+    await drain(h.step({ ...step, turnId: 'next' }));
+    assert.equal(h.requests.at(-1).model, expected);
+  });
+
+test('a shadow trace keeps which account is full, and replay leaves it without the dwell', async (t) => {
+  const { h, reply } = await session(t, { routingEngine: 'shadow', status: 404 });
+  reply.status = 200;
+  t.mock.timers.tick(60_000);
+  await h.event('turn.complete', { turnId: step.turnId });
+  await h.event('turn.start', { turnId: 'next', text: 'One edit.' });
+  await drain(h.step({ ...step, turnId: 'next' }));
+  await h.event('turn.complete', { turnId: 'next' });
+  const trace = traceOf(h);
+  const ops = trace.events.flatMap((e) => e.operations ?? []).filter((o) => o.kind !== 'observed');
+  assert.deepEqual(ops.at(-1).planFull, ['codex-work']);
+  assert.deepEqual(
+    replayAuto(trace, replayTable(trace).rows).map((r) => r.pair.model),
+    ['gpt-work', 'claude-haiku-5-5'],
+  );
+});

@@ -6,6 +6,7 @@ import {
   accountRows,
   accountText,
   parseQuota,
+  planFacts,
   pressuredAccounts,
   proxyKey,
   quotaUrl,
@@ -71,6 +72,22 @@ test('pressure joins the Claude windows with the proxy accounts at 85%', () => {
   assert.equal(pressuredAccounts(config, null, quota, Date.parse('2026-12-27T15:00:00Z')), false);
   // The defaults hold Claude models alone, where the proxy has nothing to say.
   assert.deepEqual(pressuredAccounts(loadConfig({}), claude, quota, NOW), ['plan']);
+});
+
+test('an account is full only while a current window that does not regenerate is at 100%', () => {
+  const claude = (percentUsed) => ({
+    rateLimits: [{ kind: 'seven_day', percentUsed, resetsAt: '2026-12-30T00:00:00Z' }],
+  });
+  const full = (usage, text = REPLY, now = NOW) => planFacts(config, usage, parseQuota(text), now).planFull;
+  assert.deepEqual(full(claude(99)), ['codex-work']);
+  assert.deepEqual(full(claude(100)), ['plan', 'codex-work']);
+  assert.equal(full(null, REPLY, Date.parse('2026-12-27T15:00:00Z')), false);
+  // A regenerating budget comes back by itself, and a window without a reset time goes stale.
+  const synthetic = REPLY.replace('"used_percent": 38', '"used_percent": 100');
+  assert.deepEqual(full(null, synthetic), ['codex-work']);
+  const hard = synthetic.replace(/,\s*"next_regen_at"[^,]*,\s*"regen_percent": 2/, '');
+  assert.deepEqual(full(null, hard), ['codex-work', 'synthetic']);
+  assert.deepEqual(full(null, hard, NOW + STALE_MS + 1), ['codex-work']);
 });
 
 test('the token goes to plain http on loopback only, and alone', () => {

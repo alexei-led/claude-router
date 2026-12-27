@@ -67,6 +67,16 @@ test('open checkpoint follows the actual downAllowed input', () => {
   assert.equal(result.omitted, 0);
 });
 
+test('evidence says the dwell was skipped when a full account is left', () => {
+  const candidates = [
+    candidate('m0', { incumbent: true, billing: 'plan', account: 'plan' }),
+    candidate('m1', { billing: 'plan', account: 'second' }),
+  ];
+  const facts = { dwellAllowed: false, downAllowed: false, checkpointed: true, planFull: ['plan'] };
+  const result = routeEvidence(candidates, { route: { model: 'm1', effort: null }, requirement: 2 }, facts);
+  assert.deepEqual([result.dwellSkipped, result.checkpoint], [true, 'open']);
+});
+
 test('auto reports each proposal without persisting its evidence', () => {
   const config = { ...loadConfig({}), routingEngine: 'auto' };
   const nativeModel = Object.values(config.models)[0].id;

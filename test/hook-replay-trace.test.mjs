@@ -57,6 +57,24 @@ test('startup with injected messages records and exports a usable first request 
   assert.equal(evaluateReplay([exported]).fidelity.passed, true);
 });
 
+test('the store is measured without reading its seen: keys', async () => {
+  const read = [];
+  const preferences = new (class extends Map {
+    get(key) {
+      read.push(key);
+      return super.get(key);
+    }
+  })([['seen:2026-11-25:old', true]]);
+  const h = setup(undefined, preferences);
+  await begin(h);
+  await turn(h);
+  assert.equal(usableTrace(record(h)), true);
+  assert.deepEqual(
+    read.filter((key) => key.startsWith('seen:')),
+    [],
+  );
+});
+
 test('resumed assistant history cannot be fresh even without persisted records', async () => {
   const h = setup();
   await begin(h);

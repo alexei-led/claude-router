@@ -18,7 +18,7 @@ const { AGENTS, CHAINED, EARLY, EFFORT_ONLY, KEYS_SET, LEGACY, LOST, MIXED_BILLI
   './ui-states.mjs'
 );
 const { BAND_STATES, CLAUDE, ROUTED, SESSION_RECORDS } = await import('./band-states.mjs');
-const { ELEMENTS, goldenText, quiet } = await import('./harness.mjs');
+const { ELEMENTS, goldenText, overflows, quiet } = await import('./harness.mjs');
 const { CACHE_SESSION, NOW, OTHER, SESSION, STORE } = await import('./usage-fixtures.mjs');
 const { emptyUsage } = await import('../lib/usage.mjs');
 
@@ -438,6 +438,35 @@ test('the pane in each state', () => {
       ['pane-classifier-missing-key-100', draw('classifier-missing-key', 100)],
     ]),
   );
+});
+
+// A pane docked beside the transcript of a 120-column terminal is about 49 columns, and drew words broken in two. 40 is
+// the narrowest the band's goldens draw; above 100 columns every row fits. A negative or non-finite Box width makes the
+// engine refuse the whole tree, so none is drawn from 4 columns on, with a breakdown group open too.
+const badWidths = (node) => {
+  if (Array.isArray(node)) return node.flatMap(badWidths);
+  if (!node || typeof node !== 'object') return [];
+  const { width } = node.props ?? {};
+  const own = typeof width === 'number' && !(width >= 0 && width < Number.POSITIVE_INFINITY) ? [width] : [];
+  return [...own, ...badWidths(node.props?.children)];
+};
+test('no row of the pane is wider than a narrow pane', () => {
+  golden({ 'pane-usage-usage-49': pane(DEFAULTS, { ...RICH, tab: 'usage' }, CLAUDE, 49) });
+  const states = [
+    ...TABS.map((tab) => [tab, DEFAULTS, { ...RICH, tab }, CLAUDE]),
+    ...TABS.map((tab) => [`${tab} bare`, DEFAULTS, { ...BARE, tab }, null]),
+    ...Object.keys(EXTRAS).map((name) => [name, OWN_CONFIG[name] ?? DEFAULTS, { ...RICH, ...EXTRAS[name] }, CLAUDE]),
+  ];
+  const wrong = {};
+  for (const [name, config, view, usage] of states)
+    for (let columns = 4; columns <= 100; columns += 1) {
+      const tree = pane(config, view, usage, columns);
+      const widths = badWidths(tree);
+      if (widths.length) wrong[`${name} width at ${columns}`] = widths;
+      const rows = columns < 40 ? [] : overflows(tree, columns);
+      if (rows.length) wrong[`${name} at ${columns}`] ??= rows;
+    }
+  assert.deepEqual(wrong, {});
 });
 
 // The provider profiles and cache modes change the Routes tab; one of them and the Ollama classifier, the other tabs.

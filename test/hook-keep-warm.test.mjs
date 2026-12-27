@@ -89,6 +89,11 @@ test('a long tool keeps the cache warm once per lifetime, at a cost Router recor
   await drain(h.step({ ...step, turnId: 't1', index: 1, messageCount: 3 }, { stopReason: 'tool_use', usage: null }));
   assert.equal(lastAt(h), START + 8 * MINUTE);
   assert.equal(Math.max(...Object.values(h.loop().models).map((state) => state.prefixTokens)), 78_000);
+  // The part no ping read still ends with the lifetime the reply started, and the cash cap counts it from then.
+  assert.deepEqual(
+    Object.values(h.loop().models).map((state) => state.restAt),
+    [START],
+  );
   await h.event('turn.complete', { turnId: 't1' });
   const listing = await h.event('command.run', { command: 'router', args: 'decisions' });
   assert.match(listing.text, /ping +keep-warm +claude-opus\S+ +≈\$[\d.]+ +2 pings until/);

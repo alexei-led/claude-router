@@ -94,6 +94,7 @@ Only the active classifier receives text. The hook reads the transcript, and `st
 
 - `context.recentTurns` limits the dialogue (default 6 entries). `context.maxTextChars` limits each text (default 1,200 characters). A longer text keeps its head and its tail. Two are exceptions: `namedFileContent`, the first 4,000 characters of the file, and `namedFileDigest`, under 2,000 characters.
 - System messages, system reminders, tool inputs, tool results and images are never sent.
+- What Claude Code writes into your messages around a local command or a `!` command is never sent: the caveat, the output, the `!` input, and a local command typed without arguments. Arguments you typed to a command stay, and so does a tag you only name in your text. Router drops whole tagged blocks at the start of a message's text, so a block you paste there goes too. When nothing else is left, as in Claude's answer to a `!` command, Router does not ask the classifier and keeps the current route.
 - Text that matches the [secret patterns](configuration.md#classifier-secret-redaction) becomes `[redacted]` before Router clips it. The patterns can still miss a secret.
 - A text longer than twice `maxTextChars` plus 131,072 characters is masked at its two ends only, each about `maxTextChars` plus 65,536 characters, cut at a line break. If the start has no line break far enough in, Router cuts inside the line and keeps only its first characters. A JSON secret or an element such as `<token>` that is still open at that cut is masked up to it, even when a prompt only names `<token>`; the text before it is kept. An end that has no line break there is left out.
 - A progress turn (`task-notification`, `observer`, `observer-activity`, `auto-continuation`) sends the active goal as `currentRequest` and the report as the newest dialogue entry. This also applies with activity routing off.
@@ -220,7 +221,7 @@ flowchart LR
 - **Band.** `model/band.mjs` returns segments with a priority, and `fitSegments` drops the lowest when the row is narrow. The terminal band also reads the config and view for its hover controls.
 - **Fallback.** If a graphical renderer throws, `orTerminal` logs the error and draws the terminal tree. Without an `onFallback` callback the error passes through, so a test fails.
 - **Color.** `lib/ui/tokens.mjs` is the only file with colors. A model names a tone. Theme tones use Claude Code theme keys. Tiers, model families and activities use hex values.
-- **Width.** From 72 columns (`PANEL_COLUMNS`) the terminal pane draws its sections in boxes.
+- **Width.** From 72 columns (`PANEL_COLUMNS`) the terminal pane draws its sections in boxes. A row wider than a narrow pane moves whole parts to the next line; a table that would lose its columns that way has a narrow layout of its own.
 - **State.** `ui.render` writes nothing. The hook owns the view and binds the actions.
 
 The [user guide](user-guide.md#open-the-router-pane) explains what each screen shows.
@@ -382,11 +383,14 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 
 `$.store` is one JSON file for all sessions of the plugin.
 
+A session reads its mode at its start and in each turn, and then writes `seen:<day>:<session>` (the UTC day) once a day. A start's pruning lists the keys again before each delete and leaves the choices of a session so named today or yesterday, so a resume during the pruning keeps them. The choices themselves are not written again, so a change made meanwhile is not lost.
+
 | Key | Content | Lifetime |
 | --- | --- | --- |
-| `mode:<session>` | Routing on or off | The newest 100 stay |
-| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; the newest 100 stay |
-| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; the newest 100 stay |
+| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a `seen:` key of today or yesterday |
+| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; else as `mode:` |
+| `setup-use:<session>` | The setup the session uses | Until `/router use profile`; else as `mode:` |
+| `seen:<day>:<session>` | Nothing: the session started or ran a turn that day | Deleted by a start once older than yesterday |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |
 | `holds/<account>` | An account hold | Until an answer, a release or a newer hold |

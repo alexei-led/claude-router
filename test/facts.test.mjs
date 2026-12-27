@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   completedSince,
+  consultHistory,
   extractFacts as factsFromRequest,
   observedActivity,
   observedActivityBoundary,
   progressEvidence,
   promptIndex,
   routingBucket,
+  userText,
   verifiedSince,
 } from '../lib/facts.mjs';
 import { assistant, body, memory, toolResult, user } from './helpers.mjs';
@@ -798,4 +800,65 @@ test('observed activity requires a prompt or a trustworthy normalized review cur
 test('a review cursor cannot expose activity before the current prompt', () => {
   assert.equal(observedActivityBoundary(4, 0), 4);
   assert.equal(observedActivityBoundary(4, 3), 4);
+});
+
+test('local command output never reaches a classifier, and what a person typed stays', () => {
+  const block = (text) => ({ type: 'text', text });
+  const tagged = (tag, text) => `<${tag}>${text}</${tag}>`;
+  const local = (name, args) =>
+    `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>\n`;
+  const custom = '<command-message>review</command-message>\n<command-name>/review</command-name>';
+  const mention = 'why does `<bash-stdout>x</bash-stdout>` show up? <local-command-stdout>y</local-command-stdout>';
+  const unclosed = '<bash-stdout> is the tag I mean';
+  const commands = [
+    block(`${tagged('local-command-caveat', 'caveat')}\n`),
+    block(local('reload-plugins', '')),
+    block(`${tagged('local-command-stdout', 'OUT')}\n<forked-skill-launch>OUT</forked-skill-launch>\n`),
+    block(`${tagged('local-command-stderr', 'OUT')}\n`),
+    block(`${tagged('bash-input', 'OUT')}\n`),
+    block(`${tagged('bash-stdout', 'OUT')}${tagged('bash-stderr', '')}`),
+  ];
+  const cases = [
+    ['typed text after the blocks', [...commands, block('now fix it')], 'now fix it'],
+    [
+      'typed text in the same string',
+      [block(`${tagged('bash-stdout', 'OUT')}\nnow </bash-stdout> it`)],
+      'now </bash-stdout> it',
+    ],
+    [
+      'typed text between two blocks',
+      [block(`${tagged('bash-stdout', 'OUT')}\nexplain this\n${tagged('bash-stdout', 'b')}`)],
+      `explain this\n${tagged('bash-stdout', 'b')}`,
+    ],
+    [
+      'typed text ending in the closing tag',
+      [block(`${tagged('bash-stdout', 'OUT')}\nwhy is it closed by </bash-stdout>`)],
+      'why is it closed by </bash-stdout>',
+    ],
+    ['arguments of a command', [block(local('goal', 'ship it'))], local('goal', 'ship it').trim()],
+    ['a custom command', [block(custom)], custom],
+    ['a tag named in prose', [block(mention)], mention],
+    ['an unclosed tag', [block(unclosed)], unclosed],
+  ];
+  const context = { recentTurns: 2, maxTextChars: 500 };
+  for (const [name, content, expected] of cases) {
+    const messages = [{ role: 'user', content }];
+    assert.equal(factsFromRequest(body(messages), memory(), context).prompt, expected, name);
+    assert.equal(userText(content.map((b) => b.text).join('')).includes('OUT'), false, name);
+    assert.deepEqual(consultHistory(messages, context).recent, [expected], name);
+  }
+
+  // A message left empty takes no slot of the window.
+  const facts = factsFromRequest(
+    body([user('fix the bug'), assistant('done'), { role: 'user', content: commands }, user('next')]),
+    memory(),
+    context,
+  );
+  assert.deepEqual(
+    facts.turns.map((turn) => turn.text),
+    ['fix the bug', 'done'],
+  );
+  // Many wrappers, then many unclosed ones: each is read once.
+  const hostile = tagged('bash-stdout', 'x').repeat(20_000) + '<bash-stdout>'.repeat(20_000);
+  assert.equal(userText(hostile), '<bash-stdout>'.repeat(20_000));
 });

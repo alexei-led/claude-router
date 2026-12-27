@@ -1,5 +1,5 @@
 Box flexDirection="column"
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTER"
     Text
@@ -20,7 +20,7 @@ Box flexDirection="column"
       "  "
     Text color="success"
       "Jev ready · 347 ms"
-  Box
+  Box flexWrap="wrap"
     Button hotkey="1" key="tab-now" label="1 Now" variant="secondary"
     Text
       " "
@@ -39,12 +39,12 @@ Box flexDirection="column"
     Button key="help" label="?" variant="secondary"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="suggestion" weight="semibold"
       "ROUTES"
     Text dimColor=true
       " · which model runs, by tier and activity · edit, then Save"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=26
       Select key="activity-mode" label="Activity routing" options=[{"value":"off","label":"off"},{"value":"on","label":"on"}] value="off"
     Box flexShrink=0 width=2
@@ -52,14 +52,14 @@ Box flexDirection="column"
         "●"
     Text dimColor=true
       "not asked; every turn runs its tier’s model"
-  Box
+  Box flexWrap="wrap"
     Text dimColor=true
       "Activity overrides in use"
     Text dimColor=true
       " · not in use after Save"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text
         ""
@@ -75,7 +75,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Text color="#e0708a" weight="semibold"
         " high"
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text weight="semibold"
         "every turn"
@@ -87,7 +87,7 @@ Box flexDirection="column"
       Button key="cell-tier-medium" label=" opus·medium" plain=true
     Box flexShrink=0 width=16
       Button key="cell-tier-high" label=" opus·xhigh" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "code"
@@ -99,7 +99,7 @@ Box flexDirection="column"
       Button dimColor=true key="cell-code-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-code-high" label=" opus·max●" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "debug"
@@ -111,7 +111,7 @@ Box flexDirection="column"
       Button dimColor=true key="cell-debug-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-debug-high" label=" ·" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "explore"
@@ -123,7 +123,7 @@ Box flexDirection="column"
       Button dimColor=true key="cell-explore-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-explore-high" label=" ·" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "plan"
@@ -135,7 +135,7 @@ Box flexDirection="column"
       Button dimColor=true key="cell-plan-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-plan-high" label=" ·" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "review"
@@ -147,7 +147,7 @@ Box flexDirection="column"
       Button dimColor=true key="cell-review-medium" label=" ·" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-review-high" label=" ·" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "ops"
@@ -159,7 +159,7 @@ Box flexDirection="column"
       Button dimColor=true key="cell-ops-medium" label=" haiku·high°" plain=true
     Box flexShrink=0 width=16
       Button dimColor=true key="cell-ops-high" label=" ·" plain=true
-  Box
+  Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
         "docs"
@@ -212,7 +212,7 @@ Box flexDirection="column"
     "- activityRouting                on"
   Text color="success"
     "+ activityRouting                off"
-  Box
+  Box flexWrap="wrap"
     Text color="warning"
       "● 5 unsaved routing changes  "
     Button hotkey="s" key="save-routing" label="Save" variant="primary"
@@ -221,7 +221,7 @@ Box flexDirection="column"
     Button hotkey="d" key="discard-routing" label="Discard"
   Text
     " "
-  Box
+  Box flexWrap="wrap"
     Text color="success"
       "Saved routes  "
     Button hotkey="u" key="undo" label="Undo"

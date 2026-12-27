@@ -186,7 +186,7 @@ For a move up, a stronger tier takes two agreeing answers, or one answer for a c
 
 A move down on the same task needs all of these:
 
-- **Dwell.** At least `policy.minDwellRequests` requests (8) since the last model change.
+- **Dwell.** At least `policy.minDwellRequests` requests (8) since the last model change. In Auto, leaving a [full plan account](configuration.md#plan-accounts-near-their-limit), at 100% of a limit that does not refill, does not wait for it.
 - **Checkpoint.** Fresh completion evidence after that change.
 - **Support.** At least 90% probability for the cheaper tier or activity (`policy.downgradeMass`, 65% in `cost`).
 - **Payback.** The cheaper route must repay its cache write. A costly write raises the support bar.

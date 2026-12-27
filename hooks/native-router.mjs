@@ -144,7 +144,7 @@ import {
   promptIndex,
   recentFailedToolIds,
   routingBucket,
-  stripReminders,
+  userText,
 } from '../lib/facts.mjs';
 import {
   accountNames,
@@ -192,6 +192,9 @@ import {
   archiveValue,
   deadKeys,
   foldChunks,
+  isSeenKey,
+  seenKey,
+  seenSessions,
   settledSessions,
   withoutFolded,
 } from '../lib/ledger-fold.mjs';
@@ -212,7 +215,7 @@ import {
   SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
 import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
-import { otherPlanAccounts, parseQuota, pressuredAccounts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
+import { otherPlanAccounts, parseQuota, planFacts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
 import { startedSince } from '../lib/records.mjs';
 import {
   appendTrace,
@@ -431,8 +434,8 @@ function createRouter(options) {
     // clients of their own (reviewClientOf, spawnClientOf).
     clients: new Map(),
     prompts: new Map(),
-    // The files each turn's prompt names, read from its full text, and the excerpt and digest sent of one (namedBrief), with its
-    // path in the project. In memory only.
+    // The files each turn's prompt names, read from its full text, and the excerpt and digest sent of one (namedBrief),
+    // with its path in the project; `untyped` when the prompt holds nothing a person typed. In memory only.
     turnFiles: new Map(),
     decisions: new Map(),
     // Where each turn's prompt came from (originKind), matched at turn.start: the submission running its prompt.submit
@@ -505,6 +508,8 @@ function createRouter(options) {
     ),
     // The auto|manual mode this process last wrote or read for each session, so a turn does not write it again.
     storedModes: /** @type {Map<string, string>} */ (new Map()),
+    // The `seen:` keys this process wrote (markSeen), one a session and day.
+    seen: /** @type {Set<string>} */ (new Set()),
     // The read of the counts kept across sessions in progress (readLedgers), a refresh of them due from a timer
     // (refreshLedgersLater), and the pane's refresh (refreshPane).
     ledgerRead: /** @type {{ sessionId: string, read: Promise<{ patch: object, read: LedgerRead[] }> } | null} */ (
@@ -978,14 +983,13 @@ const TRACE_MEASURE_MS = 15 * 60 * 1000;
 const TRACE_MEASURE_MARGIN = 256 * 1024;
 
 // The bytes of the records of `keys` outside the traces. A record deleted since the listing counts nothing; one that
-// cannot be read throws.
+// cannot be read throws. A `seen:` key is not read: what it holds is always `true`.
 async function measureStore($, keys) {
-  const names = keys.filter((key) => !isTraceKey(key));
+  const names = keys.filter((key) => !isTraceKey(key) && !isSeenKey(key));
   const values = await getMany($, names);
-  return values.reduce(
-    (bytes, value, i) => (value === undefined ? bytes : bytes + traceBytes(names[i]) + traceBytes(value) + 2),
-    2,
-  );
+  const bytesOf = (key, value) => traceBytes(key) + traceBytes(value) + 2;
+  const seen = keys.filter(isSeenKey).reduce((bytes, key) => bytes + bytesOf(key, true), 2);
+  return values.reduce((bytes, value, i) => (value === undefined ? bytes : bytes + bytesOf(names[i], value)), seen);
 }
 
 // A turn's trace is written after the turn, from a timer, one flush at a time: the next prompt does not wait on it.
@@ -1140,6 +1144,8 @@ async function readView($, router) {
 // override the start rule.
 async function savedMode($, router) {
   const sessionId = await $.session.id();
+  // Every session reads its mode at its start and in each turn, so this one place names a session at work.
+  markSeen($, router, sessionId);
   if (router.modes.has(sessionId)) return router.modes.get(sessionId);
   let saved;
   try {
@@ -1151,6 +1157,15 @@ async function savedMode($, router) {
   router.modes.set(sessionId, saved);
   router.storedModes.set(sessionId, saved);
   return saved;
+}
+
+// Names a session as at work today (seenKey), so a start's pruning leaves its saved choices. The choices themselves are
+// not written again: a write of its own made meanwhile would be lost. From a timer, as a draw reads choices too.
+function markSeen($, router, sessionId) {
+  const key = seenKey(sessionId, Date.now());
+  if (router.seen.has(key)) return;
+  router.seen.add(key);
+  $.clock.after(0, () => $.store.set(key, true).catch(() => router.seen.delete(key)));
 }
 
 // A store that cannot be read gives `fallback`, as no saved mode does: one failed read never turns routing off.
@@ -1637,7 +1652,9 @@ function foldLater($, router, chunks, sessionId, resets = router.statsResets, do
         endFold($, router, sessionId);
         return;
       }
-      if (chunk.drop) {
+      if (chunk.stillDead) {
+        for (const key of chunk.drop) if (await chunk.stillDead(key)) await deleteUnless($, [key]);
+      } else if (chunk.drop) {
         const changed =
           chunk.held && ((current, key) => JSON.stringify(current) !== JSON.stringify(chunk.held.get(key)));
         for (const key of await deleteUnless($, chunk.drop, changed)) done.add(key);
@@ -1869,10 +1886,17 @@ async function refreshAfterStart($, router) {
   // One fold chain per process: the lease names a session, and two chains of one session would both pass it.
   if ((await $.session.id()) !== sessionId || router.folding) return;
   const keys = await $.store.keys();
-  const dead = [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX].flatMap((prefix) =>
-    deadKeys(keys, { modePrefix: prefix, ownMode: `${prefix}${sessionId}` }),
-  );
-  const chunks = foldChunks(read, { sessionId, now: Date.now(), dead });
+  const deadIn = (listing, current) => {
+    const seen = seenSessions(listing, Date.now());
+    return [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX]
+      .flatMap((prefix) =>
+        deadKeys(listing, { modePrefix: prefix, ownMode: `${prefix}${current}`, active: seen.active }),
+      )
+      .concat(seen.stale);
+  };
+  // Listed again at each delete: a session resumed since has named itself (markSeen).
+  const stillDead = async (key) => deadIn(await $.store.keys(), await $.session.id()).includes(key);
+  const chunks = foldChunks(read, { sessionId, now: Date.now(), dead: deadIn(keys, sessionId), stillDead });
   if (!chunks.length || router.folding) return;
   // biome-ignore lint/nursery/useAtomicUpdates: read and set with no await between, so no other chain starts in between
   router.folding = true;
@@ -2475,8 +2499,10 @@ function detailText(config, view, usage) {
   ].join('\n');
 }
 
-const pressureAt = (router, cfg, context, now) =>
-  cfg.routingEngine !== 'table' && pressuredAccounts(cfg, context, router.quota?.accounts, now);
+const planAt = (router, cfg, context, now) =>
+  cfg.routingEngine === 'table'
+    ? { planPressure: false, planFull: false }
+    : planFacts(cfg, context, router.quota?.accounts, now);
 
 // claude-proxy's plan usage (lib/quota.mjs): read off the turn path, so a turn decides on the last reading it has.
 const QUOTA_TTL_MS = 60_000;
@@ -3070,9 +3096,10 @@ async function decideTurn($, router, e, signal, step) {
     router.consultEarly.delete(e.turnId);
     const reuse = !explicit && reusableConsult(router, e, cfg, step, early);
     const adviceStarted = Date.now();
+    const unasked = asksNothing(router, e.turnId, explicit);
     const result = reuse
       ? early.result
-      : explicit
+      : unasked
         ? { advice: null, error: null }
         : await askTurnClassifier(
             $,
@@ -3092,7 +3119,7 @@ async function decideTurn($, router, e, signal, step) {
     // The wait for advice alone, comparable with the activity probe's p95; the routing after it is not the classifier's.
     const adviceMs = reuse
       ? early.adviceMs
-      : explicit || !classifierTimed(result.error)
+      : unasked || !classifierTimed(result.error)
         ? null
         : Date.now() - adviceStarted;
     if (controller.signal.aborted || (await $.session.id()) !== sessionId || (await modeOf($, router)) !== 'auto')
@@ -3107,7 +3134,7 @@ async function decideTurn($, router, e, signal, step) {
       router.turnConfigs.set(e.turnId, { config: { ...cfg, routingMode: step.cfg.routingMode }, configured: cfg });
     const outage = adviceOutage(loop.noAdvice, result);
     const now = Date.now();
-    const facts = { ...promptFacts, planPressure: pressureAt(router, cfg, context, now) };
+    const facts = { ...promptFacts, ...planAt(router, cfg, context, now) };
     const traceInput = {
       facts,
       advice: result.advice,
@@ -3389,7 +3416,7 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
     const facts = {
       ...stepFacts(cfg, router, currentLoop, e, messages, context),
       midTurn: true,
-      planPressure: pressureAt(router, cfg, context, now),
+      ...planAt(router, cfg, context, now),
     };
     const traceInput = {
       facts,
@@ -3897,15 +3924,17 @@ async function startTurn($, router, e) {
   if (!(await ensureInitialized($, router)) || router.sessionEpoch !== sessionEpoch) return;
   await fixTurnConfig($, router, e.turnId, sessionEpoch);
   if (router.sessionEpoch !== sessionEpoch) return;
-  const text = maskedClip(stripReminders(e.text), router.config.context);
+  const typed = userText(e.text);
+  const text = maskedClip(typed, router.config.context);
   const origin = originOfTurn(router, e);
   router.turnOrigins.set(e.turnId, origin);
   const sessionId = await $.session.id();
   // A turn started meanwhile owns the goal; this turn still asks the classifier about its own prompt.
   router.prompts.set(e.turnId, text);
   // Before the prompt is clipped: a cut path can name another file.
-  router.turnFiles.set(e.turnId, { names: namedFiles(stripReminders(e.text)) });
-  if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, e.text);
+  // A `!` command that Claude answers starts a turn with its output alone.
+  router.turnFiles.set(e.turnId, { names: namedFiles(typed), untyped: Boolean(e.text) && !typed });
+  if (consultEnabled(router.config, 'failure', router.view?.mode)) router.consultPrompts.set(e.turnId, typed);
   if (router.goalEpoch !== epoch || router.goalTurnId !== e.turnId) return;
   const previous = router.goal?.sessionId === sessionId ? router.goal.text : null;
   const candidate = isGoalOrigin(origin) ? text : null;
@@ -3992,6 +4021,10 @@ function clearGoal(router) {
   for (const [turnId, note] of router.progressNotes) router.prompts.set(turnId, note);
   router.progressNotes.clear();
 }
+
+// A turn with nothing to judge: a pin, or a prompt that holds nothing a person typed. It keeps the route, and is no
+// outage.
+const asksNothing = (router, turnId, explicit) => explicit || router.turnFiles.get(turnId)?.untyped === true;
 
 async function askTurnClassifier($, router, cfg, credentials, asked, signal, goal, origin, names = []) {
   const started = Date.now();
@@ -4317,7 +4350,7 @@ async function earlyConsult($, router, e, next, kind) {
     view.phase === 'unavailable' ||
     !consultEnabled(config, 'hard', view.mode) ||
     !userSubmit(e, kind) ||
-    promptKeyword(e.text) ||
+    promptKeyword(userText(e.text)) ||
     router.prompts.has(router.mainTurnId) ||
     router.consultRunning
   )
@@ -4386,7 +4419,7 @@ async function earlyConsult($, router, e, next, kind) {
       currentStep: facts.prompt,
     },
     kind,
-    namedFiles(stripReminders(e.text)),
+    namedFiles(userText(e.text)),
   );
   if (!live()) return null;
   const adviceMs = classifierTimed(result.error) ? Date.now() - started : null;
@@ -4407,7 +4440,7 @@ async function earlyConsult($, router, e, next, kind) {
     trigger: 'hard',
     sessionId,
     messages,
-    prompt: e.text,
+    prompt: userText(e.text),
     images,
     live,
     signal: next.signal,
@@ -4436,7 +4469,7 @@ async function hardConsultPair($, router, cfg, configured, loop, preview, settin
   const now = Date.now();
   const accountHolds = withoutDueAccountHolds(allHolds, now);
   const input = {
-    facts: { ...facts, contextTokens: context.tokens, planPressure: pressureAt(router, cfg, context, now) },
+    facts: { ...facts, contextTokens: context.tokens, ...planAt(router, cfg, context, now) },
     advice: result.advice,
     nativeModel: preview.model,
     configured,
@@ -4865,7 +4898,7 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   const facts = {
     ...stepFacts(cfg, router, loop, request, messages, context, true),
     midTurn: true,
-    planPressure: pressureAt(router, cfg, context, Date.now()),
+    ...planAt(router, cfg, context, Date.now()),
   };
   const failure = facts.failure;
   if (!failure || !failures.some((call) => call.tool_use_id === failure.toolId)) return null;
@@ -5527,7 +5560,7 @@ async function decideSpawn($, router, cfg, e, definition, signal) {
     // The wait delays the subagent's start, so it is the classifier's deadline capped at SPAWN_DEADLINE_MS.
     const deadlineMs = Math.min(entry.timeoutMs, SPAWN_DEADLINE_MS);
     const started = Date.now();
-    const names = namedFiles(stripReminders(`${e.description ?? ''}\n${e.prompt ?? ''}`));
+    const names = namedFiles(userText(`${e.description ?? ''}\n${e.prompt ?? ''}`));
     brief = credentials.missing ? null : await namedBrief($, cfg, router, names, deadlineMs);
     // The file read spends that deadline too.
     const timeoutMs = brief ? Math.max(1, deadlineMs - (Date.now() - started)) : deadlineMs;
@@ -6789,9 +6822,10 @@ async function sendPing($, router, warm) {
 
 // A ping changes one thing routing knows: the lifetime of part of the cache the last request used has started again.
 // The next main step applies it to the loop it loads, since a `$.state.get` beside the running tool may read an older
-// moment. The state holds one prefix and one time, so only the renewed part is kept: in the minute the rest still
-// lives, Router counts less warm cache than there is, never more. Only the pinged model's state is renewed: a
-// substituted reply leaves none for the model that served it, and another model's cache was not read.
+// moment. The state holds one prefix and one time, so only the renewed part counts as warm: while the rest still
+// lives, Router counts less warm cache than there is, never more. `restAt` keeps when the rest's lifetime began, for
+// the cash cap. Only the pinged model's state is renewed: a substituted reply leaves none for the model that served it,
+// and another model's cache was not read.
 function renewedLoop(router, cfg, loop) {
   const states = Object.entries(loop.models ?? {});
   const newest = Math.max(...states.map(([, state]) => state.lastAt));
@@ -6805,7 +6839,9 @@ function renewedLoop(router, cfg, loop) {
   traceGap(router, cfg.routingEngine);
   const [key, warm] = pinged;
   const prefixTokens = Math.min(warm.prefixTokens, renewed.tokens);
-  return { ...loop, models: { ...loop.models, [key]: { ...warm, lastAt: renewed.at, prefixTokens } } };
+  // What the ping did not read keeps the lifetime it had: the cash cap counts it once that is over (coldShare).
+  const rest = prefixTokens < warm.prefixTokens ? { restAt: warm.restAt ?? warm.lastAt } : {};
+  return { ...loop, models: { ...loop.models, [key]: { ...warm, ...rest, lastAt: renewed.at, prefixTokens } } };
 }
 
 async function recordPing($, router, warm, { at, usd, failure }) {
@@ -7325,7 +7361,7 @@ async function continueAuto($, router, cfg, prior, e, context, { wire, ...traceI
   const facts = {
     ...stepFacts(cfg, router, loop, e, messages ?? [], context),
     midTurn: true,
-    planPressure: pressureAt(router, cfg, context, now),
+    ...planAt(router, cfg, context, now),
   };
   // An unreadable transcript cannot establish that an image-ineligible request is safe.
   facts.hasImages = messages ? hasImages(messages) : true;
@@ -7581,9 +7617,11 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
         ? effortMessages === null || hasImages(effortMessages)
         : await imagesOf($, cfg, loop.decision);
   const now = Date.now();
+  const plans = cfg.routingEngine === 'shadow' && planAt(router, cfg, context, now);
   const traceInput = {
     hasImages: images,
-    planPressure: cfg.routingEngine === 'shadow' && pressureAt(router, cfg, context, now),
+    planPressure: plans ? plans.planPressure : false,
+    planFull: plans ? plans.planFull : false,
     nativeModel,
     contextTokens: context.tokens,
     contextKnown: context.known,

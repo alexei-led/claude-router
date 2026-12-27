@@ -369,7 +369,7 @@ declare module 'claude-code' {
     // The route (models key, effort) the last routed decision ran for lastRoute; absent in loops saved before 1.15.
     route?: RouterRoute | null;
     state: RouterPolicyState;
-    models: Record<string, { lastAt: number; prefixTokens: number }>;
+    models: Record<string, { lastAt: number; prefixTokens: number; restAt?: number }>;
     resolutions: Record<string, string>;
     lastRequest: {
       model: string;

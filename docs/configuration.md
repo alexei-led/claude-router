@@ -327,7 +327,7 @@ A ping goes out only while everything this wait has spent, plus the next ping, s
 
 No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache and an `output` price, or the last request read fewer than 20,000 tokens from the cache (as a first request often does). None goes out either when the efforts of a model do not share a cache, so that a fork would write the conversation again (Amazon Bedrock, Google Vertex AI, Microsoft Foundry, `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`, or a `cache.effortScope` other than `shared` or `auto`), when the cache lifetime is 60 seconds or less, or when the cache already lapsed. The lifetime is the one the reply was made with.
 
-Pinging stops until the next reply when a ping fails, has no price, reads under 20,000 tokens from the cache, or sends or writes more than it reads. After two such pings in a row it stops for the rest of the session. After a ping, Router's estimates count only the part it read as warm.
+Pinging stops until the next reply when a ping fails, has no price, reads under 20,000 tokens from the cache, or sends or writes more than it reads. After two such pings in a row it stops for the rest of the session. After a ping, Router's estimates count only the part it read as warm. Once the lifetime the rest had is over, [`cashCapUsd`](#accounts-and-fallback-chains) counts what writing the rest costs.
 
 It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a subagent's permission prompt until that subagent starts the tool it asked about (one from the list), sends its next request or ends, or while an MCP server waits for your answer to any of its questions. A permission prompt of the main conversation does not stop pings: its tool does not run yet, so they go on only while another tool does. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
 
@@ -822,6 +822,8 @@ The pane shows chains and holds but does not edit them.
 ### Plan accounts near their limit
 
 A plan account is near its limit when a usage window is at 85% or more. In every mode, Auto then prefers an adequate `plan` route on another account. When none is left, `balanced` uses credits.
+
+Such a move waits for `minDwellRequests` like any cheaper move. An account at 100% of a window that does not regenerate is full, and leaving it does not wait. The checkpoint on the same task, holds, pins and `cashCapUsd` still apply.
 
 - Claude: Claude Code's 5-hour and 7-day windows count for the default account `plan`, while every `plan` model on it is a `claude-` model. With Claude models only, every `plan` model must be on it.
 - Other accounts: Router reads Codex and Synthetic usage from [claude-proxy](providers.md#plan-usage-from-claude-proxy) v0.10.0 or later, on Claude Code 2.1.333 or later. Give those models their own `account`. The pane and `/router` show one row for each, with the used share, the reset and the age of the reading.

@@ -242,6 +242,12 @@ test('the breakdown groups by activity, model or tier, g presses the next groupi
     '  ▸ ▂▄▆                        6    ≈$1.80         −$1.20',
     '  ▸ ▂▄▆█                       4    ≈$2.00          $0.00',
   ]);
+  // A docked pane closes the columns up, and a cost of three digits still stands apart from the count.
+  const costly = structuredClone(SESSION);
+  for (const day of Object.values(costly.days))
+    for (const cell of Object.values(day.cells)) for (let i = 1; i <= 5; i += 1) cell[i] *= 100;
+  const docked = lines({ usageSession: costly, usageGroup: 'tier' }, { columns: 49 }).join('\n');
+  assert.match(docked, /▂▄▆█ +4 ≈\$200\.00 /);
 });
 
 test('c switches the trend for What if: the same tokens on each model alone, against yours', () => {
