@@ -260,7 +260,7 @@ The numbers show the shape. They are not ratings.
 
 ## Cache behavior
 
-`cache` controls cost estimates only. It does not change the provider's cache; [keeping the cache warm](#keeping-the-cache-warm) renews part of it.
+`cache` controls cost estimates, and when [keep-warm pings](#keeping-the-cache-warm) go out: its mode, lifetimes, effort scope and write price decide them. It does not change the provider's cache.
 
 | Key | Claude default | Other providers | Effect |
 | --- | --- | --- | --- |
@@ -325,9 +325,11 @@ The saving is partial. A fork does not carry the reply that called the tool and 
 
 A ping goes out only while everything this wait has spent, plus the next ping, stays under what writing the renewed part again would cost above reading it. Before the first ping of a wait, Router estimates that ping from the last request: what it read from the cache is the renewed part, what it wrote or sent uncached goes at the input price, and the reply is taken as 200 tokens. After a ping, its real read and cost are used.
 
-No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache and an `output` price, the last request read fewer than 20,000 tokens from the cache (as a first request often does), or the cache already lapsed. Pinging stops until the next reply when a ping fails, reads under 20,000 tokens from the cache, or sends or writes more than it reads. After a ping, Router's estimates count only the part it read as warm.
+No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache and an `output` price, or the last request read fewer than 20,000 tokens from the cache (as a first request often does). None goes out either when the efforts of a model do not share a cache, so that a fork would write the conversation again (Amazon Bedrock, Google Vertex AI, Microsoft Foundry, `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`, or a `cache.effortScope` other than `shared` or `auto`), when the cache lifetime is 60 seconds or less, or when the cache already lapsed. The lifetime is the one the reply was made with.
 
-It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a permission prompt until a tool from the list starts (a subagent's included), or while an MCP server waits for your answer to its question. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
+Pinging stops until the next reply when a ping fails, has no price, reads under 20,000 tokens from the cache, or sends or writes more than it reads. After two such pings in a row it stops for the rest of the session. After a ping, Router's estimates count only the part it read as warm.
+
+It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a permission prompt until the thread that asked (the main conversation or that subagent) starts a tool from the list, sends its next request or ends, or while an MCP server waits for your answer to any of its questions. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
 
 ```json
 { "keepWarm": "off" }
