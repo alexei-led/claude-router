@@ -794,3 +794,52 @@ test('turns whose queued trace flushes run after a reset in another session keep
   assert.ok(trace.startedAt >= h.preferences.get('savings:reset:v1'));
   assert.deepEqual(trace.events, []);
 });
+
+test('a flush takes in a record another writer stored, and marks the two as conflicting', async () => {
+  const h = setup();
+  await begin(h);
+  await turn(h);
+  const own = record(h);
+  const reset = { type: 'reset', at: own.updatedAt, cause: 'compact', loop: {} };
+  h.preferences.set(`${TRACE_PREFIX}s1`, storedTrace(appendTrace(own, [reset], own.updatedAt)));
+  await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
+  const merged = record(h);
+  assert.equal(merged.events.filter((event) => event.type === 'reset').length, 1);
+  assert.equal(ends(merged), 2);
+  assert.ok(merged.incomplete.includes('conflict'));
+});
+
+test('an unreadable record stays as it is, and the session records its new events beside it', async () => {
+  const unreadable = { version: 99 };
+  const main = `${TRACE_PREFIX}s1`;
+  const aside = (h) => readTrace(h.preferences.get(`${main}:aside`));
+
+  // It appears while the session records: nothing held is lost.
+  const h = setup();
+  await begin(h);
+  await turn(h);
+  h.preferences.set(main, unreadable);
+  await turn(h, 't2', [user('one'), assistant('reply'), user('two')]);
+  assert.deepEqual(h.preferences.get(main), unreadable);
+  assert.equal(ends(aside(h)), 2);
+  const exported = await h.event('command.run', { command: 'router', args: 'trace export' });
+  assert.match(exported.text, /Exported 1 .*Skipped 1 unreadable/);
+  assert.deepEqual(Object.keys(JSON.parse(h.files.get('/fixture/team/router-traces.json')).sessions), [main]);
+
+  // It is there when a later process of the session starts, and again for the one after that.
+  for (const id of ['t3', 't4']) {
+    const next = setup({}, h.preferences);
+    await begin(next);
+    await turn(next, id, [user('one'), assistant('reply'), user('two')]);
+    assert.deepEqual(next.preferences.get(main), unreadable);
+    assert.equal(ends(aside(next)), 2);
+    assert.equal(aside(next).capped.turns, id === 't3' ? 1 : 2);
+  }
+
+  // With no record beside it yet, the new one says the history before it is missing.
+  const fresh = setup({}, new Map([[main, unreadable]]));
+  await begin(fresh);
+  await turn(fresh);
+  assert.equal(ends(aside(fresh)), 1);
+  assert.ok(aside(fresh).incomplete.includes('resume'));
+});

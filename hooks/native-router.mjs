@@ -198,11 +198,13 @@ import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
 import { startedSince } from '../lib/records.mjs';
 import {
   appendTrace,
+  asideKey,
   bufferTrace,
   isTraceKey,
   mergeTraceExport,
   newTrace,
   readTrace,
+  sessionKey,
   settleTrace,
   storedBytes,
   storedTrace,
@@ -360,6 +362,7 @@ async function getMany($, keys) {
 /**
  * @typedef {object} TraceHold
  * @property {string} sessionId
+ * @property {string} key where the record is stored: the session's key, or its asideKey
  * @property {TraceRecord | null} record
  * @property {unknown} persisted
  * @property {number} lostWrites
@@ -562,6 +565,10 @@ function createRouter(options) {
   };
 }
 
+// A stored record this build cannot read, which a newer version may have written, is never written over or deleted by
+// the recorder: the session's trace goes to a second key beside it.
+const isUnreadableTrace = (raw) => raw !== undefined && !readTrace(raw);
+
 // These writes share the main-turn lifecycle with decision rows. There is no background writer.
 // Quota scans fail closed; the host has no transaction spanning scans, deletes and a set.
 function traceFailed(router) {
@@ -584,6 +591,7 @@ async function ensureTrace($, router, e, turn, loop, loaded, fresh) {
     /** @type {TraceHold} */
     const held = {
       sessionId,
+      key: `${TRACE_PREFIX}${sessionId}`,
       record: null,
       persisted: null,
       lostWrites: (previous?.lostWrites ?? 0) + router.traceFailures,
@@ -600,13 +608,18 @@ async function ensureTrace($, router, e, turn, loop, loaded, fresh) {
     /** @type {TraceRecord | null} */
     let stored = null;
     try {
-      const raw = await $.store.get(`${TRACE_PREFIX}${sessionId}`);
+      let raw = await $.store.get(held.key);
+      if (isUnreadableTrace(raw)) {
+        held.key = asideKey(held.key);
+        raw = await $.store.get(held.key);
+      }
       stored = readTrace(raw);
       held.persisted = raw;
       // A reload or a resume lost what the earlier process still held, so a stored trace takes no more events: they
       // count as capped, and the turns before them stay usable.
       if (stored) held.record = { ...stored, active: true, capped: stored.capped ?? { at, turns: 0, events: 0 } };
-      else if (raw !== undefined) held.reasons.add(loaded ? 'reload' : 'resume');
+      else if (raw !== undefined || held.key !== `${TRACE_PREFIX}${sessionId}`)
+        held.reasons.add(loaded ? 'reload' : 'resume');
     } catch {
       held.lostWrites++;
       held.reasons.add('lost-write');
@@ -821,7 +834,7 @@ function restartHeld(held, at, resetAt) {
 
 // Takes in a stored record this process did not write.
 function mergeHeld(held, key, raw, resetAt) {
-  if (raw !== undefined && !readTrace(raw)) throw new Error('conflict');
+  if (isUnreadableTrace(raw)) throw new Error('conflict');
   // A record gone from the store was evicted to make room, not written by another: the held one is written again. A
   // stored trace from before the last reset is history it deleted, though another session's background delete may not
   // have reached it yet: it is written over, never merged back.
@@ -831,7 +844,7 @@ function mergeHeld(held, key, raw, resetAt) {
   held.record = mergeTraceExport(null, [
     [key, held.record],
     [key, raw],
-  ]).sessions[key];
+  ]).sessions[sessionKey(key)];
   held.persisted = raw;
 }
 
@@ -885,7 +898,14 @@ async function flushTrace($, router, turnId = null, ending = false, captured = n
       if (otherBytes + traceTotal > TRACE_STORE_BYTES) throw new Error('store-guard');
       resetAt = await $.store.get(SAVINGS_RESET_KEY);
       restartHeld(held, at, resetAt);
-      const key = `${TRACE_PREFIX}${held.sessionId}`;
+      let { key } = held;
+      // It turned unreadable while the session recorded: what is held goes beside it.
+      const own = `${TRACE_PREFIX}${held.sessionId}`;
+      if (key === own && isUnreadableTrace(traces.find(([name]) => name === own)?.[1])) {
+        key = held.key = asideKey(own);
+        held.persisted = undefined;
+        held.reasons.add('conflict');
+      }
       mergeHeld(held, key, traces.find(([name]) => name === key)?.[1], resetAt);
       append();
       const candidate = { ...held.record, active: !ending };

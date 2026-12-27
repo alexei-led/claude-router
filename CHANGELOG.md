@@ -6,6 +6,7 @@
 
 - A secret in a long text can no longer reach the classifier in part. Router now masks secrets before it shortens a prompt, a recent message or a subagent's task, not after.
 - Router no longer keeps the `/router mode` setting of every past session for good, so its store stops growing. The 100 newest are kept; resuming an older session uses the mode from your setup, project or profile.
+- In Shadow, a session whose stored trace Router cannot read, for example one a newer version wrote, now saves its new events to a second record instead of saving nothing. The unreadable record is left as it is.
 
 ## 2.3.1 (2026-12-26)
 

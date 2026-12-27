@@ -388,7 +388,7 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 | `activity:metrics:v1:<session>` | Latency, unpriced and cheaper-move counts | Until **Delete history** |
 | `<prefix>archive:<session>` | Folded records of finished sessions | As its kind |
 | `decisions:v1:<session>` | The newest 60 decision rows | 30 days, 20 other sessions |
-| `trace:v3:<session>` | Shadow trace | [Evaluation](evaluation.md#traces-and-replay) |
+| `trace:v3:<session>` | Shadow trace, with `:aside` added while the session's own record is unreadable | [Evaluation](evaluation.md#traces-and-replay) |
 | `cache:learned:v1` | Learned hit rates of automatic caches, 24 models at most, written when a turn that learned something completes | Permanent |
 | `savings:reset:v1` | Time of the last **Delete history** | Permanent |
 | `ledger:fold:v1` | Lease for folding | 2 minutes |

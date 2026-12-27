@@ -249,7 +249,7 @@ flowchart TD
 
 1. Start a fresh conversation, then run `/router engine shadow`. Enabling Shadow mid-history gives an incomplete trace.
 2. Run the turns you want included.
-3. Run `/router trace export`. It writes or updates `router-traces.json` beside the selected profile's router config. It skips and counts unreadable trace records without deleting them. Table turns record no trace, but export still works on stored traces.
+3. Run `/router trace export`. It writes or updates `router-traces.json` beside the selected profile's router config. It skips and counts unreadable trace records without deleting them. A session whose own record is unreadable records its new events in a second one, `trace:v3:<session>:aside`, and the export includes it as the same session. Table turns record no trace, but export still works on stored traces.
 4. Keep every `router-traces-*.json` rollover file. A new dated file takes the snapshot when the main file would pass 3 MiB.
 5. From a source checkout, replay all export files:
 

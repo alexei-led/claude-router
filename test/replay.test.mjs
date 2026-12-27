@@ -634,7 +634,8 @@ test('a resumed session replays the prefix and counts the new turns as omitted',
       await runTurn(resumed, 'resumed', history, 2);
       await runTurn(resumed, 'later', [...history, assistant('reply'), user('three')]);
       const suffix = await exportTrace(resumed);
-      const restarted = traceOf(resumed);
+      // An unreadable record is left alone, so the resumed turns are recorded beside it.
+      const restarted = traceOf(resumed, unreadable ? 's1:aside' : 's1');
       assert.ok(restarted.incomplete.includes(unreadable ? 'resume' : 'mid-session'));
       assert.ok(restarted.startedAt > prefix.sessions[key].startedAt);
       const prefixReport = evaluateReplay([prefix]);
