@@ -287,6 +287,21 @@ test('a metered model warm at the routed effort passes the cash gate; warm at an
   }
 });
 
+test('the cash gate counts the part a ping did not renew, once the first lifetime is over', () => {
+  const state = { lastAt: T0, prefixTokens: 170_000, ttl: '5m' };
+  const gate = (extra, tokens = 290_000) => {
+    const f = facts({ tokens, extraModels: { 'claude-opus-5-6': { ...state, ...extra } } });
+    const [d] = runTurns(f, [advice('high', { high: 0.97 })], initialState(), metered);
+    return d.reason;
+  };
+  // A request wrote this entry: shorter than the next prompt, and warm all the same.
+  assert.equal(gate({}), 'jump');
+  // The rest still lives, or is small enough to write again.
+  assert.equal(gate({ restAt: T0 }), 'jump');
+  assert.equal(gate({ restAt: T0 - 300_000 }, 180_000), 'jump');
+  assert.equal(gate({ restAt: T0 - 300_000 }), 'cash-gate');
+});
+
 test('an effort-only upgrade between one model at two efforts pays the cache rewrite only where efforts split the cache', () => {
   const sonnetMedium = loadConfig({
     userFile: { routes: { low: { model: 'sonnet', effort: null }, medium: { model: 'sonnet', effort: 'xhigh' } } },

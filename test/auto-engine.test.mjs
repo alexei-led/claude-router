@@ -159,6 +159,36 @@ test('a switch from credits to plan at unchanged demand respects dwell, progress
   assert.equal(serve({}, { holdUntilTurn: 2 }).reason, 'hold');
 });
 
+test('only leaving a full account for one that is not full skips the dwell', () => {
+  const cfg = config({ a: model(2, 1), b: model(2, 4, { account: 'second' }) });
+  const serve = (routedDemand, extra, patch = {}) =>
+    run({
+      config: cfg,
+      mode: 'cost',
+      state: { ...initialAutoState({ demand: 2 }), routedDemand, ...patch },
+      advice: advice('medium', { low: 1 }),
+      facts: facts({
+        planPressure: ['plan'],
+        planFull: ['plan'],
+        dwellAllowed: false,
+        downAllowed: false,
+        checkpointed: true,
+        ...extra,
+      }),
+    }).move;
+  // At the accepted demand, and with a drop in demand still to settle.
+  for (const demand of [2, 3]) {
+    assert.equal(serve(demand, {}).route.model, 'b');
+    assert.equal(serve(demand, { planFull: false }).reason, 'dwell-held');
+    // The same task still waits for a checkpoint.
+    assert.equal(serve(demand, { midTurn: true, checkpointed: false }).reason, 'downgrade-held');
+    assert.equal(serve(demand, { midTurn: true }).route.model, 'b');
+    // With every plan full there is nowhere to go.
+    assert.equal(serve(demand, { planPressure: ['plan', 'second'], planFull: ['plan', 'second'] }).route.model, 'a');
+  }
+  assert.equal(serve(2, {}, { holdUntilTurn: 2 }).reason, 'hold');
+});
+
 test('balanced pressure never admits a route below demand, a held route or a cold write over the cap', () => {
   const cfg = config({
     a: model(2, 4),
@@ -839,6 +869,19 @@ test('cold-write cap boundary, warm explicit or automatic cache exception, and d
     });
     assert.equal(candidates[0].eligible, mode !== 'disabled', mode);
   }
+});
+
+test('the cash cap counts what a ping did not renew, once the first lifetime is over', () => {
+  const cfg = config({ a: model(3, 10, { billing: 'credits' }) }, { cache: { ...config().cache, mode: 'explicit' } });
+  cfg.policy = { ...cfg.policy, cashCapUsd: 0.005 };
+  const eligible = (entry) => {
+    const models = { a: { lastAt: T0, prefixTokens: 600, ...entry } };
+    return targetFor(cfg, 3, 'balanced', { facts: facts({ models }) }).candidates[0].eligible;
+  };
+  assert.equal(eligible({}), true);
+  assert.equal(eligible({ restAt: T0 }), true);
+  assert.equal(eligible({ restAt: T0 - 300_000 }), false);
+  assert.equal(eligible({ restAt: T0 - 300_000, prefixTokens: 900 }), true);
 });
 
 test('all efforts are candidates; no universal curve; native null and numeric efforts remain unknown', () => {

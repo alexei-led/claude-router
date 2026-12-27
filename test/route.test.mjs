@@ -1149,6 +1149,13 @@ test('a stand-in under the cold-write cap goes first, and one over it runs when 
       ['the first chain entry when all are over', none({ opus: ['sonnet', 'haiku'] }), {}, [sonnet, 1, 2.4]],
       ['the nearest tier when all are over and there is no chain', none({}), {}, [haiku, undefined, 0.6]],
       ['a warm cache', dear({ fallbacks: { opus: ['sonnet'] } }), { [sonnet]: warm }, [sonnet, 1, null]],
+      // A ping renewed half of the prefix: only the other half is a cold write, and only that is told.
+      [
+        'a partly renewed cache over the cap',
+        none({ opus: ['sonnet'] }),
+        { [sonnet]: { ...warm, prefixTokens: 300_000, restAt: now - 3_600_000 } },
+        [sonnet, 1, 1.2],
+      ],
     ],
     ([name]) => name,
     ([, config, models, expected]) => {

@@ -5,6 +5,8 @@
 ### Fixes
 
 - The output of local commands and `!` commands, and what you type after `!`, is no longer sent to the classifier or the consultant as part of your conversation.
+- When a plan account has used up a limit that does not refill (100%), Auto no longer waits out `minDwellRequests` to move your turns to a plan account under 85%, or to credits where it may use them. On the same task the move still waits for a passed check.
+- `cashCapUsd` now also covers the part of a credits model's cache that a keep-warm ping did not renew. Once that part has expired, a model whose cache was only partly kept warm is held back when writing the rest would cost more than the cap.
 
 ## 2.4.0 (2026-12-27)
 
