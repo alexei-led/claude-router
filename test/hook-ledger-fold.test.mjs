@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { emptyStore, STORE_KEY, STORE_PREFIX } from '../lib/activity-stats.mjs';
-import { FOLD_MIN } from '../lib/ledger-fold.mjs';
+import { FOLD_MIN, seenKey, seenSessions } from '../lib/ledger-fold.mjs';
 import { emptySavingsStore, SAVINGS_PREFIX } from '../lib/savings.mjs';
 import { readUsage, summarize } from '../lib/usage.mjs';
 import { answering, CONFIG, drain, harness, JEV_KEY, press, step } from './harness.mjs';
@@ -477,15 +477,6 @@ test('a session resumed while another start prunes keeps its saved choices', asy
   assert.deepEqual(chosenOf(preferences, 'old1'), [undefined, undefined, undefined]);
 });
 
-test('a start leaves the saved choices of a session that replied today, however old', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const preferences = new Map([...choices(), [`${USAGE}old0`, settled('2026-11-25')]]);
-  const h = harness(JEV_KEY, preferences);
-  await h.event('session.start', { cwd: '/fixture' });
-  assert.deepEqual(chosenOf(preferences, 'old0'), ['manual', 'cost', 'cheap']);
-  assert.deepEqual(chosenOf(preferences, 'old1'), [undefined, undefined, undefined]);
-});
-
 test('reading a saved choice leaves it as it is, so a change made meanwhile and a failed write lose nothing', async () => {
   const touched = [];
   const own = /^(mode|routing-mode|setup-use):/;
@@ -529,8 +520,15 @@ test('a session with routing off keeps its saved choices while it runs, however 
   newer(0);
   await another();
   assert.equal(preferences.get('mode:old0'), 'manual');
-  // Gone once it has been quiet since before yesterday, and nothing names it any more.
+  // Resumed days later in the same process, which already holds its mode, with no turn yet.
   t.mock.timers.setTime(NOW + 6 * 24 * 60 * 60 * 1000);
+  await running.event('session.start', { cwd: '/fixture' });
+  await running.settle();
+  newer(100);
+  await another();
+  assert.equal(preferences.get('mode:old0'), 'manual');
+  // Gone once it has been quiet since before yesterday, and nothing names it any more.
+  t.mock.timers.setTime(NOW + 9 * 24 * 60 * 60 * 1000);
   newer(200);
   await another();
   assert.equal(preferences.get('mode:old0'), undefined);
@@ -538,6 +536,19 @@ test('a session with routing off keeps its saved choices while it runs, however 
     [...preferences.keys()].filter((key) => key.endsWith(':old0')),
     [],
   );
+});
+
+test('a session stays named as at work when the time zone changes', (t) => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = 'Pacific/Pago_Pago';
+  const key = seenKey('s', Date.parse('2026-11-25T10:00:00Z'));
+  process.env.TZ = 'Pacific/Kiritimati';
+  const { active } = seenSessions([key], Date.parse('2026-11-26T11:00:00Z'));
+  assert.deepEqual([...active], ['s']);
 });
 
 test('Delete history answers the press before the records are deleted, and stops a fold', async (t) => {

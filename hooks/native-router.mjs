@@ -188,11 +188,11 @@ import {
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
   absorbedKeys,
-  activeSessions,
   archiveKey,
   archiveValue,
   deadKeys,
   foldChunks,
+  isSeenKey,
   seenKey,
   seenSessions,
   settledSessions,
@@ -983,14 +983,13 @@ const TRACE_MEASURE_MS = 15 * 60 * 1000;
 const TRACE_MEASURE_MARGIN = 256 * 1024;
 
 // The bytes of the records of `keys` outside the traces. A record deleted since the listing counts nothing; one that
-// cannot be read throws.
+// cannot be read throws. A `seen:` key is not read: what it holds is always `true`.
 async function measureStore($, keys) {
-  const names = keys.filter((key) => !isTraceKey(key));
+  const names = keys.filter((key) => !isTraceKey(key) && !isSeenKey(key));
   const values = await getMany($, names);
-  return values.reduce(
-    (bytes, value, i) => (value === undefined ? bytes : bytes + traceBytes(names[i]) + traceBytes(value) + 2),
-    2,
-  );
+  const bytesOf = (key, value) => traceBytes(key) + traceBytes(value) + 2;
+  const seen = keys.filter(isSeenKey).reduce((bytes, key) => bytes + bytesOf(key, true), 2);
+  return values.reduce((bytes, value, i) => (value === undefined ? bytes : bytes + bytesOf(names[i], value)), seen);
 }
 
 // A turn's trace is written after the turn, from a timer, one flush at a time: the next prompt does not wait on it.
@@ -1145,6 +1144,8 @@ async function readView($, router) {
 // override the start rule.
 async function savedMode($, router) {
   const sessionId = await $.session.id();
+  // Every session reads its mode at its start and in each turn, so this one place names a session at work.
+  markSeen($, router, sessionId);
   if (router.modes.has(sessionId)) return router.modes.get(sessionId);
   let saved;
   try {
@@ -1155,7 +1156,6 @@ async function savedMode($, router) {
   if (saved !== 'manual' && saved !== 'auto') return null;
   router.modes.set(sessionId, saved);
   router.storedModes.set(sessionId, saved);
-  markSeen($, router, sessionId);
   return saved;
 }
 
@@ -1226,7 +1226,6 @@ async function routingModeOf($, router) {
   if (!router.routingModes.has(sessionId)) {
     const saved = await $.store.get(`${ROUTING_MODE_PREFIX}${sessionId}`).catch(() => null);
     router.routingModes.set(sessionId, ROUTING_MODES.includes(saved) ? saved : null);
-    if (ROUTING_MODES.includes(saved)) markSeen($, router, sessionId);
   }
   const routingMode = resolveRoutingMode({ ...active, session: router.routingModes.get(sessionId) });
   return routingMode.source === 'setup' ? { ...routingMode, setup: setup.name } : routingMode;
@@ -1259,8 +1258,6 @@ async function turnConfigOf($, router) {
 // The turn routes on the configured routes as its routing mode moves them, fixed now so a change mid-turn waits for
 // the next turn; a pin uses `configured` (decideTurn).
 async function fixTurnConfig($, router, turnId, sessionEpoch) {
-  // Each turn, as a session with routing off leaves no other sign that it runs.
-  markSeen($, router, await $.session.id());
   await syncSetup($, router).catch(() => {});
   const turn = await turnConfigOf($, router);
   if (router.sessionEpoch !== sessionEpoch) return;
@@ -1444,7 +1441,6 @@ async function chosenSetup($, router) {
   }
   const use = { sessionId, name: typeof name === 'string' ? name : null };
   Object.assign(router, { setupUse: use });
-  if (use.name) markSeen($, router, sessionId);
   return use;
 }
 
@@ -1890,13 +1886,12 @@ async function refreshAfterStart($, router) {
   // One fold chain per process: the lease names a session, and two chains of one session would both pass it.
   if ((await $.session.id()) !== sessionId || router.folding) return;
   const keys = await $.store.keys();
-  const usage = read.find((one) => one.kind === 'usage')?.entries ?? [];
-  const active = activeSessions(usage, { prefix: LEDGERS.usage.prefix, read: LEDGERS.usage.read, now: Date.now() });
   const deadIn = (listing, current) => {
     const seen = seenSessions(listing, Date.now());
-    const atWork = new Set([...active, ...seen.active]);
     return [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX]
-      .flatMap((prefix) => deadKeys(listing, { modePrefix: prefix, ownMode: `${prefix}${current}`, active: atWork }))
+      .flatMap((prefix) =>
+        deadKeys(listing, { modePrefix: prefix, ownMode: `${prefix}${current}`, active: seen.active }),
+      )
       .concat(seen.stale);
   };
   // Listed again at each delete: a session resumed since has named itself (markSeen).

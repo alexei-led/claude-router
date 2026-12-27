@@ -383,14 +383,14 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 
 `$.store` is one JSON file for all sessions of the plugin.
 
-A session that reads one of the three per-session choices, or starts a turn, writes `seen:<day>:<session>` once a day. A start's pruning lists the keys again before each delete and leaves the choices of a session so named today or yesterday, so a resume during the pruning keeps them. The choices themselves are not written again, so a change made meanwhile is not lost.
+A session reads its mode at its start and in each turn, and then writes `seen:<day>:<session>` (the UTC day) once a day. A start's pruning lists the keys again before each delete and leaves the choices of a session so named today or yesterday, so a resume during the pruning keeps them. The choices themselves are not written again, so a change made meanwhile is not lost.
 
 | Key | Content | Lifetime |
 | --- | --- | --- |
-| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a `seen:` key or a routed reply of today or yesterday |
+| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a `seen:` key of today or yesterday |
 | `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; else as `mode:` |
 | `setup-use:<session>` | The setup the session uses | Until `/router use profile`; else as `mode:` |
-| `seen:<day>:<session>` | Nothing: the session ran a turn or read a saved choice that day | Deleted by a start once older than yesterday |
+| `seen:<day>:<session>` | Nothing: the session started or ran a turn that day | Deleted by a start once older than yesterday |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |
 | `holds/<account>` | An account hold | Until an answer, a release or a newer hold |
