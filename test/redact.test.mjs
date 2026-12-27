@@ -138,6 +138,21 @@ test('a very long text keeps no part of a secret that a masking window cuts', ()
   assert.equal(sent, 'First\n[redacted] […] [redacted]\nNext');
 });
 
+// A long line has no line break to cut at: its start must still be sent, and never the part at the cut.
+test('a very long line keeps its start and nothing from the masking cut', () => {
+  const context = { maxTextChars: 1_200, redactSecrets: true };
+  const token = `ghp_${'A1b2'.repeat(9)}`;
+  // The token straddles the end of the head window, where no pattern can know the half of it.
+  const line = `Fix the login ${'word '.repeat(14_000)}`.slice(0, context.maxTextChars + 65_536 - 20);
+  const rest = `${line}${token} ${'tail '.repeat(20_000)}`;
+  for (const text of [rest, `Intro\n${rest.slice('Intro\n'.length)}`]) {
+    const sent = maskedClip(text, context);
+    assert.match(sent, /login|word/);
+    assert.doesNotMatch(sent, /ghp_/);
+    assert.equal(sent.length, context.maxTextChars);
+  }
+});
+
 test('redacts an unterminated private key block to the end of the text', () => {
   assert.equal(redactSecrets(`First\n${begin}\nnot a key`), 'First\n[redacted]');
 });

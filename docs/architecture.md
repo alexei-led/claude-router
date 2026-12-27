@@ -92,7 +92,7 @@ Only the active classifier receives text. The hook reads the transcript, and `st
 - `context.recentTurns` limits the dialogue (default 6 entries). `context.maxTextChars` limits each text (default 1,200 characters). A longer text keeps its head and its tail. `namedFileContent` is the exception: the first 4,000 characters of the file.
 - System messages, system reminders, tool inputs, tool results and images are never sent.
 - Text that matches the [secret patterns](configuration.md#classifier-secret-redaction) becomes `[redacted]` before Router clips it. The patterns can still miss a secret.
-- A text longer than twice `maxTextChars` plus 131,072 characters is masked at its two ends only, each about `maxTextChars` plus 65,536 characters, cut at a line break. An end that has no line break there is left out.
+- A text longer than twice `maxTextChars` plus 131,072 characters is masked at its two ends only, each about `maxTextChars` plus 65,536 characters, cut at a line break. If the start has no line break far enough in, Router cuts inside the line and keeps only its first characters. An end that has no line break there is left out.
 - A progress turn (`task-notification`, `observer`, `observer-activity`, `auto-continuation`) sends the active goal as `currentRequest` and the report as the newest dialogue entry. This also applies with activity routing off.
 - A subagent spawn sends its description and prompt as one clipped text, with no dialogue.
 - `system-one` requests also carry the model alias and effort of each tier's base route.
