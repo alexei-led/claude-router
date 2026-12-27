@@ -5,6 +5,7 @@
 ### Fixes
 
 - A secret in a long text can no longer reach the classifier in part. Router now masks secrets before it shortens a prompt, a recent message or a subagent's task, not after.
+- Router no longer keeps the `/router mode` setting of every past session for good, so its store stops growing. The 100 newest are kept; resuming an older session uses the mode from your setup, project or profile.
 
 ## 2.3.1 (2026-12-26)
 

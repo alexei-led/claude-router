@@ -376,7 +376,7 @@ Main loop writes carry `ifVersion`. A write that lost to a newer one changes not
 | Key | Content | Lifetime |
 | --- | --- | --- |
 | `mode:<session>` | Routing on or off | The newest 100 stay |
-| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use` |
+| `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; the newest 100 stay |
 | `setup-use:<session>` | The setup the session uses | Until `/router use profile`; the newest 100 stay |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
 | `project-routing:v1:<hash>` | Pane and command overrides for one project | Until cleared |

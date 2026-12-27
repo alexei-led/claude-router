@@ -1817,7 +1817,7 @@ async function refreshAfterStart($, router) {
   // One fold chain per process: the lease names a session, and two chains of one session would both pass it.
   if ((await $.session.id()) !== sessionId || router.folding) return;
   const keys = await $.store.keys();
-  const dead = [MODE_PREFIX, SETUP_USE_PREFIX].flatMap((prefix) =>
+  const dead = [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX].flatMap((prefix) =>
     deadKeys(keys, { modePrefix: prefix, ownMode: `${prefix}${sessionId}` }),
   );
   const chunks = foldChunks(read, { sessionId, now: Date.now(), dead });
