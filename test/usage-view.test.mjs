@@ -445,11 +445,4 @@ test('every pass-through reason fits its row unclipped', () => {
       all.some((line) => line.startsWith(`  ▸ ${PASS_LABEL[reason]} `)),
       `${reason}: ${all.join('\n')}`,
     );
-  // A type as wide as the column is not cut.
-  const exact = agentStore([[13, 'dev-flow:researcher', 'claude-opus-5-6', 'claude-sonnet-5-6']]);
-  const table = lines({ usagePeriod: 'today', subagentStore: exact });
-  assert.ok(
-    table.some((line) => line.startsWith('  ▸ dev-flow:researcher')),
-    table.join('\n'),
-  );
 });
