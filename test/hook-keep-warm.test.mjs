@@ -12,7 +12,10 @@ const PREFIX = { input_tokens: 500, cache_read_input_tokens: 78_000, cache_creat
 const READ = { input_tokens: 20, cache_read_input_tokens: 80_000, cache_creation_input_tokens: 0, output_tokens: 4 };
 
 // One routed main reply that left an 80K prefix in a five-minute cache, and timers that wait for the test.
-async function replied(t, { config, usage = {}, fork = () => ({ isAnswered: true, text: 'ok', usage: READ }) } = {}) {
+async function replied(
+  t,
+  { config, usage = {}, fork = () => ({ isAnswered: true, text: 'ok', usage: READ }), streaming } = {},
+) {
   t.mock.timers.enable({ apis: ['Date'], now: START });
   const h = harness(JEV_KEY);
   if (config) h.files.set(CONFIG, JSON.stringify(config));
@@ -27,13 +30,15 @@ async function replied(t, { config, usage = {}, fork = () => ({ isAnswered: true
   await h.submit({ text: 'Task.', origin: { kind: 'composer' }, wait: false }, () =>
     h.event('turn.start', { turnId: 't1', text: 'Task.' }),
   );
+  // `streaming` runs while the reply is still on its way.
+  const early = streaming && h.holdTimers();
   await drain(
-    h.step({ ...step, turnId: 't1' }, (request) => ({
-      stopReason: 'tool_use',
-      usage: { model: request.model, ...PREFIX, output_tokens: 500, ...usage },
-    })),
+    h.step({ ...step, turnId: 't1' }, (request) => {
+      streaming?.(h);
+      return { stopReason: 'tool_use', usage: { model: request.model, ...PREFIX, output_tokens: 500, ...usage } };
+    }),
   );
-  const timers = h.holdTimers();
+  const timers = early || h.holdTimers();
   // Fires the waiting ping at its own time; false when none waits.
   const fire = async () => {
     const timer = timers.shift();
@@ -79,6 +84,76 @@ test('a long tool keeps the cache warm once per lifetime, at a cost Router recor
   assert.match(texts(await h.render()).join('\n'), /keep-warm/i);
 });
 
+test('a tool that starts while its reply still streams is kept warm', async (t) => {
+  const tool = Promise.withResolvers();
+  let running;
+  const { forks, fire } = await replied(t, {
+    streaming: (h) => {
+      running = during(h, () => tool.promise);
+    },
+  });
+  await new Promise(setImmediate);
+  assert.equal(await fire(), true);
+  assert.equal(forks.length, 1);
+  tool.resolve({ result: 'done' });
+  await running;
+});
+
+test('pings pause while the person is asked and resume after', (t) =>
+  eachRow(
+    [
+      {
+        name: 'a permission prompt in a subagent, then its next tool',
+        ask: (h) => h.event('classic.PermissionRequest', { tool_name: 'Edit' }),
+        answer: (h, check) => during(h, check, { tool: 'Bash', agentId: 'a1' }),
+      },
+      {
+        name: 'an MCP server’s question, then the answer',
+        ask: (h) => h.event('classic.Elicitation', { mcp_server_name: 'db', message: 'Which one?' }),
+        answer: async (h, check) => {
+          await h.event('classic.ElicitationResult', { mcp_server_name: 'db', action: 'accept' });
+          await check();
+        },
+      },
+    ],
+    ({ name }) => name,
+    async ({ ask, answer }) => {
+      t.mock.timers.reset();
+      const { h, forks, timers, fire } = await replied(t);
+      await during(
+        h,
+        async () => {
+          await ask(h);
+          // The timer armed before the question was cancelled: firing it sends nothing.
+          await fire();
+          assert.equal(forks.length, 0);
+          assert.equal(timers.length, 0);
+          await answer(h, async () => {
+            assert.equal(await fire(), true);
+          });
+          return { result: 'done' };
+        },
+        { tool: 'Agent' },
+      );
+      assert.equal(forks.length, 1);
+    },
+  ));
+
+test('a fork’s summed counters are not priced as one long prompt', async (t) => {
+  // Two requests of 60K each: together above Haiku's 100K long-context line, neither of them.
+  const usage = { input_tokens: 12_600, cache_read_input_tokens: 107_200, cache_creation_input_tokens: 5300 };
+  const { h, fire } = await replied(t, {
+    usage: { model: 'claude-haiku-5-5', cache_read_input_tokens: 56_000 },
+    fork: () => ({ isAnswered: true, text: 'ok', usage: { ...usage, output_tokens: 380 } }),
+  });
+  await during(h, async () => {
+    await fire();
+    return { result: 'done' };
+  });
+  const [, usd] = h.preferences.get('usage:v1:s1').days['2026-11-16'].pings;
+  assert.ok(usd < 0.005, `$${usd}`);
+});
+
 test('pinging stops before it costs as much as the rewrite it saves', async (t) => {
   const { h, forks, fire } = await replied(t);
   await during(h, async () => {
@@ -94,6 +169,15 @@ test('a ping that fails or reads no cache is the last one', (t) =>
       {
         name: 'no cache read',
         fork: () => ({ isAnswered: true, text: 'ok', usage: { ...READ, cache_read_input_tokens: 9000 } }),
+      },
+      {
+        // A miss on the first of two requests, then a read of what it wrote.
+        name: 'a large cache write',
+        fork: () => ({
+          isAnswered: true,
+          text: 'ok',
+          usage: { ...READ, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 68_000 },
+        }),
       },
       { name: 'API error', fork: () => ({ isAnswered: false, reason: 'api-error' }) },
       {
@@ -122,6 +206,24 @@ test('no ping waits where none can pay or the person is asked', (t) =>
       { name: 'setting off', options: { config: { keepWarm: 'off' } } },
       { name: 'small prefix', options: { usage: { cache_read_input_tokens: 5000 } } },
       { name: 'no cache used', options: { usage: { cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
+      {
+        name: 'no output price',
+        options: {
+          config: {
+            models: {
+              mine: {
+                id: 'claude-sonnet-5-9',
+                input: 3,
+                cacheRead: 0.15,
+                contextWindow: 200_000,
+                billing: 'plan',
+                efforts: ['low'],
+              },
+            },
+          },
+          usage: { model: 'claude-sonnet-5-9' },
+        },
+      },
       { name: 'not a Claude model', options: { usage: { model: 'kimi-k3' } } },
       { name: 'a question for the person', tool: { tool: 'AskUserQuestion' } },
       { name: 'a subagent’s tool', tool: { tool: 'Bash', agentId: 'a1' } },

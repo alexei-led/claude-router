@@ -321,9 +321,9 @@ A tool that runs longer than the cache lifetime (5 minutes, or 1 hour on a Claud
 | Where you see it | **Keep-warm** in the cost on the Now and Usage tabs and in `/router`, inside the total and apart from the replies; `ping` rows in `/router decisions` |
 | Which tools | `Bash`, `PowerShell`, `Agent`, `Task`, `TaskOutput`, `Skill` and MCP tools, from the moment they are allowed to run |
 
-No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache, the prefix is under 20,000 tokens or unknown, or the cache already lapsed. Pinging stops until the next reply when its cost would reach that of the rewrite, a ping fails, or it reads less than half of the prefix from the cache.
+No ping goes out when routing is off, the model is not a Claude 5 model with an `explicit` cache and an `output` price, the prefix is under 20,000 tokens or unknown, or the cache already lapsed. Pinging stops until the next reply when its cost would reach that of the rewrite, a ping fails, it reads less than half of the prefix from the cache, or it writes much of the prefix again.
 
-It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, or after a permission prompt until a tool from the list starts. It cannot tell when an MCP tool is waiting for your answer. Subagents' own caches are not kept warm.
+It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a permission prompt until a tool from the list starts (a subagent's included), or while an MCP server waits for your answer to its question. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
 
 ```json
 { "keepWarm": "off" }
