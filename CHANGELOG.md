@@ -6,7 +6,7 @@
 
 - A narrow pane, such as one docked beside the transcript in a 120-column terminal, no longer breaks words in the middle: the header, the tabs, buttons and costs move to the next line whole, and the Usage tables put figures under their labels where they do not fit side by side.
 - A narrow band still says that a file was sent for a subagent, instead of dropping the note.
-- Resuming an old session while another one is starting no longer loses its saved routing on or off, `/router mode` or setup, and a session with a reply today or yesterday keeps them however many newer sessions there are.
+- Resuming an old session while another one is starting no longer loses its saved routing on or off, `/router mode` or setup, and a session with a routed reply today or yesterday keeps them however many newer sessions there are.
 
 ## 2.4.0 (2026-12-27)
 

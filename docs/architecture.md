@@ -386,7 +386,7 @@ A session that reads one of the three per-session choices writes it again as the
 
 | Key | Content | Lifetime |
 | --- | --- | --- |
-| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a reply today or yesterday |
+| `mode:<session>` | Routing on or off | The newest 100 stay, and those of sessions with a routed reply today or yesterday |
 | `routing-mode:<session>` | `/router mode` | Until `/router mode default` or `/router use`; else as `mode:` |
 | `setup-use:<session>` | The setup the session uses | Until `/router use profile`; else as `mode:` |
 | `setups:v1:<hash>` | Setups saved with `/router save`, for one profile folder and provider | Until `/router forget` |
