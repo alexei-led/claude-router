@@ -500,7 +500,7 @@ test('each kind of decision row reads as its own line', () =>
       [
         'a row with no answer and no error',
         BARE,
-        /^start {5}unknown {2}asked no answer {2}-> low claude-haiku-5-5@high {2}\(hold\)$/,
+        /^start {5}unknown {2}asked nothing {2}-> low claude-haiku-5-5@high {2}\(hold\)$/,
       ],
       ['a new task', { ...BARE, same: false }, / {2}new task {2}-> low /],
       ['a pinned turn', { ...BARE, pinned: true }, /\(hold\) {2}pinned$/],
