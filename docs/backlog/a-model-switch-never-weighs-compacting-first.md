@@ -1,20 +1,24 @@
 ---
-worth: yes
+worth: later
+where: lib/compact-shadow.mjs
 added: 2026-12-27
 ---
 # a model switch never weighs compacting first
 
-Picked for 2.4.0, in shadow only. A switch writes the whole context to the new model's cache. Compacting first writes
-only the summary: at 300K tokens a move from Opus to Sonnet costs about a quarter as much in list price.
+Router weighs it in [shadow](../routing.md#compacting-before-a-switch-shadow) only: nothing compacts. What would settle
+a real version is data from the shadow records:
 
-Compaction is not free. Count three costs: money, time (44 s median over 305 compactions) and lost decisions and
-constraints, which transcripts cannot measure (files read again afterwards were small, about 3,400 tokens on average).
-At 300K the money returns after about 9 requests on the same model, at 150K after about 20.
+- how many switches say "would compact", and their estimated saving, over several weeks of real sessions (a session keeps
+  its last 60 decision rows, so read `/router report` before they roll off);
+- predicted against actual switch write, to confirm the pricing;
+- after a real summary request, its cache read, output and compacted size against the 2026-12-27 medians;
+- what a summary loses (decisions, constraints), which no record here measures.
 
-Offer it only when the saving over the expected requests clearly wins, the context is large and the work is at a
-natural break, with instructions to keep the goal, the failing check and the edited files. First check that the summary
-call reads the warm cache: if it does not, the result reverses. `$.session.compact` runs only between turns and is not
-verified on `MIN_CLAUDE_CODE`. Today [Router does not initiate compaction](../auto-engine.md). Start by logging what it
-would have done, then compare the predicted and actual cost.
+Turn it on, behind a setting that is off by default, only if "would compact" switches are frequent enough for their
+saving to repay 44 s (p90 66 s) each, the predicted write stays within about 20% of the actual one, and a manual review
+of compacted sessions finds no lost goal, failing check or edited file. The 150,000-token floor and the 25% margin in
+`COMPACTION` were chosen, not measured.
 
-The maintainer chose on 2026-12-27 to keep the compaction window itself as it is.
+A real version must defer the switch until after `turn.complete` (`$.session.compact` is refused inside `prompt.submit`
+and `turn.step`, and needs an interactive session) and tell the summary to keep the goal, the failing check and the
+edited files. The `session.compact` path from `turn.complete` is not verified on `MIN_CLAUDE_CODE`.

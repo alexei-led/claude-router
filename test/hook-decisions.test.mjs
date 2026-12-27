@@ -9,10 +9,10 @@ const NOTE = '<task-notification><status>completed</status></task-notification>'
 const decisions = (h) => h.preferences.get(`${DECISIONS_PREFIX}s1`);
 
 // One turn as the engine runs it: the prompt's submission, its turn starting inside it, one routed step, the end.
-async function turn(h, turnId, text, kind, { messages = [user(text)] } = {}) {
+async function turn(h, turnId, text, kind, { messages = [user(text)], response = {} } = {}) {
   await h.submit({ text, origin: { kind }, wait: false }, () => h.event('turn.start', { turnId, text }));
   h.messages(async () => messages);
-  await drain(h.step({ ...step, turnId, messageCount: messages.length }));
+  await drain(h.step({ ...step, turnId, messageCount: messages.length }, response));
   h.messages(async () => [...messages, assistant('done')]);
   await h.event('turn.complete', { turnId });
 }
@@ -243,6 +243,65 @@ test('a held move writes the mass it compared and the bar, and /router decisions
   assert.ok(held.bar >= 0.9 && held.bar <= 1, String(held.bar));
   const listed = await h.event('command.run', { command: 'router', args: 'decisions 5' });
   assert.match(listed.text, new RegExp(`\\(downgrade-pending 60% vs bar ${Math.round(held.bar * 100)}%\\)`));
+});
+
+test('a switch weighs the caches as they were when its request left, however slow the reply', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T10:00:00Z') });
+  const records = [];
+  for (const replyMs of [0, 120_000]) {
+    const h = harness(JEV_KEY);
+    answering(h, jevResponse('low', { micro: 0, low: 0.95, medium: 0, high: 0.05, uncertain: 0 }, 0.2));
+    await h.event('session.start', { cwd: '/fixture' });
+    const big = (request, ms) => () => {
+      t.mock.timers.tick(ms);
+      return {
+        usage: {
+          model: request.model,
+          input_tokens: 100,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 300_000,
+          output_tokens: 10,
+        },
+      };
+    };
+    await turn(h, 't1', 'Rename one variable.', 'composer', { response: (r) => big(r, 0)() });
+    t.mock.timers.tick(180_000);
+    answering(h, HIGH);
+    const messages = [user('Rename one variable.'), assistant('done'), user('Design the cache.')];
+    await turn(h, 't2', 'Design the cache.', 'composer', { messages, response: (r) => big(r, replyMs)() });
+    records.push(decisions(h).rows.filter((row) => row.kind === 'start')[1].compact);
+  }
+  assert.deepEqual(records[1], records[0]);
+});
+
+test('a switch records what compacting first would have done beside what it wrote, and changes nothing', async () => {
+  const h = harness(JEV_KEY);
+  answering(h, jevResponse('low', { micro: 0, low: 0.95, medium: 0, high: 0.05, uncertain: 0 }, 0.2));
+  await h.event('session.start', { cwd: '/fixture' });
+  const big = (request) => ({
+    usage: {
+      model: request.model,
+      input_tokens: 100,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 300_000,
+      output_tokens: 10,
+    },
+  });
+  await turn(h, 't1', 'Rename one variable.', 'composer', { response: big });
+  answering(h, HIGH);
+  await turn(h, 't2', 'Design the cache.', 'composer', { response: big });
+  const [first, second] = decisions(h).rows.filter((row) => row.kind === 'start');
+  assert.notEqual(second.route, first.route);
+  assert.equal(first.compact, undefined);
+  assert.equal(second.compact.code, 'would-compact');
+  assert.equal(second.compact.ctx, 300_110);
+  assert.equal(second.compact.wrote, 300_000);
+  assert.ok(second.compact.usd > 0);
+  assert.equal(h.requests.length, 2);
+  const listed = await h.event('command.run', { command: 'router', args: 'decisions' });
+  assert.match(listed.text, /shadow: would compact .*context 300k.*actual 300k \(nothing compacted\)/);
+  const report = await h.event('command.run', { command: 'router', args: 'report' });
+  assert.match(report.text, /Compaction shadow \(nothing compacted\): 1 switch weighed · 1 would compact/);
 });
 
 test('Delete history removes every session decision record', async () => {
