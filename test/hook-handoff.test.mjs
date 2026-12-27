@@ -195,6 +195,17 @@ for (const [name, input, sent, brief] of [
   });
 }
 
+test('a command’s output in the prompt is neither sent nor read for a file name', async () => {
+  // Clipped before the block is dropped, this prompt would lose the closing tag and keep the output.
+  const output = `${'fixture-local-canary '.repeat(200)}docs/other.md`;
+  const { bodies, sent } = await turn({
+    prompt: `<bash-stdout>${output}</bash-stdout>\n${ASK} ${'word '.repeat(300)}`,
+    files: { 'docs/brief.md': BRIEF, 'docs/other.md': 'Another file.' },
+  });
+  assert.equal(sent, BRIEF);
+  assert.doesNotMatch(JSON.stringify(bodies), /fixture-local-canary/);
+});
+
 for (const [name, input, tier] of [
   ['names no file', { prompt: 'Show the branch, e.g. main.' }, 'micro'],
   ['names code and configuration only', { profile: {}, prompt: 'Fix lib/a.mjs and package.json' }, 'micro'],

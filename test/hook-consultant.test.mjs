@@ -35,6 +35,7 @@ async function setup({
   consultant,
   model = SONNET,
   symlinkedProject = false,
+  context,
   activities,
   autoPolicy,
   version,
@@ -56,6 +57,7 @@ async function setup({
     consultant: { enabled, switchWhen: rule, timeoutSeconds: 7, ...consultant },
     ...(models ? { models } : {}),
     ...(activities ? { activities } : {}),
+    ...(context ? { context } : {}),
     routes: { micro: { model: 'sonnet', effort: 'low' }, low: { model: 'sonnet', effort: 'high' } },
   };
   h.files.set(CONFIG, JSON.stringify(cfg));
@@ -1148,6 +1150,37 @@ async function repeatedFailureSetup({
   fail('second');
   return { ...fixture, batch, run, fail };
 }
+
+const LOCAL_OUTPUT = '<bash-input>fixture-local-canary</bash-input>\n<bash-stdout>fixture-local-canary</bash-stdout>\n';
+
+test('local command output in a prompt reaches neither the classifier nor a hard consultation', async () => {
+  const { main, warm, calls } = await setup();
+  await warm();
+  await main('t1', `${LOCAL_OUTPUT}${PROMPT}`);
+  assert.equal(calls.completions.length, 1);
+  const sent = JSON.stringify([calls.classifierBodies, calls.completions]);
+  assert.match(sent, /fixture-prompt-canary/);
+  assert.doesNotMatch(sent, /fixture-local-canary/);
+});
+
+test('a hard consultation reads no file that only a command’s output names', async () => {
+  const { h, main, warm, calls } = await setup({ context: { sendNamedFile: true } });
+  h.files.set('/fixture/project/docs/other.md', 'fixture-other-canary');
+  const stat = h.$.fs.stat;
+  h.$.fs.stat = async (path, opts) => ({ ...(await stat(path, opts)), size: 20, mtimeMs: 0 });
+  await warm();
+  await main('t1', `<bash-stdout>docs/other.md</bash-stdout>\n${PROMPT}`);
+  assert.doesNotMatch(JSON.stringify(calls.classifierBodies), /fixture-other-canary/);
+});
+
+test('local command output in a prompt stays out of a failure consultation', async () => {
+  const f = await repeatedFailureSetup({ prompt: `${LOCAL_OUTPUT}Fix the test.` });
+  assert.ok((await f.batch('second')).additionalContext?.length);
+  assert.equal(f.calls.completions.length, 1);
+  const sent = JSON.stringify([f.calls.classifierBodies, f.calls.completions]);
+  assert.match(sent, /Fix the test\./);
+  assert.doesNotMatch(sent, /fixture-local-canary/);
+});
 
 test('a failure turn that began in Manual never sends the clipped prompt fallback', async () => {
   const password = 'synthetic-fruit-garden';

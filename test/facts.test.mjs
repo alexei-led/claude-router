@@ -813,9 +813,7 @@ test('local command output never reaches a classifier, and what a person typed s
   const commands = [
     block(`${tagged('local-command-caveat', 'caveat')}\n`),
     block(local('reload-plugins', '')),
-    block(
-      `${tagged('local-command-stdout', 'OUT a </local-command-stdout> b')}\n<forked-skill-launch>OUT</forked-skill-launch>\n`,
-    ),
+    block(`${tagged('local-command-stdout', 'OUT')}\n<forked-skill-launch>OUT</forked-skill-launch>\n`),
     block(`${tagged('local-command-stderr', 'OUT')}\n`),
     block(`${tagged('bash-input', 'OUT')}\n`),
     block(`${tagged('bash-stdout', 'OUT')}${tagged('bash-stderr', '')}`),
@@ -826,6 +824,16 @@ test('local command output never reaches a classifier, and what a person typed s
       'typed text in the same string',
       [block(`${tagged('bash-stdout', 'OUT')}\nnow </bash-stdout> it`)],
       'now </bash-stdout> it',
+    ],
+    [
+      'typed text between two blocks',
+      [block(`${tagged('bash-stdout', 'OUT')}\nexplain this\n${tagged('bash-stdout', 'b')}`)],
+      `explain this\n${tagged('bash-stdout', 'b')}`,
+    ],
+    [
+      'typed text ending in the closing tag',
+      [block(`${tagged('bash-stdout', 'OUT')}\nwhy is it closed by </bash-stdout>`)],
+      'why is it closed by </bash-stdout>',
     ],
     ['arguments of a command', [block(local('goal', 'ship it'))], local('goal', 'ship it').trim()],
     ['a custom command', [block(custom)], custom],
