@@ -212,7 +212,7 @@ import {
   SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
 import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
-import { otherPlanAccounts, parseQuota, pressuredAccounts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
+import { otherPlanAccounts, parseQuota, planFacts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
 import { startedSince } from '../lib/records.mjs';
 import {
   appendTrace,
@@ -2475,8 +2475,10 @@ function detailText(config, view, usage) {
   ].join('\n');
 }
 
-const pressureAt = (router, cfg, context, now) =>
-  cfg.routingEngine !== 'table' && pressuredAccounts(cfg, context, router.quota?.accounts, now);
+const planAt = (router, cfg, context, now) =>
+  cfg.routingEngine === 'table'
+    ? { planPressure: false, planFull: false }
+    : planFacts(cfg, context, router.quota?.accounts, now);
 
 // claude-proxy's plan usage (lib/quota.mjs): read off the turn path, so a turn decides on the last reading it has.
 const QUOTA_TTL_MS = 60_000;
@@ -3107,7 +3109,7 @@ async function decideTurn($, router, e, signal, step) {
       router.turnConfigs.set(e.turnId, { config: { ...cfg, routingMode: step.cfg.routingMode }, configured: cfg });
     const outage = adviceOutage(loop.noAdvice, result);
     const now = Date.now();
-    const facts = { ...promptFacts, planPressure: pressureAt(router, cfg, context, now) };
+    const facts = { ...promptFacts, ...planAt(router, cfg, context, now) };
     const traceInput = {
       facts,
       advice: result.advice,
@@ -3389,7 +3391,7 @@ async function reviewMidTurn($, router, cfg, loop, e, { context, nativeModel, av
     const facts = {
       ...stepFacts(cfg, router, currentLoop, e, messages, context),
       midTurn: true,
-      planPressure: pressureAt(router, cfg, context, now),
+      ...planAt(router, cfg, context, now),
     };
     const traceInput = {
       facts,
@@ -4436,7 +4438,7 @@ async function hardConsultPair($, router, cfg, configured, loop, preview, settin
   const now = Date.now();
   const accountHolds = withoutDueAccountHolds(allHolds, now);
   const input = {
-    facts: { ...facts, contextTokens: context.tokens, planPressure: pressureAt(router, cfg, context, now) },
+    facts: { ...facts, contextTokens: context.tokens, ...planAt(router, cfg, context, now) },
     advice: result.advice,
     nativeModel: preview.model,
     configured,
@@ -4865,7 +4867,7 @@ async function consultOnFailure($, router, batch, failures, next, promptSerial) 
   const facts = {
     ...stepFacts(cfg, router, loop, request, messages, context, true),
     midTurn: true,
-    planPressure: pressureAt(router, cfg, context, Date.now()),
+    ...planAt(router, cfg, context, Date.now()),
   };
   const failure = facts.failure;
   if (!failure || !failures.some((call) => call.tool_use_id === failure.toolId)) return null;
@@ -7325,7 +7327,7 @@ async function continueAuto($, router, cfg, prior, e, context, { wire, ...traceI
   const facts = {
     ...stepFacts(cfg, router, loop, e, messages ?? [], context),
     midTurn: true,
-    planPressure: pressureAt(router, cfg, context, now),
+    ...planAt(router, cfg, context, now),
   };
   // An unreadable transcript cannot establish that an image-ineligible request is safe.
   facts.hasImages = messages ? hasImages(messages) : true;
@@ -7581,9 +7583,11 @@ async function continueMain($, router, cfg, prior, e, context, nativeModel, avai
         ? effortMessages === null || hasImages(effortMessages)
         : await imagesOf($, cfg, loop.decision);
   const now = Date.now();
+  const plans = cfg.routingEngine === 'shadow' && planAt(router, cfg, context, now);
   const traceInput = {
     hasImages: images,
-    planPressure: cfg.routingEngine === 'shadow' && pressureAt(router, cfg, context, now),
+    planPressure: plans ? plans.planPressure : false,
+    planFull: plans ? plans.planFull : false,
     nativeModel,
     contextTokens: context.tokens,
     contextKnown: context.known,

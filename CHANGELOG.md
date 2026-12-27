@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- When a plan account is at 100% of its limit, Auto now moves your turns to another plan, or to credits where it may use them, without first waiting out `minDwellRequests`.
+
 ## 2.4.0 (2026-12-27)
 
 ### Changes

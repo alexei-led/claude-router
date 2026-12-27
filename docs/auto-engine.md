@@ -23,6 +23,8 @@ A route is `{ model: alias, effort }`. The effort is a supported level, a number
 | `facts.dwellAllowed` | `minDwellRequests` requests passed since the last switch | A cheaper move waits |
 | `facts.downAllowed` | Dwell plus a [checkpoint](routing.md#changes-during-a-task) since the last switch | A cheaper move on the same task waits |
 | `facts.planPressure` | The [plan accounts near their limit](configuration.md#plan-accounts-near-their-limit), 85% or more | No pressure |
+| `facts.planFull` | The accounts with a [used-up limit](configuration.md#plan-accounts-near-their-limit) | No move skips the dwell |
+| `facts.checkpointed` | The checkpoint alone, without the dwell | Read only for a move off a full account |
 | `held` | Model IDs that an API failure holds out | Nothing is held |
 | `availableModels`, `nativeModel` | Claude Code's model list and the session model | Every model is allowed |
 
@@ -253,7 +255,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
 - Step 16 applies to a stronger target when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. In the effort-first policies, a tool step that can send the stronger model only at a higher effort than it needs leaves the move to the next turn. In `classic` the model moves at once, and the effort follows on the next turn.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
-- `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task.
+- `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task. A `plan-pressure` move off an account in `facts.planFull` to one that is not in it skips the dwell; on the same task it still needs the checkpoint.
 - `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.
 
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.
