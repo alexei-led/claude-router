@@ -60,6 +60,7 @@ import {
   supportedVersion,
   TIERS,
   tuningOf,
+  versionAtLeast,
 } from '../lib/config.mjs';
 import {
   CONSULT_SYSTEM,
@@ -203,7 +204,7 @@ import {
   SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
 import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
-import { otherPlanAccounts, parseQuota, pressuredAccounts, proxyKey, quotaUrl } from '../lib/quota.mjs';
+import { otherPlanAccounts, parseQuota, pressuredAccounts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
 import { startedSince } from '../lib/records.mjs';
 import {
   appendTrace,
@@ -2478,6 +2479,8 @@ async function readQuota($, router) {
   const url = quotaUrl(await $.env.get('ANTHROPIC_BASE_URL'));
   const key = proxyKey(await $.env.get('ANTHROPIC_CUSTOM_HEADERS'));
   if (!url || !key) return;
+  // An older Claude Code ignores `redirect` and follows one, token and all: it gets no read.
+  if (!versionAtLeast((await $.session.version().catch(() => null))?.version, QUOTA_FROM)) return;
   const slot = router.quota;
   const timer = new AbortController();
   let accounts = null;
@@ -2493,8 +2496,9 @@ async function readQuota($, router) {
   }
   // A new session dropped the slot meanwhile.
   if (router.quota !== slot || !slot) return;
-  slot.accounts = accounts;
-  await updateView($, router, { quota: accounts ?? [] });
+  // A failed read adds no data: the last reading counts until it expires (accountUsage).
+  slot.accounts = accounts ?? slot.accounts;
+  await updateView($, router, { quota: slot.accounts ?? [] });
 }
 
 async function contextOf($, loop) {

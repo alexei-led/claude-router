@@ -401,7 +401,7 @@ Open `/router`. Check the selected file, the classifier and the routing state be
 
 ### Plan usage from claude-proxy
 
-claude-proxy v0.10.0 or later reports the plan usage of its Codex and Synthetic accounts at `GET /_proxy/quota`. Router reads it when the engine is `shadow` or `auto`, the profile has a `plan` model on an [account](configuration.md#accounts-and-fallback-chains) other than Claude's, and `ANTHROPIC_BASE_URL` is plain `http` on a loopback host. `claude-proxy run` and `connect` set that address and the access token, so there is nothing to configure. Router matches the proxy's model IDs to yours, without a `[1m]` suffix.
+claude-proxy v0.10.0 or later reports the plan usage of its Codex and Synthetic accounts at `GET /_proxy/quota`. Router reads it on Claude Code 2.1.333 or later, when the engine is `shadow` or `auto`, the profile has a `plan` model on an [account](configuration.md#accounts-and-fallback-chains) other than Claude's, and `ANTHROPIC_BASE_URL` is plain `http` on a loopback host. `claude-proxy run` and `connect` set that address and the access token, so there is nothing to configure. Router matches the proxy's model IDs to yours, without a `[1m]` suffix.
 
 A turn never waits for the read: it uses the last reading, at most one read per minute. With an older proxy the rows show `unknown`. See [what Auto does with it](configuration.md#plan-accounts-near-their-limit).
 

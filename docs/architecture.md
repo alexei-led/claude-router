@@ -122,9 +122,9 @@ A progress origin marks the turn as the same task. A goal origin, such as `compo
 
 ### Plan usage from a local proxy
 
-One request leaves Router besides the classifier's: `GET <ANTHROPIC_BASE_URL>/_proxy/quota`, for [claude-proxy's plan usage](providers.md#plan-usage-from-claude-proxy). It goes only to plain `http` on `localhost`, `127.0.0.0/8` or `::1`. Its one header is the `X-Claude-Proxy-Key` line of `ANTHROPIC_CUSTOM_HEADERS`. No other header, no body and no session text is sent, the token is not logged or stored, and a redirect is not followed.
+One request leaves Router besides the classifier's: `GET <ANTHROPIC_BASE_URL>/_proxy/quota`, for [claude-proxy's plan usage](providers.md#plan-usage-from-claude-proxy). It goes only to plain `http` on `localhost`, `127.0.0.0/8` or `::1`. Its one header is the `X-Claude-Proxy-Key` line of `ANTHROPIC_CUSTOM_HEADERS`. No other header, no body and no session text is sent, the token is not logged or stored, and a redirect is not followed. Claude Code older than 2.1.333 cannot refuse a redirect, so Router reads nothing there.
 
-It runs from a timer, off the turn path, with a 5 second timeout and at most once a minute. Any status but 200, an unknown `version` or another shape is no data. `lib/quota.mjs` parses the reply and names the accounts near their limit; the replay trace records those names.
+It runs from a timer, off the turn path, with a 5 second timeout and at most once a minute. Any status but 200, an unknown `version` or another shape adds no data: the last reading counts until it expires. `lib/quota.mjs` parses the reply and names the accounts near their limit; the replay trace records those names.
 
 ## Responsibilities
 

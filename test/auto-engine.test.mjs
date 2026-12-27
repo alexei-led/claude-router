@@ -2211,3 +2211,17 @@ test('a plan account near its limit gives way to another plan, then to credits',
   assert.deepEqual(run('near', ['plan', 'second']), ['credit', 'plan-pressure']);
   assert.deepEqual(run('near', ['plan', 'second'], 'quality'), ['near', 'prefer-plan']);
 });
+
+test('quality headroom does not keep a plan near its limit, or spend credits to replace it', () => {
+  const pick = (credit) => {
+    const cfg = config({
+      near: model(3, 1),
+      clear: model(2.5, 2, { account: 'second' }),
+      ...(credit ? { credit: model(3, 3, { billing: 'credits' }) } : {}),
+    });
+    const candidates = assessCandidates({ config: cfg, incumbent: route('near'), facts: facts(), now: T0 });
+    return selectTarget({ candidates, demand: 2, mode: 'quality', planPressure: ['plan'] }).route.model;
+  };
+  assert.equal(pick(false), 'clear');
+  assert.equal(pick(true), 'clear');
+});
