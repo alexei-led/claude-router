@@ -332,6 +332,9 @@ test('a file longer than the excerpt goes with a digest of the whole file', asyn
 test('a digest skips code fences and stays under 2,000 characters', () => {
   const fenced = '````md\n```\n# not a heading\n- [ ] not a task\n````\n- [ ] a task\n';
   assert.match(fileDigest(fenced, 'a.md'), /^Whole file: 6 lines, \d+ characters\. Checkboxes: 1 open, 0 done\.$/);
+  // Inline code opens no fence; a fence on a list marker's line ends at its closing fence or with its item.
+  for (const before of ['```npm test```', '- ```sh\n  - [ ] quoted\n  ```', '10. ~~~\n    ~~~', '- ```sh\n  npm test'])
+    assert.match(fileDigest(`${before}\n- [ ] a task\n`, 'a.md'), /Checkboxes: 1 open/, before);
   const many = `${'#'.repeat(6)} ${'h'.repeat(200)}\n- [ ] x\n`.repeat(500);
   const digest = fileDigest(many, 'a.md');
   assert.match(digest, /first 20 of 500/);
