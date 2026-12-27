@@ -82,3 +82,24 @@ test('the cost doctor reports measured cost, expiries and switches once, and no 
   assert.doesNotMatch(report, /subagentPromptCacheTtl/);
   assert.ok(!report.includes(SECRET));
 });
+
+test('a repeated input count is one miss, and each model keeps its own cache lifetime', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cost-doctor-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repeated = reply('s', 0, { model: 'hf:deepseek-ai/DeepSeek-V4.1-Flash' });
+  Object.assign(repeated.message.usage, { input_tokens: 200_000, cache_creation_input_tokens: 200_000 });
+  const rows = [
+    repeated,
+    // Sonnet writes for an hour, Opus for five minutes; Sonnet returns on a read alone and writes again 10 minutes on.
+    reply('a', 1, { write: 400_000, ttl: '1h' }),
+    reply('b', 2, { model: 'claude-opus-5-6', write: 400_000 }),
+    reply('c', 3, { read: 400_000 }),
+    reply('d', 13, { write: 400_000 }),
+  ];
+  writeFileSync(join(dir, 's.jsonl'), rows.map((row) => JSON.stringify(row)).join('\n'));
+
+  const report = await costDoctor({ dirs: [dir], now: NOW });
+
+  assert.match(report, /up to 200K +1 requests +200K tokens/);
+  assert.match(report, /main, waiting for the next prompt +0 times/);
+});

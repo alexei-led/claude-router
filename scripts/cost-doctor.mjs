@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DEFAULTS } from '../lib/config.mjs';
-import { cachePolicy, ratesAt } from '../lib/cost.mjs';
+import { cachePolicy, ratesAt, reportedUsage } from '../lib/cost.mjs';
 import { listPrice, PRICES } from '../lib/prices.mjs';
 import { canonicalModel } from '../lib/providers.mjs';
 
@@ -69,7 +69,9 @@ function transcripts(dirs, since) {
 }
 
 function requestOf(row, at) {
-  const { usage, model } = row.message;
+  const { model } = row.message;
+  // As Router reads a reply: an automatic cache that repeats its missed input as a write is counted once.
+  const usage = reportedUsage(DEFAULTS, { ...row.message.usage, model });
   const write = count(usage.cache_creation_input_tokens);
   const hour = count(usage.cache_creation?.ephemeral_1h_input_tokens);
   const five = count(usage.cache_creation?.ephemeral_5m_input_tokens);
@@ -140,7 +142,8 @@ function measure(chains, since) {
   const expired = [];
   const switches = [];
   for (const { subagent, requests: chain } of chains) {
-    let ttl = null;
+    // The lifetime each model last wrote: another model's write says nothing about this one's cache.
+    const lifetimes = new Map();
     for (const [i, next] of chain.entries()) {
       const last = chain[i - 1];
       const counted = !next.repeat && next.at >= since;
@@ -153,6 +156,7 @@ function measure(chains, since) {
         } else {
           const lost = Math.min(next.write, Math.max(0, last.tokens - next.read));
           const cache = cachePolicy(DEFAULTS, next.model);
+          const ttl = lifetimes.get(next.model);
           const lifetime = cache.mode === 'explicit' ? cache.ttlMs[ttl] : undefined;
           if (next.at - last.end > lifetime && last.tokens >= MIN_PREFIX && lost >= LOST_SHARE * last.tokens)
             expired.push({
@@ -164,8 +168,8 @@ function measure(chains, since) {
             });
         }
       }
-      if (next.hour) ttl = '1h';
-      else if (next.five) ttl = '5m';
+      if (next.hour) lifetimes.set(next.model, '1h');
+      else if (next.five) lifetimes.set(next.model, '5m');
     }
   }
   return { requests, expired, switches };
@@ -201,7 +205,7 @@ function contextSection(main, compactions, window, advice) {
   const lines = [
     'Main-thread input cost by context size',
     ...sizeRows(main, total),
-    `  Requests over ${tokensText(window)} carried ${percent(usdOf(above), total)} of it; the tokens above ${tokensText(window)} alone cost ${usdText(excess)} (${percent(excess, total)}).`,
+    `  Requests over ${tokensText(window)} carried ${percent(usdOf(above), total)} of it; by token count, their part above ${tokensText(window)} comes to ${usdText(excess)} (${percent(excess, total)}).`,
     '  That is not the saving of a smaller window: a compaction costs a request, loses detail and may cause re-reads.',
   ];
   for (const trigger of ['auto', 'manual']) {

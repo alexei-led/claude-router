@@ -23,9 +23,11 @@ const KEEP = 0.9;
 export const DEFAULTS = { brief: 1500, result: 1500, reread: 20_000 };
 
 // USD of one request at the list price of `id`: cache read, cache write at `ttl`, plain input and output tokens.
-function usd(id, ttl, at, { read = 0, write = 0, input = 0, output = 0 }) {
-  const rate = ratesAt(listPrice(id), read + write + input, at);
-  return (rate.cacheRead * read + rate.input * (WRITE[ttl] * write + input) + rate.output * output) / 1e6;
+// `write` is at the `ttl` lifetime, `hour` an hour-long write of the same request: one prompt, so one long-context rate.
+function usd(id, ttl, at, { read = 0, write = 0, hour = 0, input = 0, output = 0 }) {
+  const rate = ratesAt(listPrice(id), read + write + hour + input, at);
+  const written = WRITE[ttl] * write + WRITE['1h'] * hour;
+  return (rate.cacheRead * read + rate.input * (written + input) + rate.output * output) / 1e6;
 }
 
 // One request that continues a cache of `cached` tokens: a read plus the write of what is new, or a full write when the
@@ -66,8 +68,7 @@ export function compare({ before, turn, back, later, ttl }, { base, strong, star
   const within = (from, to, life) => to.at - from.at < TTL_MS[life];
 
   const recorded = (r, id, output) =>
-    usd(id, '5m', r.at, { read: r.read, input: r.input, write: r.write - r.w1h }) +
-    usd(id, '1h', r.at, { write: r.w1h, output });
+    usd(id, '5m', r.at, { read: r.read, input: r.input, write: r.write - r.w1h, hour: r.w1h, output });
   // The return request's output is the next turn's work, so neither arm counts it.
   const switched = turn.reduce((sum, r) => sum + recorded(r, hard, r.output), recorded(back, cheap, 0));
 
