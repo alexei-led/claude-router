@@ -193,6 +193,8 @@ import {
   archiveValue,
   deadKeys,
   foldChunks,
+  seenKey,
+  seenSessions,
   settledSessions,
   withoutFolded,
 } from '../lib/ledger-fold.mjs';
@@ -506,6 +508,8 @@ function createRouter(options) {
     ),
     // The auto|manual mode this process last wrote or read for each session, so a turn does not write it again.
     storedModes: /** @type {Map<string, string>} */ (new Map()),
+    // The `seen:` keys this process wrote (markSeen), one a session and day.
+    seen: /** @type {Set<string>} */ (new Set()),
     // The read of the counts kept across sessions in progress (readLedgers), a refresh of them due from a timer
     // (refreshLedgersLater), and the pane's refresh (refreshPane).
     ledgerRead: /** @type {{ sessionId: string, read: Promise<{ patch: object, read: LedgerRead[] }> } | null} */ (
@@ -1151,22 +1155,17 @@ async function savedMode($, router) {
   if (saved !== 'manual' && saved !== 'auto') return null;
   router.modes.set(sessionId, saved);
   router.storedModes.set(sessionId, saved);
-  claimChoice($, `${MODE_PREFIX}${sessionId}`, saved, () => router.modes.get(sessionId) === saved);
+  markSeen($, router, sessionId);
   return saved;
 }
 
-// A saved choice a session reads is written again as the newest key, so a start's pruning, which lists the oldest keys
-// and deletes them later, does not take it from a resumed session. From a timer, as a draw reads choices too. A key gone
-// meanwhile comes back only while `inUse`: the person may have cleared it.
-function claimChoice($, key, saved, inUse) {
-  $.clock.after(0, async () => {
-    try {
-      const value = (await $.store.get(key)) ?? (inUse() ? saved : undefined);
-      if (value === undefined) return;
-      await $.store.delete(key);
-      await $.store.set(key, value);
-    } catch {}
-  });
+// Names a session as at work today (seenKey), so a start's pruning leaves its saved choices. The choices themselves are
+// not written again: a write of its own made meanwhile would be lost. From a timer, as a draw reads choices too.
+function markSeen($, router, sessionId) {
+  const key = seenKey(sessionId, Date.now());
+  if (router.seen.has(key)) return;
+  router.seen.add(key);
+  $.clock.after(0, () => $.store.set(key, true).catch(() => router.seen.delete(key)));
 }
 
 // A store that cannot be read gives `fallback`, as no saved mode does: one failed read never turns routing off.
@@ -1227,8 +1226,7 @@ async function routingModeOf($, router) {
   if (!router.routingModes.has(sessionId)) {
     const saved = await $.store.get(`${ROUTING_MODE_PREFIX}${sessionId}`).catch(() => null);
     router.routingModes.set(sessionId, ROUTING_MODES.includes(saved) ? saved : null);
-    if (ROUTING_MODES.includes(saved))
-      claimChoice($, `${ROUTING_MODE_PREFIX}${sessionId}`, saved, () => router.routingModes.get(sessionId) === saved);
+    if (ROUTING_MODES.includes(saved)) markSeen($, router, sessionId);
   }
   const routingMode = resolveRoutingMode({ ...active, session: router.routingModes.get(sessionId) });
   return routingMode.source === 'setup' ? { ...routingMode, setup: setup.name } : routingMode;
@@ -1261,6 +1259,8 @@ async function turnConfigOf($, router) {
 // The turn routes on the configured routes as its routing mode moves them, fixed now so a change mid-turn waits for
 // the next turn; a pin uses `configured` (decideTurn).
 async function fixTurnConfig($, router, turnId, sessionEpoch) {
+  // Each turn, as a session with routing off leaves no other sign that it runs.
+  markSeen($, router, await $.session.id());
   await syncSetup($, router).catch(() => {});
   const turn = await turnConfigOf($, router);
   if (router.sessionEpoch !== sessionEpoch) return;
@@ -1444,7 +1444,7 @@ async function chosenSetup($, router) {
   }
   const use = { sessionId, name: typeof name === 'string' ? name : null };
   Object.assign(router, { setupUse: use });
-  if (use.name) claimChoice($, `${SETUP_USE_PREFIX}${sessionId}`, use.name, () => router.setupUse?.name === use.name);
+  if (use.name) markSeen($, router, sessionId);
   return use;
 }
 
@@ -1892,11 +1892,14 @@ async function refreshAfterStart($, router) {
   const keys = await $.store.keys();
   const usage = read.find((one) => one.kind === 'usage')?.entries ?? [];
   const active = activeSessions(usage, { prefix: LEDGERS.usage.prefix, read: LEDGERS.usage.read, now: Date.now() });
-  const deadIn = (listing, current) =>
-    [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX].flatMap((prefix) =>
-      deadKeys(listing, { modePrefix: prefix, ownMode: `${prefix}${current}`, active }),
-    );
-  // Listed again at each delete: a session resumed since has moved its keys to the newest (claimChoice).
+  const deadIn = (listing, current) => {
+    const seen = seenSessions(listing, Date.now());
+    const atWork = new Set([...active, ...seen.active]);
+    return [MODE_PREFIX, ROUTING_MODE_PREFIX, SETUP_USE_PREFIX]
+      .flatMap((prefix) => deadKeys(listing, { modePrefix: prefix, ownMode: `${prefix}${current}`, active: atWork }))
+      .concat(seen.stale);
+  };
+  // Listed again at each delete: a session resumed since has named itself (markSeen).
   const stillDead = async (key) => deadIn(await $.store.keys(), await $.session.id()).includes(key);
   const chunks = foldChunks(read, { sessionId, now: Date.now(), dead: deadIn(keys, sessionId), stillDead });
   if (!chunks.length || router.folding) return;

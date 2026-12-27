@@ -486,6 +486,60 @@ test('a start leaves the saved choices of a session that replied today, however 
   assert.deepEqual(chosenOf(preferences, 'old1'), [undefined, undefined, undefined]);
 });
 
+test('reading a saved choice leaves it as it is, so a change made meanwhile and a failed write lose nothing', async () => {
+  const touched = [];
+  const own = /^(mode|routing-mode|setup-use):/;
+  const preferences = new (class extends Map {
+    set(key, value) {
+      if (own.test(key)) touched.push(key);
+      return super.set(key, value);
+    }
+    delete(key) {
+      if (own.test(key)) touched.push(key);
+      return super.delete(key);
+    }
+  })();
+  for (const [key, value] of [
+    ['mode:old0', 'manual'],
+    ['routing-mode:old0', 'cost'],
+    ['setup-use:old0', 'cheap'],
+  ])
+    Map.prototype.set.call(preferences, key, value);
+  const h = harness(JEV_KEY, preferences);
+  h.files.set(CONFIG, WITH_SETUP);
+  h.clear('old0');
+  await h.event('session.start', { cwd: '/fixture' });
+  await h.settle();
+  assert.deepEqual(touched, []);
+});
+
+test('a session with routing off keeps its saved choices while it runs, however many sessions come after', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const preferences = new Map([['mode:old0', 'manual']]);
+  const running = harness(JEV_KEY, preferences);
+  running.clear('old0');
+  await running.event('session.start', { cwd: '/fixture' });
+  const newer = (from) => {
+    for (let i = from; i < from + 105; i++) preferences.set(`mode:new${i}`, 'auto');
+  };
+  const another = () => harness(JEV_KEY, preferences).event('session.start', { cwd: '/fixture' });
+  // Days later, with no reply routed: its turn is the only sign of it.
+  t.mock.timers.setTime(NOW + 3 * 24 * 60 * 60 * 1000);
+  await turn(running, 't2');
+  newer(0);
+  await another();
+  assert.equal(preferences.get('mode:old0'), 'manual');
+  // Gone once it has been quiet since before yesterday, and nothing names it any more.
+  t.mock.timers.setTime(NOW + 6 * 24 * 60 * 60 * 1000);
+  newer(200);
+  await another();
+  assert.equal(preferences.get('mode:old0'), undefined);
+  assert.deepEqual(
+    [...preferences.keys()].filter((key) => key.endsWith(':old0')),
+    [],
+  );
+});
+
 test('Delete history answers the press before the records are deleted, and stops a fold', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const preferences = new Map(others(FOLD_MIN + 12));

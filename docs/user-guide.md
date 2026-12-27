@@ -359,7 +359,7 @@ Type `/router ` and a letter to see the matching words in the prompt.
 | `/router engine <table\|shadow\|auto>` | Select the engine. Saved as a project override with **Undo**. Applies next turn. Values are case-sensitive |
 | `/router effort <up\|down\|cancel>` | Step effort once on the last served model, or cancel. See [Change one turn's effort](#change-one-turns-effort) |
 | `/router pin <micro\|low\|medium\|high>` | Pin the next turn and its tool continuations. Routing must be on |
-| `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it while it is among the 100 newest saved modes, or the session had a routed reply today or yesterday; after that the session uses the mode from your setup, project or profile |
+| `/router mode <cost\|balanced\|quality\|default>` | Set this session's mode from the next turn. `default` clears it. A resume keeps it while it is among the 100 newest saved modes, or the session was resumed or ran a turn today or yesterday; after that the session uses the mode from your setup, project or profile |
 | `/router activities <off\|on>` | Set activity routing. Saved as a project override with **Undo** |
 | `/router use [name]` | Use a [setup](#switch-between-setups) for this session from the next turn, or `profile` to go back. With no name, list them |
 | `/router save <name>` | Keep this session's routing changes as a setup |
