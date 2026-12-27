@@ -329,7 +329,7 @@ No ping goes out when routing is off, the model is not a Claude 5 model with an 
 
 Pinging stops until the next reply when a ping fails, has no price, reads under 20,000 tokens from the cache, or sends or writes more than it reads. After two such pings in a row it stops for the rest of the session. After a ping, Router's estimates count only the part it read as warm.
 
-It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a permission prompt until the thread that asked (the main conversation or that subagent) starts a tool from the list, sends its next request or ends, or while an MCP server waits for your answer to any of its questions. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
+It does not ping while you are idle, during `AskUserQuestion` or `ExitPlanMode`, after a subagent's permission prompt until that subagent starts the tool it asked about (one from the list), sends its next request or ends, or while an MCP server waits for your answer to any of its questions. A permission prompt of the main conversation does not stop pings: its tool does not run yet, so they go on only while another tool does. An MCP tool that waits for you in another way, such as a sign-in in the browser, looks like any running tool. Subagents' own caches are not kept warm.
 
 ```json
 { "keepWarm": "off" }

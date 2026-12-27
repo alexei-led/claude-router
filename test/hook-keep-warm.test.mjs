@@ -130,8 +130,8 @@ test('pings pause while the person is asked and resume after', (t) =>
   eachRow(
     [
       {
-        name: 'a permission prompt in a subagent, then its next tool',
-        ask: (h) => h.event('classic.PermissionRequest', { tool_name: 'Edit', agent_id: 'a1' }),
+        name: 'a permission prompt in a subagent, then the asked tool',
+        ask: (h) => h.event('classic.PermissionRequest', { tool_name: 'Bash', agent_id: 'a1' }),
         answer: (h, check) => during(h, check, { tool: 'Bash', agentId: 'a1' }),
       },
       {
@@ -315,27 +315,33 @@ test('no ping waits where none can pay or the person is asked', (t) =>
       { name: 'not a Claude model', options: { usage: { model: 'kimi-k3' } } },
       { name: 'a question for the person', tool: { tool: 'AskUserQuestion' } },
       { name: 'a subagent’s tool', tool: { tool: 'Bash', agentId: 'a1' } },
-      { name: 'a permission prompt', ask: true },
       { name: 'routing off', off: true },
       { name: 'a lapsed cache', late: true },
     ],
     ({ name }) => name,
-    async ({ options, tool, ask, off, late }) => {
+    async ({ options, tool, off, late }) => {
       t.mock.timers.reset();
       const { h, forks, timers } = await replied(t, options);
       if (off) await h.event('command.run', { command: 'router', args: 'off' });
       if (late) t.mock.timers.tick(6 * MINUTE);
-      await during(
-        h,
-        async () => {
-          if (ask) await h.event('classic.PermissionRequest', { tool_name: 'Edit' });
-          assert.equal(timers.length, 0);
-        },
-        tool,
-      );
+      await during(h, async () => assert.equal(timers.length, 0), tool);
       assert.equal(forks.length, 0);
     },
   ));
+
+// A tool that asks does not run yet, so whatever runs beside it is at work.
+test('the main thread’s permission prompt does not pause pings for its running tool', async (t) => {
+  const { h, forks, fire } = await replied(t);
+  await during(
+    h,
+    async () => {
+      await h.event('classic.PermissionRequest', { tool_name: 'WebFetch' });
+      assert.equal(await fire(), true);
+    },
+    { tool: 'Agent' },
+  );
+  assert.equal(forks.length, 1);
+});
 
 test('pings stay paused until the thread that asked is done', (t) =>
   eachRow(
@@ -346,6 +352,22 @@ test('pings stay paused until the thread that asked is done', (t) =>
         other: (h) => during(h, async () => {}, { tool: 'Bash', agentId: 'a2' }),
         answer: (h) =>
           drain(h.step({ ...step, turnId: 'a1-turn', agentId: 'a1' }, { stopReason: 'end_turn', usage: null })),
+      },
+      {
+        name: 'the same agent’s other tool during a permission prompt',
+        ask: (h) => h.event('classic.PermissionRequest', { tool_name: 'WebFetch', agent_id: 'a1' }),
+        other: (h) => during(h, async () => {}, { tool: 'mcp__db__query', agentId: 'a1' }),
+        answer: (h) =>
+          drain(h.step({ ...step, turnId: 'a1-turn', agentId: 'a1' }, { stopReason: 'end_turn', usage: null })),
+      },
+      {
+        name: 'the first of two permission prompts answered',
+        ask: async (h) => {
+          await h.event('classic.PermissionRequest', { tool_name: 'Bash', agent_id: 'a1' });
+          await h.event('classic.PermissionRequest', { tool_name: 'mcp__db__query', agent_id: 'a1' });
+        },
+        other: (h) => during(h, async () => {}, { tool: 'Bash', agentId: 'a1' }),
+        answer: (h) => during(h, async () => {}, { tool: 'mcp__db__query', agentId: 'a1' }),
       },
       {
         name: 'another tool during an MCP question',

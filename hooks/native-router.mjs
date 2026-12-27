@@ -457,10 +457,9 @@ function createRouter(options) {
     // The main conversation's last answered request while its cache may be kept warm, and the long tools running.
     warm: /** @type {Warm | null} */ (null),
     warmTools: new Set(),
-    // A dialog may be waiting for the person: no ping until a long tool starts or the question is answered.
-    // Who a dialog may be waiting on: the threads that asked for permission ('' is the main one), and the MCP questions
-    // still open.
-    permissionPauses: new Set(),
+    // Who a dialog may be waiting on, so that no ping goes out: the tools each subagent asked permission for, and the
+    // count of MCP questions still open.
+    permissionPauses: new Map(),
     elicitations: 0,
     warmMisses: 0,
     // When a ping last restarted a cache lifetime and for how many tokens, until a reply says so itself.
@@ -6710,9 +6709,18 @@ async function pingPlanOf($, router, warm) {
 const toolsAtWork = (router) =>
   router.warmTools.size > 0 && router.permissionPauses.size === 0 && router.elicitations === 0;
 
-// The thread that asked for permission moved on: it starts a long tool, sends its next request, or ends.
+// The subagent that asked for permission sends its next request, or ends.
 function resumeThread($, router, agentId) {
-  if (router.permissionPauses.delete(agentId ?? '')) armPing($, router).catch(() => {});
+  if (router.permissionPauses.delete(agentId)) armPing($, router).catch(() => {});
+}
+
+// A tool that was asked about starts, so its dialog was answered. A permission request names no call, only the tool.
+function answerPause(router, agentId, tool) {
+  const asked = router.permissionPauses.get(agentId);
+  const index = asked?.indexOf(tool) ?? -1;
+  if (index < 0) return;
+  asked.splice(index, 1);
+  if (!asked.length) router.permissionPauses.delete(agentId);
 }
 
 // One timer for the running tools: shortly before the cache's lifetime ends.
@@ -8641,7 +8649,7 @@ export function register(on, options) {
   on('tool.run', { tool: LONG_TOOLS }, async ($, e, next) => {
     const running = e.agentId === undefined ? Symbol('tool') : null;
     if (running) router.warmTools.add(running);
-    router.permissionPauses.delete(e.agentId ?? '');
+    answerPause(router, e.agentId, e.tool);
     await armPing($, router).catch(() => {});
     try {
       return await next(e);
@@ -8651,9 +8659,11 @@ export function register(on, options) {
     }
   });
 
-  // A dialog may be waiting for the person, a subagent's included.
+  // A subagent's dialog may be waiting for the person, and the main tool that runs it with it. The main thread's own
+  // dialog needs no pause: a tool that asks does not run yet, so whatever runs beside it is at work.
   on('classic.PermissionRequest', (_$, e, next) => {
-    router.permissionPauses.add(e.agent_id ?? '');
+    if (e.agent_id === undefined) return next(e);
+    router.permissionPauses.set(e.agent_id, [...(router.permissionPauses.get(e.agent_id) ?? []), e.tool_name]);
     disarmPing(router);
     return next(e);
   });
