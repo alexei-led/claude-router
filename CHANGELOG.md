@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- When a plan account is at 100% of its limit, Auto now moves your turns to another plan, or to credits where it may use them, without first waiting out `minDwellRequests`.
+- When a plan account has used up a limit that does not refill (100%), Auto no longer waits out `minDwellRequests` to move your turns to a plan account under 85%, or to credits where it may use them. On the same task the move still waits for a passed check.
 - `cashCapUsd` now also covers the part of a credits model's cache that a keep-warm ping did not renew. Once that part has expired, a model whose cache was only partly kept warm is held back when writing the rest would cost more than the cap.
 
 ## 2.4.0 (2026-12-27)
