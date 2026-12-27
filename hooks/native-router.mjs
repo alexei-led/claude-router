@@ -3747,7 +3747,7 @@ function weighCompaction(router, cfg, loop, { turnId, request, usage, ttl, at, l
     horizon: cfg.policy.downgradeHorizonTurns,
     turnStart: request.index === 0,
     // A held model cannot write a summary of its own conversation.
-    failing: chosen.stuck === true || chosen.fromHeld === true || chosen.reason === 'model-held',
+    failing: chosen.stuck === true || chosen.fromHeld === true,
   });
   // An automatic cache reports no write: the input it missed is what it now holds.
   const automatic = cachePolicy(cfg, usage.model).mode === 'automatic';
@@ -7152,11 +7152,7 @@ async function* dispatchStep($, router, e, next, step) {
 // Said once a session, when a move onto credits was made for a plan near its limit.
 function noticePlanPressure($, router, cfg, decision) {
   // A shadow target or a move delayed by dwell is not a request on credits.
-  if (
-    router.pressureNoticed ||
-    decision.auto?.targetReason !== 'plan-pressure' ||
-    cfg.models[decision.route.model]?.billing !== 'credits'
-  )
+  if (router.pressureNoticed || !decision.auto?.planPressure || cfg.models[decision.route.model]?.billing !== 'credits')
     return;
   router.pressureNoticed = true;
   const near = decision.auto.planPressure;

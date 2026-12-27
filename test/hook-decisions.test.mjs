@@ -278,7 +278,12 @@ test('a switch weighs the caches as they were when its request left, however slo
 test('a switch is predicted from what the cache record held before its own reply', async () => {
   const automatic = 'gpt-work';
   const records = [];
-  for (const read of [300_000, 0]) {
+  // Earlier misses on the way back to the model: one, and with the next one the cache reads as cold.
+  for (const [read, misses] of [
+    [300_000, 1],
+    [0, 1],
+    [0, 2],
+  ]) {
     const h = harness(JEV_KEY);
     h.files.set(
       CONFIG,
@@ -296,16 +301,17 @@ test('a switch is predicted from what the cache record held before its own reply
         policy: { downgradeVotes: 1, minDwellRequests: 1 },
       }),
     );
-    // One earlier miss on the way back to the model: a second one reads as a cold cache.
-    const miss = learnReply({ models: {} }, automatic, {
-      previous: { prefixTokens: 1000, lastAt: 0, requests: 1 },
-      usage: { cache_read_input_tokens: 0 },
-      now: 1000,
-      requests: 3,
-      lifetimeMs: 1e9,
-      tokens: 1000,
-    });
-    h.preferences.set('cache:learned:v1', storedLearned(miss));
+    let learned = { models: {} };
+    for (let n = 0; n < misses; n += 1)
+      learned = learnReply(learned, automatic, {
+        previous: { prefixTokens: 1000, lastAt: 0, requests: 1 },
+        usage: { cache_read_input_tokens: 0 },
+        now: 1000,
+        requests: 3,
+        lifetimeMs: 1e9,
+        tokens: 1000,
+      });
+    h.preferences.set('cache:learned:v1', storedLearned(learned));
     h.env.set('ANTHROPIC_BASE_URL', 'http://127.0.0.1:8080');
     const reply = (hit) => ({
       response: (request) => ({
@@ -340,6 +346,8 @@ test('a switch is predicted from what the cache record held before its own reply
   }
   assert.equal(records[1].write, records[0].write);
   assert.equal(records[1].usd, records[0].usd);
+  // What was learned before does count.
+  assert.notEqual(records[2].usd, records[1].usd);
 });
 
 test('a switch away from a held Auto model is not one to summarize on', async () => {
@@ -375,6 +383,34 @@ test('a switch away from a held Auto model is not one to summarize on', async ()
   assert.equal(second.reason, 'forced');
   assert.notEqual(second.route, first.route);
   assert.equal(second.compact.code, 'failing');
+});
+
+// The model the session leaves is healthy and can summarize, whatever stopped the one it was meant to go to.
+test('a held destination does not stop the summary of the model it left', async () => {
+  const h = harness(JEV_KEY);
+  h.files.set(CONFIG, JSON.stringify({ routes: { medium: { model: 'sonnet' }, high: { model: 'opus' } } }));
+  h.model('claude-haiku-5-5');
+  answering(h, jevResponse('low', { micro: 0, low: 0.99, medium: 0, high: 0.01, uncertain: 0 }, 0));
+  await h.event('session.start', { cwd: '/fixture' });
+  const big = (request) => ({
+    usage: {
+      model: request.model,
+      input_tokens: 100,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 300_000,
+      output_tokens: 10,
+    },
+  });
+  await turn(h, 't1', 'Rename one variable.', 'composer', { response: big });
+  await h.event('turn.start', { turnId: 'agent', text: 'agent' });
+  await drain(h.step({ ...step, turnId: 'agent', agentId: 'a1', model: 'claude-opus-5-6' }, { usage: undefined }));
+  await h.event('classic.StopFailure', { hook_event_name: 'StopFailure', agent_id: 'a1', error: 'overloaded' });
+  answering(h, HIGH);
+  const messages = [user('Rename one variable.'), assistant('done'), user('Design the cache.')];
+  await turn(h, 't2', 'Design the cache.', 'composer', { messages, response: big });
+  const [, second] = decisions(h).rows.filter((row) => row.kind === 'start');
+  assert.equal(second.reason, 'model-held');
+  assert.equal(second.compact.code, 'would-compact');
 });
 
 test('a switch records what compacting first would have done beside what it wrote, and changes nothing', async () => {
