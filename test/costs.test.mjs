@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DEFAULTS, loadConfig } from '../lib/config.mjs';
 import { agentCosts, billingOf, isEffortOnly, periodCost, planLimits, planPressure, resetText } from '../lib/costs.mjs';
-import { emptyUsage, recordUsage, replyEntry, summarize } from '../lib/usage.mjs';
+import { usageOf } from '../lib/ui/model/usage.mjs';
+import { addPing, emptyUsage, recordUsage, replyEntry, summarize } from '../lib/usage.mjs';
 
 const NOW = new Date(2026, 10, 3, 12).getTime();
 const ALL = { from: null, to: null };
@@ -109,6 +110,21 @@ test('subagents cost what they ran on; routed ones compare with Claude Code’s 
   const credits = { routed: { Explore: { agents: 1, models: { 'deepseek-flash[1m]': { usd: 0.2, coreUsd: 0.6 } } } } };
   assert.equal(agentCosts(PROXY, credits).creditsUsd, 0.2);
   assert.deepEqual(agentCosts(DEFAULTS, null), { agents: 0, moved: 0, usd: 0, baseUsd: 0, creditsUsd: 0 });
+});
+
+test('keep-warm pings are in the total, the difference and the credits, and show without a reply', () => {
+  const pinged = (model) => addPing(emptyUsage(), { at: NOW, model, usd: 0.25 });
+  const summary = summarize(recordUsage(pinged('deepseek-flash[1m]'), [entry(SAVED)], { now: NOW }), ALL);
+  const cost = periodCost(PROXY, { summary });
+  assert.deepEqual([cost.pings, cost.pingUsd, cost.totalUsd, cost.diffUsd], [1, 0.25, 1.25, -1.75]);
+  assert.equal(periodCost(PROXY, { summary, usage: { rateLimits: [FIVE_HOUR] } }).creditsUsd, 0.25);
+
+  const record = pinged('claude-opus-5-6');
+  const view = { usagePeriod: 'all', usageStore: record, nativeModel: 'claude-opus-5-6', phase: 'ready' };
+  const { summary: shown } = usageOf({ config: DEFAULTS, view, usage: null, actions: {}, now: NOW });
+  assert.equal(shown.empty, null);
+  assert.ok(shown.rows.some((row) => /keep-warm/i.test(row.label)));
+  assert.doesNotMatch(shown.headline.text, /no model was asked/i);
 });
 
 test('the period cost adds up: main plus agents is the total, and the total minus no routing is the difference', () => {

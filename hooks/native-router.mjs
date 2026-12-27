@@ -177,7 +177,14 @@ import {
   unreadDocument,
 } from '../lib/handoff.mjs';
 import { heldCause, heldRows, holdsText, holdText, releaseRow } from '../lib/holds.mjs';
-import { KEEP_WARM_LEAD_MS, KEEP_WARM_PROMPT, keepWarmPlan, pingFailure, worthPing } from '../lib/keep-warm.mjs';
+import {
+  KEEP_WARM_LEAD_MS,
+  KEEP_WARM_PROMPT,
+  keepWarmPlan,
+  pingFailure,
+  renewedRead,
+  worthPing,
+} from '../lib/keep-warm.mjs';
 import { KEYWORDS, keywordRaises, promptKeyword } from '../lib/keywords.mjs';
 import {
   absorbedKeys,
@@ -450,8 +457,11 @@ function createRouter(options) {
     // The main conversation's last answered request while its cache may be kept warm, and the long tools running.
     warm: /** @type {Warm | null} */ (null),
     warmTools: new Set(),
-    // A dialog may be waiting for the person: no ping until a long tool starts or the question is answered.
-    asking: false,
+    // Who a dialog may be waiting on, so that no ping goes out: the tools each subagent asked permission for, and the
+    // count of MCP questions still open.
+    permissionPauses: new Map(),
+    elicitations: 0,
+    warmMisses: 0,
     // When a ping last restarted a cache lifetime and for how many tokens, until a reply says so itself.
     renewed: /** @type {{ at: number, tokens: number, model: string } | null} */ (null),
     // The model hold that a turn's failed retry renewed, until a model answers (undoRenewedHold).
@@ -2685,6 +2695,7 @@ async function* passMain($, e, next, previous, version, nativeModel, reason, rou
     const at = Date.now();
     const cfg = auto ? turn.config : router.config;
     const ttl = await cacheTtlOf($);
+    keepWarm($, router, ttl);
     let observed = observeAndLearn(router, cfg, loop, {
       usage: response.usage,
       requestedModel: e.model,
@@ -3592,6 +3603,7 @@ async function observeRouted($, router, next, step) {
   // When the reply arrived: the awaits below can cross midnight or the hour it is kept under.
   const at = Date.now();
   const ttl = await cacheTtlOf($);
+  keepWarm($, router, ttl);
   let observed = observeAndLearn(router, cfg, loop, {
     episodeStep:
       episodePolicy(cfg) && !loop.decision.pinned && !loop.decision.keyword && !loop.decision.effortOverride
@@ -6626,8 +6638,6 @@ async function* sendMain($, router, request, next, cfg, withheld = null, ids = n
     withheld || ids ? yield* untilAnswered(next(request), withheld, ids) : yield* next(request),
   );
   rememberWarm(router, cfg, request, response, sentAt);
-  // A tool starts while its reply still streams, so it found no reply to keep warm. Not awaited: the step ends first.
-  armPing($, router).catch(() => {});
   if (response?.usage)
     await endAnsweredHold($, router, cfg, request.model, response.usage, { at: sentAt, holds: sentHolds });
   else if (probe && response?.stopReason === null && !next.signal.aborted)
@@ -6646,7 +6656,7 @@ async function* sendMain($, router, request, next, cfg, withheld = null, ids = n
  * @property {{ cancel: () => void } | null} timer
  * @property {boolean} busy a ping is being planned or sent
  * @property {boolean} stopped
- * @property {boolean} [turnEnded]
+ * @property {'5m' | '1h' | null} ttl the reply's cache lifetime, null until it is read
  */
 
 const LONG_TOOLS = /^(Bash|PowerShell|Agent|Task|TaskOutput|Skill|mcp__.+)$/;
@@ -6656,10 +6666,8 @@ function disarmPing(router) {
   if (router.warm) router.warm.timer = null;
 }
 
-// `turnEnded`: a ping still out writes its own decision row, since the turn's are written.
-function forgetWarm(router, turnEnded = false) {
+function forgetWarm(router) {
   disarmPing(router);
-  Object.assign(router.warm ?? {}, { turnEnded });
   router.warm = null;
 }
 
@@ -6677,25 +6685,42 @@ function rememberWarm(router, cfg, request, response, at) {
     timer: null,
     busy: false,
     stopped: false,
+    ttl: null,
   };
 }
 
+// The last reply's cache lifetime is known: a wait keeps it. A tool that started while the reply streamed found none to
+// keep warm, so it is armed here. Not awaited: the step ends first.
+function keepWarm($, router, ttl) {
+  if (router.warm) router.warm.ttl = ttl;
+  armPing($, router).catch(() => {});
+}
+
 // What a ping of `warm` is worth now, or null when none may go out: turned off, routing off, an unknown lifetime or a
-// cache already lapsed (a machine that slept), or a price that says to stop.
+// cache already lapsed (a machine that slept), a price that says to stop, or two misses in a row this session.
 async function pingPlanOf($, router, warm) {
-  if (warm.cfg.keepWarm !== 'on' || (await routingOff($, router))) return null;
-  const ttl = await cacheTtlOf($);
+  if (warm.cfg.keepWarm !== 'on' || router.warmMisses >= 2 || (await routingOff($, router))) return null;
+  const { ttl } = warm;
   const plan = ttl && keepWarmPlan(warm.cfg, warm.usage, ttl, Date.now(), warm.ping);
   return plan && Date.now() < warm.at + plan.ttlMs && worthPing(plan, warm.spentUsd) ? { ...plan, ttl } : null;
 }
 
 // A long tool is running and no dialog waits for the person.
-const toolsAtWork = (router) => router.warmTools.size > 0 && !router.asking;
+const toolsAtWork = (router) =>
+  router.warmTools.size > 0 && router.permissionPauses.size === 0 && router.elicitations === 0;
 
-// Until a long tool starts, or the question is answered.
-function pauseForPerson(router) {
-  router.asking = true;
-  disarmPing(router);
+// The subagent that asked for permission sends its next request, or ends.
+function resumeThread($, router, agentId) {
+  if (router.permissionPauses.delete(agentId)) armPing($, router).catch(() => {});
+}
+
+// A tool that was asked about starts, so its dialog was answered. A permission request names no call, only the tool.
+function answerPause(router, agentId, tool) {
+  const asked = router.permissionPauses.get(agentId);
+  const index = asked?.indexOf(tool) ?? -1;
+  if (index < 0) return;
+  asked.splice(index, 1);
+  if (!asked.length) router.permissionPauses.delete(agentId);
 }
 
 // One timer for the running tools: shortly before the cache's lifetime ends.
@@ -6725,22 +6750,27 @@ async function sendPing($, router, warm) {
     const sessionId = await $.session.id();
     if (!plan || router.warm !== warm || !toolsAtWork(router)) return;
     const at = Date.now();
+    const resets = router.statsResets;
     const result = await $.model.fork({ prompt: KEEP_WARM_PROMPT }).catch(() => null);
-    const failure = pingFailure(result);
     // A fork's writes are five-minute ones, whatever the main thread's are. Its counters sum its requests, each about
     // the size of the last prompt, which therefore picks the long-context rate.
-    const usd = observedReplyUsd(warm.cfg, { ...result?.usage, model: warm.usage.model }, '5m', at, plan.prompt) ?? 0;
-    warm.spentUsd += usd;
+    const usd = observedReplyUsd(warm.cfg, { ...result?.usage, model: warm.usage.model }, '5m', at, plan.prompt);
+    // An answer without a price is not a free one.
+    const failure = pingFailure(result) ?? (usd === null ? 'unknown price' : null);
+    warm.spentUsd += usd ?? 0;
     warm.stopped = failure !== null;
     if ((await $.session.id()) !== sessionId) return;
+    // biome-ignore lint/nursery/useAtomicUpdates: read and written with no await between
+    router.warmMisses = failure ? router.warmMisses + 1 : 0;
     if (!failure) {
-      // A summed read of two requests may exceed what one holds, so no more than the last request read counts.
-      const read = Math.min(result.usage.cache_read_input_tokens, warm.usage.cache_read_input_tokens);
+      // No more than the last request read counts.
+      const read = Math.min(renewedRead(result.usage, plan.prompt), warm.usage.cache_read_input_tokens);
       warm.ping = { read, usd };
       warm.at = at;
       if (router.warm === warm) router.renewed = { at, tokens: read, model: warm.usage.model };
     }
-    await recordPing($, router, warm, { at, usd, failure });
+    // Deleting the history while the fork was out deletes this ping with it.
+    if (router.statsResets === resets) await recordPing($, router, warm, { at, usd, failure });
   } finally {
     // biome-ignore lint/nursery/useAtomicUpdates: `busy` admits one planner or sender at a time
     warm.busy = false;
@@ -6771,10 +6801,12 @@ function renewedLoop(router, cfg, loop) {
 
 async function recordPing($, router, warm, { at, usd, failure }) {
   addDecision(router, warm.turnId, { at, kind: 'ping', model: warm.usage.model, usd, err: failure });
-  // A turn that ended while the fork was out has already written its rows.
-  if (warm.turnEnded) await flushDecisions($, router, warm.turnId, undefined);
+  // A turn that already completed will not flush its rows again; one completing now flushes them with its end row.
+  if (!router.turnConfigs.has(warm.turnId) && !router.completing.has(warm.turnId))
+    await flushDecisions($, router, warm.turnId, undefined);
   if (!(usd > 0)) return;
-  if (await addToLedger($, router, 'usage', (record) => addPing(record, { at, usd })))
+  const ping = { at, usd, model: warm.usage.model };
+  if (await addToLedger($, router, 'usage', (record) => addPing(record, ping)))
     await updateView($, router, ledgerView(router, ['usage']));
 }
 
@@ -8380,7 +8412,9 @@ async function startSession($, router, e) {
   router.sessionEpoch += 1;
   forgetWarm(router);
   router.warmTools.clear();
-  router.asking = false;
+  router.permissionPauses.clear();
+  router.elicitations = 0;
+  router.warmMisses = 0;
   router.renewed = null;
   clearConsults(router);
   for (const controller of router.controllers) controller.abort();
@@ -8589,7 +8623,12 @@ export function register(on, options) {
 
   // Since 2.1.321 a subagent's loop raises turn.start too, with its agentId; the goal and prompt state is the main loop's.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await startTurn($, router, e).catch(() => {});
+    if (e.agentId === undefined) {
+      // A prompt is not sent while a dialog is open, so a pause left here lost its answer.
+      router.permissionPauses.clear();
+      router.elicitations = 0;
+      await startTurn($, router, e).catch(() => {});
+    }
     scheduleQuota($, router);
     return next(e);
   });
@@ -8610,7 +8649,7 @@ export function register(on, options) {
   on('tool.run', { tool: LONG_TOOLS }, async ($, e, next) => {
     const running = e.agentId === undefined ? Symbol('tool') : null;
     if (running) router.warmTools.add(running);
-    router.asking = false;
+    answerPause(router, e.agentId, e.tool);
     await armPing($, router).catch(() => {});
     try {
       return await next(e);
@@ -8620,24 +8659,29 @@ export function register(on, options) {
     }
   });
 
-  // A dialog may be waiting for the person, a subagent's included.
+  // A subagent's dialog may be waiting for the person, and the main tool that runs it with it. The main thread's own
+  // dialog needs no pause: a tool that asks does not run yet, so whatever runs beside it is at work.
   on('classic.PermissionRequest', (_$, e, next) => {
-    pauseForPerson(router);
+    if (e.agent_id === undefined) return next(e);
+    router.permissionPauses.set(e.agent_id, [...(router.permissionPauses.get(e.agent_id) ?? []), e.tool_name]);
+    disarmPing(router);
     return next(e);
   });
   // An MCP server asks the person while its tool runs.
   on('classic.Elicitation', (_$, e, next) => {
-    pauseForPerson(router);
+    router.elicitations += 1;
+    disarmPing(router);
     return next(e);
   });
   on('classic.ElicitationResult', async ($, e, next) => {
-    router.asking = false;
+    router.elicitations = Math.max(0, router.elicitations - 1);
     await armPing($, router).catch(() => {});
     return next(e);
   });
 
   on('turn.step', async function* ($, e, next) {
     if (!e.agentId) forgetWarm(router);
+    resumeThread($, router, e.agentId);
     if (!e.agentId && router.queued.delivered) {
       router.queued.delivered = false;
       router.queued.step = { turnId: e.turnId, index: e.index };
@@ -8677,7 +8721,8 @@ export function register(on, options) {
   });
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) forgetWarm(router, true);
+    if (e.agentId === undefined) forgetWarm(router);
+    resumeThread($, router, e.agentId);
     // The router's bookkeeping never keeps the turn from completing.
     await completeTurn($, router, e).catch(() => {});
     if (e.agentId === undefined) await completeFailedTurn($, router, e).catch(() => {});

@@ -537,9 +537,10 @@ agents · 15                 ≈$5.60         −$0.51      ≈$6.11
 | cache rebuilds | Cost of rewriting the cache after a model switch, and its share of the saving |
 | agents | Subagents against the same tokens on Claude Code's pick |
 | consultant | [Consultant calls](#consultant) against zero unrouted cost |
+| keep-warm | [Keep-warm pings](configuration.md#keeping-the-cache-warm) against zero unrouted cost |
 | total | The period's cost, difference and unrouted cost |
 
-Each row reads across: cost minus unrouted equals the difference. Down the table, main, agents and consultant calls make the total. The three main parts make the difference for the main replies. A profile that mixes plan and credits models adds `credits estimate` under the total.
+Each row reads across: cost minus unrouted equals the difference. Down the table, main, agents, consultant calls and keep-warm pings make the total. The three main parts make the difference for the main replies. A profile that mixes plan and credits models adds `credits estimate` under the total.
 
 When replies have no comparison, the tab says `3 of 20 replies have no comparison: no saving is shown.` and shows cost alone. This is common with automatic provider caches. **What if** stays unavailable then. An effort-only profile says `Effort routing on one model: no saving is estimated`.
 
