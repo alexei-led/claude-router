@@ -236,7 +236,12 @@ test('a probe-only model pools bare and long-context IDs before scoring', () => 
 });
 
 test('DeepSeek catalog spellings aggregate the same measured effort', () => {
-  const rows = ['deepseek-v4.1-flash-1017', 'deepseek-flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'].map((model) => ({
+  const rows = [
+    'deepseek-v4.1-flash-1017',
+    'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+    'deepseek/deepseek-v4.1-flash-1017',
+    'deepseek-flash',
+  ].map((model) => ({
     model,
     effort: 'high',
     activity: 'code',
@@ -244,8 +249,9 @@ test('DeepSeek catalog spellings aggregate the same measured effort', () => {
     passed: true,
   }));
   const result = aggregateProbe(rows);
-  assert.equal(Object.keys(result).length, 1);
-  const entry = Object.values(result)[0];
+  // The unversioned id moves between builds, so its runs are not the 1017 build's.
+  assert.deepEqual(Object.keys(result), ['deepseek-v4.1-flash-1017', 'deepseek-flash']);
+  const entry = result['deepseek-v4.1-flash-1017'];
   assert.equal(entry.probe.high.activities.code.attempts, 3);
   assert.equal(entry.capability.high.code, 1);
 });

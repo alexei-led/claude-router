@@ -19,15 +19,15 @@ test('one canonical entry answers the configured, [1m] and namespaced ids', () =
   const resolve = buildResolver(models);
   for (const [bare, namespaced] of [
     ['glm-5.3[1m]', 'zai-org/GLM-5.3[1m]'],
-    ['deepseek-flash[1m]', 'deepseek-ai/DeepSeek-V4.1-Flash-1017[1m]'],
+    ['deepseek-v4.1-flash-1017[1m]', 'deepseek-ai/DeepSeek-V4.1-Flash-1017[1m]'],
     ['kimi-k3.1-pro[1m]', 'moonshotai/Kimi-K3.1-Pro[1m]'],
     ['MiniMax-M3.1-Flash[1m]', 'minimax-m3.1-flash[1m]'],
   ]) {
     assert.ok(resolve(bare), bare);
     assert.equal(resolve(namespaced), resolve(bare), namespaced);
   }
-  assert.equal(resolve('deepseek-flash'), 'deepseek-flash');
-  assert.equal(resolve('openrouter/deepseek/deepseek-v4.1-flash-1017'), 'deepseek-flash');
+  assert.equal(resolve('deepseek-flash[1m]'), null);
+  assert.equal(resolve('openrouter/deepseek/deepseek-v4.1-flash-1017'), 'deepseek-v4.1-flash-1017');
   assert.equal(resolve('cli/claude-fable-5.2'), 'claude-fable-5-2');
   assert.equal(resolve('MiniMax-M3.1-Flash[1m]'), 'MiniMax-M3.1-Flash');
   assert.equal(resolve('not-a-catalogued-model'), null);

@@ -28,7 +28,7 @@ test('bundled current-model coverage is exact and limited to supported efforts',
   assert.deepEqual(seeded('deepseek-flash', ['max'], {}), {});
   assert.deepEqual(
     seeded('deepseek-ai/DeepSeek-V4.1-Flash-1017', ['max'], {}).max,
-    EVIDENCE['deepseek-flash'].capability.max,
+    EVIDENCE['deepseek-v4.1-flash-1017'].capability.max,
   );
   assert.deepEqual(seeded('claude-sonnet-5-6', ['low'], {}), {});
   assert.deepEqual(seeded('claude-sonnet-5-6-fast', ['high'], {}), {});
@@ -50,8 +50,8 @@ test('a profile declaration including an empty capability map denies all bundled
   );
 });
 
-test('unversioned DeepSeek Flash cannot inherit the 1017 bundled or alias overlay rating in session mode', () => {
-  const id = 'deepseek-flash';
+test('unversioned DeepSeek Flash cannot inherit the 1017 bundled or alias overlay rating under any policy', () => {
+  const id = 'deepseek-flash[1m]';
   const config = { autoPolicy: 'session', models: { model: { id, efforts: ['high', 'max'], capability: {} } } };
   assert.deepEqual(applyBundledEvidence(config).models.model.capability, {});
   const overlay = {
@@ -64,10 +64,7 @@ test('unversioned DeepSeek Flash cannot inherit the 1017 bundled or alias overla
   };
   assert.deepEqual(applyEvidenceOverlay(config, overlay).models.model.capability, {});
   const classic = { ...config, autoPolicy: 'classic' };
-  assert.deepEqual(applyEvidenceOverlay(classic, overlay).models.model.capability, {
-    high: { default: 3 },
-    max: { default: 3 },
-  });
+  assert.deepEqual(applyEvidenceOverlay(classic, overlay).models.model.capability, {});
 });
 
 test('overlay outranks bundled cells while untouched bundled efforts remain', () => {

@@ -2096,6 +2096,15 @@ for (const [demand, overlay, expected, outcome] of [
     assert.deepEqual([target.route, target.outcome], [expected, outcome]);
   });
 
+test('an overlay that rated only max for October DeepSeek does not send a micro turn to max', () => {
+  const overlay = {
+    entries: { 'deepseek-v4.1-flash-1017': { aliases: ['deepseek-flash'], capability: { max: 1 } } },
+  };
+  const cfg = applyEvidenceOverlay(loadConfig({ provider: 'deepseek' }), overlay);
+  const { target } = targetFor(cfg, 0, 'balanced', { incumbent: route('flash', 'high') });
+  assert.equal(target.route.effort, 'high');
+});
+
 test('a Fable route written under one alias allows the model under every alias', () => {
   const rated = (capability, input) => model(null, input, { efforts: ['high'], capability: { high: capability } });
   const cfg = config(

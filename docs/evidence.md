@@ -44,7 +44,9 @@ The opt-in [session policy](auto-engine.md#session-routing) also reads matching 
 
 User declarations, including `{}`, win for the entire model. A declaration that only repeats the built-in value wins too, and Router warns once when it sits in an entry copied from the defaults ([Capability](configuration.md#capability)). Next come the local overlay, existing preset seeds, matching bundled evidence and then explicitly provisional policy judgments. **Candidates** marks those judgments as `policy prior`. They are not published measurements. The [source inventory](plans/router-2.0/rating-sources.md) lists sources and gaps.
 
-For Synthetic, an attested `hf:` model ID can use its exact underlying evidence identity. The wire ID does not change. A moving `syn:` role does not inherit a weight's ratings. DeepSeek V4.1 Flash 1214 has its own import identity. Session Auto never applies an October 1017 benchmark to the unversioned `deepseek-flash` or to 1214. Explicit capability declarations still work.
+For Synthetic, an attested `hf:` model ID can use its exact underlying evidence identity. The wire ID does not change. A moving `syn:` role does not inherit a weight's ratings. DeepSeek V4.1 Flash 1214 has its own import identity. Session Auto never applies an October 1017 benchmark to 1214.
+
+The unversioned `deepseek-flash` takes no rating from the overlay or the bundled data, under any autoPolicy. DeepSeek serves each new build under that name ([1214 since 2026-12-14](https://api-docs.deepseek.com/updates)), so a stored rating can belong to an older build. The importer and the probe no longer file it with 1017, and an overlay entry that lists it is ignored. To rate it, declare `capability` in your profile, or put the versioned ID `deepseek-v4.1-flash-1214` in a profile whose endpoint accepts it. The session policies still use their provisional priors from the built-in routes.
 
 ### Unrated routes
 
