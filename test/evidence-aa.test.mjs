@@ -401,5 +401,6 @@ test('the December DeepSeek release has its own lookup and cannot inherit the Oc
   const newer = entries['deepseek-v4.1-flash-1214'];
   assert.ok(newer.aliases.includes('deepseek-ai/DeepSeek-V4.1-Flash-1214'));
   assert.ok(!newer.aliases.includes('deepseek-flash'));
+  assert.ok(!entries['deepseek-v4.1-flash-1017'].aliases.some((alias) => alias.startsWith('deepseek-flash')));
   assert.notDeepEqual(newer.capability, entries['deepseek-v4.1-flash-1017'].capability);
 });

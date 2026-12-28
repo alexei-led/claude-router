@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Auto no longer rates `deepseek-flash` with the benchmarks of DeepSeek's October build (1017). The name has served the December build (1214) since 2026-12-14, and a local overlay that rated only `max` made Auto run nearly every turn at `max`, the smallest included. Router now ignores overlay and bundled ratings for `deepseek-flash`, so under `classic` Auto the model is unrated: Auto keeps the effort you are on, `max` included. To have it choose, set `models.flash.capability` in your DeepSeek profile. Run the evidence import or probe again to drop the name from your overlay.
+
 ## 2.4.1 (2026-12-27)
 
 ### Fixes

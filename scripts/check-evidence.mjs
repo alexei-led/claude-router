@@ -788,6 +788,20 @@ function carryEvidence(evidence) {
   return out;
 }
 
+// models.dev files the 1017 build under `deepseek-flash`, the name DeepSeek serves every new build under. The record
+// keeps what the snapshots measured, under that build's own names only.
+/** @param {Record<string, any>} evidence */
+function pinDeepseekBuild(evidence) {
+  const build = 'deepseek-v4.1-flash-1017';
+  return Object.fromEntries(
+    Object.entries(evidence).map(([key, record]) => {
+      if (key !== 'deepseek-flash') return [key, record];
+      const aliases = record.aliases.filter((alias) => !alias.startsWith('deepseek-flash'));
+      return [build, { ...record, aliases: [...aliases, build, `${build}[1m]`].sort() }];
+    }),
+  );
+}
+
 /**
  * Build the checked-in evidence from the snapshots on disk. Pure apart from reading the snapshot directory, so the
  * check and the tests call the same function.
@@ -849,7 +863,7 @@ export function buildEvidence({ root = SNAPSHOT_DIR, date = SNAPSHOT } = {}) {
 
   return {
     sources: buildSources(snapshots, date),
-    evidence: carryEvidence(assembleEvidence({ models: catalog.models, scores, capabilities, date })),
+    evidence: pinDeepseekBuild(carryEvidence(assembleEvidence({ models: catalog.models, scores, capabilities, date }))),
     warnings,
     date,
   };

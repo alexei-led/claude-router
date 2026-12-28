@@ -119,7 +119,7 @@ test('a configured id matches an overlay key or alias after the suffix is stripp
   const overlay = {
     entries: {
       'glm-5.3': { aliases: ['glm-5.3', 'zai-org/GLM-5.3'], capability: {} },
-      kimi: { aliases: [], capability: {} },
+      kimi: { aliases: ['deepseek-flash'], capability: {} },
     },
   };
   const profiles = [
