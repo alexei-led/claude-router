@@ -193,6 +193,8 @@ A move down on the same task needs all of these:
 
 A cheaper tier lands where the whole answer points. If the classifier says `micro` 63% and `low` 30%, the turn moves to `low`, which has 93% support.
 
+Auto makes one exception to the checkpoint and the payback, so that a session that only repeats a check, such as a review watcher, is not held for good. It applies when a turn starts after the running route's cache expired, the cheaper route has the same capability, and the turn before made no file edit and started no agent without a passed check. Staying would write the context again too. Dwell and the support bar still apply. An automatic cache has no sure lifetime, so it never counts.
+
 A checkpoint is one of these:
 
 | Route's activity | Evidence |

@@ -2318,3 +2318,33 @@ test('quality headroom does not keep a plan near its limit, or spend credits to 
   assert.equal(pick(false), 'clear');
   assert.equal(pick(true), 'clear');
 });
+
+test('a turn that restarts on an expired cache moves only at equal capability, at a turn start, on a known lifetime', () => {
+  const base = config({ a: model(2, 3), b: model(2, 2), weak: model(1, 0.5) });
+  const cfg = { ...base, cache: { ...loadConfig({}).cache, mode: 'explicit' } };
+  const key = costs.routeCacheKey(cfg, route('a'), null);
+  const expired = { [key]: { prefixTokens: 1000, lastAt: T0 - 900_000, ttl: '5m' } };
+  const serve = (extra = {}, patch = {}) =>
+    run({
+      config: patch.config ?? cfg,
+      state: initialAutoState({ demand: patch.demand ?? 2 }),
+      advice: advice(patch.tier ?? 'medium', { [patch.tier ?? 'medium']: 1 }, { continuation: 0.95 }),
+      facts: facts({ downAllowed: false, editsOpen: false, models: expired, ...extra }),
+    }).move;
+  assert.equal(serve().route.model, 'b');
+  // A warm cache is the cheaper one to serve, so the target itself stays.
+  assert.equal(serve({ models: { [key]: { ...expired[key], lastAt: T0 - 60_000 } } }).route.model, 'a');
+  for (const [name, extra] of [
+    ['open edits', { editsOpen: true }],
+    ['a trace without the edit fact', { editsOpen: undefined }],
+    ['a review inside the turn', { midTurn: true }],
+    ['no cache seen', { models: {} }],
+  ])
+    assert.equal(serve(extra).reason, 'downgrade-held', name);
+  // Long past any lifetime, an automatic cache is still only likely cold.
+  const automatic = { ...cfg, cache: { ...cfg.cache, mode: 'automatic' } };
+  const old = { [costs.routeCacheKey(automatic, route('a'), null)]: { ...expired[key], lastAt: T0 - 7_200_000 } };
+  assert.equal(serve({ models: old }, { config: automatic }).reason, 'downgrade-held');
+  const down = serve({}, { tier: 'low', demand: 2, config: cfg });
+  assert.notEqual(down.route.model, 'weak');
+});
