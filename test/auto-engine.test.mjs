@@ -2318,3 +2318,52 @@ test('quality headroom does not keep a plan near its limit, or spend credits to 
   assert.equal(pick(false), 'clear');
   assert.equal(pick(true), 'clear');
 });
+
+test('a turn that restarts on an expired cache moves only at equal capability, at a turn start, on a known lifetime', () => {
+  const base = config({ a: model(2, 3), b: model(2, 2), weak: model(1, 0.5) });
+  const cfg = { ...base, cache: { ...loadConfig({}).cache, mode: 'explicit' } };
+  const key = costs.routeCacheKey(cfg, route('a'), null);
+  const expired = { [key]: { prefixTokens: 1000, lastAt: T0 - 900_000, ttl: '5m' } };
+  const serve = (extra = {}, served = cfg) =>
+    run({
+      config: served,
+      state: initialAutoState({ demand: 2 }),
+      advice: advice('medium', { medium: 1 }, { continuation: 0.95 }),
+      facts: facts({ downAllowed: false, editsOpen: false, models: expired, ...extra }),
+    }).move;
+  assert.equal(serve().route.model, 'b');
+  // A warm cache is the cheaper one to serve, so the target itself stays.
+  assert.equal(serve({ models: { [key]: { ...expired[key], lastAt: T0 - 60_000 } } }).route.model, 'a');
+  for (const [name, extra] of [
+    ['open edits', { editsOpen: true }],
+    ['a trace without the edit fact', { editsOpen: undefined }],
+    ['a review inside the turn', { midTurn: true }],
+    ['a progress notification', { progress: true }],
+    ['no cache seen', { models: {} }],
+  ])
+    assert.equal(serve(extra).reason, 'downgrade-held', name);
+  // Long past any lifetime, an automatic cache is still only likely cold.
+  const automatic = { ...cfg, cache: { ...cfg.cache, mode: 'automatic' } };
+  const old = { [costs.routeCacheKey(automatic, route('a'), null)]: { ...expired[key], lastAt: T0 - 7_200_000 } };
+  assert.equal(serve({ models: old }, automatic).reason, 'downgrade-held');
+  // Just before the lifetime ends, the entry can still be read.
+  const late = (ms) => serve({ models: { [key]: { ...expired[key], lastAt: T0 - ms } } });
+  assert.deepEqual([late(299_000).move, late(300_000).route.model], [false, 'b']);
+  // A demand of 1 is settled, and only the weaker route is cheaper for it.
+  const weaker = run({
+    config: { ...cfg, models: { a: cfg.models.a, weak: cfg.models.weak } },
+    state: initialAutoState({ demand: 1, routedDemand: 2 }),
+    advice: advice('low', { low: 1 }, { continuation: 0.95 }),
+    facts: facts({ downAllowed: false, editsOpen: false, models: expired }),
+  });
+  assert.deepEqual([weaker.target.route.model, weaker.move.reason], ['weak', 'downgrade-held']);
+  // Leaving a plan near its limit for dearer credits at equal capability is no saving, so it waits as before.
+  const paid = config({ a: model(2, 1), b: model(2, 3, { billing: 'credits' }) }, { cache: cfg.cache });
+  const pressed = run({
+    config: paid,
+    state: initialAutoState({ demand: 2 }),
+    advice: advice('medium', { medium: 1 }, { continuation: 0.95 }),
+    facts: facts({ downAllowed: false, editsOpen: false, models: expired, planPressure: ['plan'] }),
+  });
+  assert.deepEqual([pressed.target.route.model, pressed.move.reason], ['b', 'downgrade-held']);
+});

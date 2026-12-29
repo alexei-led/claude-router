@@ -16,6 +16,7 @@ import {
   counterfactualMove,
   initialAutoState,
   initialIncumbentState,
+  restartsCold,
   selectTarget,
 } from '../lib/auto-engine.mjs';
 import {
@@ -2888,6 +2889,8 @@ function shadowProposal(
     } catch {
       served = { route: null, reason: 'unavailable' };
     }
+    const running = candidates.find((candidate) => candidate.incumbent);
+    const expired = restartsCold({ config: projected, facts: live.facts, now }, running, target);
     return {
       demand: demand.level,
       reason: demand.reason,
@@ -2901,8 +2904,8 @@ function shadowProposal(
       maxUsd: target.estimate?.maxUsd,
       serve: shadowRoute(served.route),
       move: served.reason,
-      evidence: routeEvidence(candidates, target, live.facts),
-      incumbentCap: candidates.find((candidate) => candidate.incumbent)?.capability,
+      evidence: routeEvidence(candidates, target, live.facts, expired),
+      incumbentCap: running?.capability,
       blocked,
       profile,
     };
@@ -3819,14 +3822,14 @@ async function flushLearned($, router) {
   }
 }
 
-// The main conversation's prompt-cache lifetime by Claude Code's rule (sessionCacheTtl), or null when a reading
-// fails. $.env.get takes literal names only. A plan subscriber is one whose replies report plan rate limits; a usage
-// without them is not one.
+// The main conversation's prompt-cache lifetime (sessionCacheTtl), or null when a reading fails. $.env.get takes literal
+// names only. A plan subscriber is one whose replies report plan rate limits; a usage without them is not one.
 async function cacheTtlOf($) {
   try {
     const settings = await $.settings.read();
     const usage = await $.session.usage();
     return sessionCacheTtl({
+      reported: usage?.promptCache?.ttl,
       force5m: await $.env.get('FORCE_PROMPT_CACHING_5M'),
       envTtl: await $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL'),
       settingTtl: settings.promptCacheTtl,

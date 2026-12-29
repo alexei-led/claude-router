@@ -287,7 +287,7 @@ The numbers show the shape. They are not ratings.
 
 With `auto`, every effort has its own cache on Amazon Bedrock, Google Cloud and Microsoft Foundry. The same applies with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`. A custom `ANTHROPIC_BASE_URL` does not change it. Router cannot detect a HIPAA configuration.
 
-With the Claude defaults, Router treats a cache as warm for 270 seconds after its last use. Later, it counts as unknown. Set `shared` only if the provider documents it:
+With the Claude defaults, Router treats a cache as warm for the lifetime it was written under, 5 minutes or 1 hour, less a 30-second margin. Later, it counts as unknown. Set `shared` only if the provider documents it:
 
 ```json
 { "cache": { "effortScope": "shared" } }
@@ -311,7 +311,7 @@ Two aliases of one model ID share a cache, so the first alias with a `cache` set
 
 ### Keeping the cache warm
 
-A tool that runs longer than the cache lifetime (5 minutes, or 1 hour on a Claude plan) lets the cached context expire, so the next request writes it again. With `keepWarm: "on"`, the default, Router sends one `$.model.fork` a minute before the lifetime ends, and again each lifetime, while a tool of the main conversation runs.
+A tool that runs longer than the cache lifetime (5 minutes or 1 hour, as Claude Code reports it) lets the cached context expire, so the next request writes it again. With `keepWarm: "on"`, the default, Router sends one `$.model.fork` a minute before the lifetime ends, and again each lifetime, while a tool of the main conversation runs.
 
 The saving is partial. A fork does not carry the reply that called the tool and marks no cache on its last message, so it reads, and renews, only up to an earlier cache mark. That is about what the last request read from the cache. What that request added is sent again uncached, and the next request still writes it, along with the reply and the tool's result. In one live measurement the next request read 58,961 tokens and wrote 7,630 after a ping, against 12,159 and 54,298 without one.
 
@@ -823,7 +823,7 @@ The pane shows chains and holds but does not edit them.
 
 A plan account is near its limit when a usage window is at 85% or more. In every mode, Auto then prefers an adequate `plan` route on another account. When none is left, `balanced` uses credits.
 
-Such a move waits for `minDwellRequests` like any cheaper move. An account at 100% of a window that does not regenerate is full, and leaving it does not wait. The checkpoint on the same task, holds, pins and `cashCapUsd` still apply.
+Such a move waits for `minDwellRequests` like any cheaper move. An account at 100% of a window that does not regenerate is full, and leaving it does not wait. The checkpoint on the same task, holds, pins and `cashCapUsd` still apply. The checkpoint has [one exception](routing.md#changes-during-a-task), for a cheaper route on an expired cache.
 
 - Claude: Claude Code's 5-hour and 7-day windows count for the default account `plan`, while every `plan` model on it is a `claude-` model. With Claude models only, every `plan` model must be on it.
 - Other accounts: Router reads Codex and Synthetic usage from [claude-proxy](providers.md#plan-usage-from-claude-proxy) v0.10.0 or later, on Claude Code 2.1.333 or later. Give those models their own `account`. The pane and `/router` show one row for each, with the used share, the reset and the age of the reading.

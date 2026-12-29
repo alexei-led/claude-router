@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- On a Claude account that gets one-hour caching but reports no plan limits, such as Claude Enterprise, Router priced cache writes at the five-minute rate and treated the cache as cold after five minutes. Costs read low, keep-warm pings went out every few minutes and a model switch looked cheaper than it was. Router now takes the lifetime Claude Code reports. Older Claude Code builds that do not report it keep the previous rule. Records already kept are not recalculated.
+- A session that only repeats a check, such as a review watcher that wakes every 15 minutes, stayed on its model for good, because Auto waited for a checkpoint that never came and wrote the expired cache again each time. When a prompt or a scheduled trigger starts a turn after the cache expired, Auto may now move to a cheaper route of the same capability. It still waits when the turn before left edits or a check that has not passed, when a finished background task woke the session, and before a move to a weaker route.
+- `npm run verify` and `make verify` now count as a check, as `npm test` does: a pass lets a cheaper move go, and a failure holds it.
+
 ## 2.4.2 (2026-12-28)
 
 ### Fixes

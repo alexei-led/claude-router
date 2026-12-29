@@ -65,6 +65,9 @@ test('open checkpoint follows the actual downAllowed input', () => {
   const result = routeEvidence([], { route: null }, { dwellAllowed: true, downAllowed: true, planPressure: false });
   assert.equal(result.checkpoint, 'open');
   assert.equal(result.omitted, 0);
+  const waiting = { dwellAllowed: true, downAllowed: false, planPressure: false };
+  assert.equal(routeEvidence([], { route: null }, waiting).checkpoint, 'waiting');
+  assert.equal(routeEvidence([], { route: null }, waiting, true).checkpoint, 'skipped, cache expired');
 });
 
 test('evidence says the dwell was skipped when a full account is left', () => {

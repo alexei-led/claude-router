@@ -26,6 +26,57 @@ function setup(config = {}) {
   return h;
 }
 
+// A review watcher: one tick after another, all one task, so no checkpoint comes. Once its cache has expired, staying
+// writes it again and protects nothing, unless the turn before left edits open.
+const tickCall = (name) => ({
+  role: 'assistant',
+  content: [{ type: 'tool_use', id: 't', name, input: { command: 'sh watch.sh', file_path: '/fixture/a.mjs' } }],
+});
+
+for (const [name, minutes, tool, expected] of [
+  ['an expired cache moves to the cheaper equal route', 15, 'Bash', ['deepseek-flash[1m]', 'cheaper']],
+  ['a warm cache keeps the route', 1, 'Bash', ['claude-sonnet-5-6', 'downgrade-held']],
+  ['edits the turn before left open keep the route', 15, 'Edit', ['claude-sonnet-5-6', 'downgrade-held']],
+])
+  test(`on a polling session, ${name}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-17T10:00:00Z') });
+    const models = {
+      haiku: { billing: 'credits', capability: { low: 0, high: 1 } },
+      sonnet: { billing: 'credits', capability: { medium: 2, high: 2.5 } },
+      opus: { billing: 'credits', capability: { low: 2.5, high: 3 } },
+      fable: { billing: 'credits', capability: { low: 3 } },
+    };
+    const flash = {
+      id: 'deepseek-flash[1m]',
+      input: 0.3,
+      cacheRead: 0.006,
+      output: 1.2,
+      contextWindow: 1000000,
+      billing: 'credits',
+      efforts: ['high'],
+      capability: { high: 2 },
+    };
+    const first = setup({ models, policy: { reviewEveryRequests: 0, minDwellRequests: 0 } });
+    first.model('claude-sonnet-5-6');
+    answering(first, jevResponse('medium', { medium: 1 }, 0, { review: 1 }, 'reason'));
+    first.messages(async () => [user('Watch.')]);
+    await start(first);
+    await drain(first.step({ ...step, model: 'claude-sonnet-5-6' }));
+    await first.event('turn.complete', { turnId: step.turnId });
+
+    const h = harness(JEV_KEY, first.preferences, new Map(structuredClone([...first.state])));
+    for (const [path, content] of first.files) h.files.set(path, content);
+    const config = JSON.parse(first.files.get(CONFIG));
+    h.files.set(CONFIG, JSON.stringify({ ...config, models: { ...models, flash } }));
+    h.model('claude-sonnet-5-6');
+    answering(h, jevResponse('medium', { medium: 1 }, 1, { review: 1 }, 'reason'));
+    t.mock.timers.tick(minutes * 60_000);
+    h.messages(async () => [user('Watch.'), tickCall(tool), toolResult('ok'), user('Tick.')]);
+    await h.event('turn.start', { turnId: 't2', text: 'Tick.' });
+    await drain(h.step({ ...step, turnId: 't2', model: 'claude-sonnet-5-6' }));
+    assert.deepEqual([h.requests.at(-1).model, h.loop().decision.auto.move ?? h.loop().decision.reason], expected);
+  });
+
 test('fresh auto sessions start on for catalog-only models and off for models outside the catalog', async () => {
   for (const [model, expected] of [
     ['claude-fable-5-2', 'auto'],

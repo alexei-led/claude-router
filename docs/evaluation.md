@@ -48,6 +48,7 @@ Limits:
 | Output length is held same | A stronger model may write less or need fewer tool steps. The readout cannot see either              |
 | Quality is not measured    | A saving bought with worse answers reads the same                                                   |
 | Your cache is simulated    | A session billed at five minutes but priced at one hour reads too much cache on your side           |
+| Older builds guess TTL     | Without `promptCache`, a one-hour account that reports no plan windows is priced at five minutes     |
 | Effort-only moves          | Where one cache serves all efforts, the move reads $0.00. Other providers show cache writes         |
 | Uncounted calls            | Classifier charges, routing-off replies, titles, compaction and server-side tools. `/cost` has them |
 | Concurrent writers         | Claude Code's store has no atomic update, so two processes can lose one turn of a record            |

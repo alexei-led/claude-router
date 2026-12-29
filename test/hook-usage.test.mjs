@@ -82,14 +82,18 @@ test('a running turn’s replies count once in the session, before and after the
 });
 
 test('a routed reply is priced against your model in the session readout and, at turn end, the usage record', async () => {
-  // A plan subscriber's replies report plan rate limits, and Claude Code then caches the main conversation for 1h.
-  for (const [rateLimits, writeMultiplier] of [
-    [[], 1.25],
-    [[{ kind: 'five_hour', percentUsed: 10 }], 2],
+  // The engine reports the main conversation's cache lifetime. An enterprise account gets 1h and reports no plan
+  // windows; a build without the field shows a plan only through them.
+  const window = [{ kind: 'five_hour', percentUsed: 10 }];
+  for (const [rateLimits, promptCache, ttl, writeMultiplier] of [
+    [[], { ttl: '1h' }, '1h', 2],
+    [window, { ttl: '5m' }, '5m', 1.25],
+    [[], undefined, '5m', 1.25],
+    [window, undefined, '1h', 2],
   ]) {
     const h = harness(JEV_KEY);
     answering(h, jevResponse('low', LOW));
-    h.usage({ startedAt: 0, context: { tokens: 8000 }, rateLimits });
+    h.usage({ startedAt: 0, context: { tokens: 8000 }, rateLimits, promptCache });
     await h.event('session.start', { cwd: '/fixture' });
     await turn(h, 't1', 'claude-haiku-5-5');
     assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-haiku-5-5', 'high']);
@@ -101,6 +105,8 @@ test('a routed reply is priced against your model in the session readout and, at
     assert.equal(savings.yoursUsd, savings.routedUsd);
     // Haiku 5.5 keeps one cache across efforts, so the reply ran on your cache.
     assert.deepEqual([yours(h).total, yours(h).onYours], [1100, true]);
+    // The warm-cache test and keep-warm count from the same lifetime.
+    assert.equal(Object.values(h.loop().models)[0].ttl, ttl);
     const record = h.preferences.get(`${USAGE}s1`);
     const total = totalOf(record);
     assert.deepEqual(
