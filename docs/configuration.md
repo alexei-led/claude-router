@@ -287,7 +287,7 @@ The numbers show the shape. They are not ratings.
 
 With `auto`, every effort has its own cache on Amazon Bedrock, Google Cloud and Microsoft Foundry. The same applies with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`. A custom `ANTHROPIC_BASE_URL` does not change it. Router cannot detect a HIPAA configuration.
 
-With the Claude defaults, Router treats a cache as warm for 270 seconds after its last use. Later, it counts as unknown. Set `shared` only if the provider documents it:
+With the Claude defaults, Router treats a cache as warm for the lifetime it was written under, 5 minutes or 1 hour, less a 30-second margin. Later, it counts as unknown. Set `shared` only if the provider documents it:
 
 ```json
 { "cache": { "effortScope": "shared" } }
@@ -823,7 +823,7 @@ The pane shows chains and holds but does not edit them.
 
 A plan account is near its limit when a usage window is at 85% or more. In every mode, Auto then prefers an adequate `plan` route on another account. When none is left, `balanced` uses credits.
 
-Such a move waits for `minDwellRequests` like any cheaper move. An account at 100% of a window that does not regenerate is full, and leaving it does not wait. The checkpoint on the same task, holds, pins and `cashCapUsd` still apply.
+Such a move waits for `minDwellRequests` like any cheaper move. An account at 100% of a window that does not regenerate is full, and leaving it does not wait. The checkpoint on the same task, holds, pins and `cashCapUsd` still apply. The checkpoint has [one exception](routing.md#changes-during-a-task), for a cheaper route on an expired cache.
 
 - Claude: Claude Code's 5-hour and 7-day windows count for the default account `plan`, while every `plan` model on it is a `claude-` model. With Claude models only, every `plan` model must be on it.
 - Other accounts: Router reads Codex and Synthetic usage from [claude-proxy](providers.md#plan-usage-from-claude-proxy) v0.10.0 or later, on Claude Code 2.1.333 or later. Give those models their own `account`. The pane and `/router` show one row for each, with the used share, the reset and the age of the reading.

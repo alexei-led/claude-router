@@ -16,6 +16,7 @@ import {
   counterfactualMove,
   initialAutoState,
   initialIncumbentState,
+  restartsCold,
   selectTarget,
 } from '../lib/auto-engine.mjs';
 import {
@@ -2888,6 +2889,8 @@ function shadowProposal(
     } catch {
       served = { route: null, reason: 'unavailable' };
     }
+    const running = candidates.find((candidate) => candidate.incumbent);
+    const expired = restartsCold({ config: projected, facts: live.facts, now }, running, target);
     return {
       demand: demand.level,
       reason: demand.reason,
@@ -2901,8 +2904,8 @@ function shadowProposal(
       maxUsd: target.estimate?.maxUsd,
       serve: shadowRoute(served.route),
       move: served.reason,
-      evidence: routeEvidence(candidates, target, live.facts),
-      incumbentCap: candidates.find((candidate) => candidate.incumbent)?.capability,
+      evidence: routeEvidence(candidates, target, live.facts, expired),
+      incumbentCap: running?.capability,
       blocked,
       profile,
     };

@@ -21,7 +21,8 @@ A route is `{ model: alias, effort }`. The effort is a supported level, a number
 | `facts.models` | The observed cached prefix per cache key | The cache state is `unknown` |
 | `facts.failure` | A repeated tool error: signature and message index | No escalation |
 | `facts.dwellAllowed` | `minDwellRequests` requests passed since the last switch | A cheaper move waits |
-| `facts.downAllowed` | Dwell plus a [checkpoint](routing.md#changes-during-a-task) since the last switch | A cheaper move on the same task waits |
+| `facts.downAllowed` | Dwell plus a [checkpoint](routing.md#changes-during-a-task) since the last switch | A cheaper move on the same task waits, except on an expired cache (`facts.editsOpen`) |
+| `facts.editsOpen` | The turn before changed files, started an agent or ran a check, and no check passed since | An expired cache does not lift the wait |
 | `facts.planPressure` | The [plan accounts near their limit](configuration.md#plan-accounts-near-their-limit), 85% or more | No pressure |
 | `facts.planFull` | The accounts with a [used-up limit](configuration.md#plan-accounts-near-their-limit) | No move skips the dwell |
 | `facts.checkpointed` | The checkpoint alone, without the dwell | Read only for a move off a full account |
@@ -255,7 +256,7 @@ The [retry calculation](reports/stage8-contrast.md) shows why the time to a corr
 - Steps 2, 3 and 6 skip the switching gates. The hard constraints still apply.
 - Step 16 applies to a stronger target when the running route is rated below the requirement: the kind of work changed, a drop still waits, or a stand-in runs. It needs `upgradeVotes` answers in a row at that demand or above. In the effort-first policies, a tool step that can send the stronger model only at a higher effort than it needs leaves the move to the next turn. In `classic` the model moves at once, and the effort follows on the next turn.
 - In steps 11 and 13, a pair with only one rated route also counts as stronger.
-- `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task, and not to a turn that starts on an expired explicit cache, targets the same capability and has no open edits ([Changes during a task](routing.md#changes-during-a-task)). Its switch tax leaves out the rewrite that staying would pay too. A move off an account in `facts.planFull` to a route that is not on one skips the dwell, whatever names it (`plan-pressure`, `credit-gap` or a cheaper demand); on the same task it still needs the checkpoint.
+- `dwell-held` applies to any cheaper move. `downgrade-held` applies only on the same task, and not to a prompt that starts on an expired explicit cache, targets a cheaper route of the same capability and has no open edits ([Changes during a task](routing.md#changes-during-a-task)). Its switch tax leaves out the rewrite that staying would pay too. A move off an account in `facts.planFull` to a route that is not on one skips the dwell, whatever names it (`plan-pressure`, `credit-gap` or a cheaper demand); on the same task it still needs the checkpoint, with that one exception.
 - `same-route` accepts the new demand. In effort-first policies, a voted drop stays pending [without evidence for it](#effort-first), or if a tool step cannot send an adequate lower effort.
 
 The decision's `reason` is the move reason, with three exceptions. A keyword turn names the keyword. `no-route-native` means that no route passed, so the request goes out as Claude Code built it. `history-incompatible` means that the history boundary alone blocked a pin or keyword.

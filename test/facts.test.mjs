@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   completedSince,
   consultHistory,
+  editsOpen,
   extractFacts as factsFromRequest,
   observedActivity,
   observedActivityBoundary,
@@ -686,6 +687,35 @@ test('completedSince asks each activity for a success it can see, and a passed c
   ]) {
     assert.equal(completedSince(messages, 0, activity), expected, name);
   }
+});
+
+test('editsOpen sees unchecked changes of the turn before, however they were made, and no older ones', () => {
+  const call = (name, input) => ({ role: 'assistant', content: [{ type: 'tool_use', id: 't', name, input }] });
+  const bash = (command) => call('Bash', { command });
+  const after = (...work) => editsOpen([user('one'), ...work, assistant('done'), user('two')]);
+  const edit = call('Edit', { file_path: '/a.mjs' });
+  for (const [name, expected, ...work] of [
+    ['an edit', true, edit, toolResult('ok')],
+    ['a rename', true, bash('git mv a.mjs b.mjs'), toolResult('ok')],
+    ['a delete', true, bash('rm a.mjs'), toolResult('ok')],
+    ['a failed check', true, bash('npm test'), toolResult('no', { isError: true })],
+    ['an agent', true, call('Agent', { prompt: 'x' }), toolResult('ok')],
+    ['a read', false, bash('gh pr view 1'), toolResult('ok')],
+  ])
+    assert.equal(after(...work), expected, name);
+  assert.equal(
+    editsOpen([
+      user('one'),
+      edit,
+      toolResult('ok'),
+      assistant('done'),
+      user('two'),
+      assistant('nothing new'),
+      user('three'),
+    ]),
+    false,
+    'a turn without work since',
+  );
 });
 
 test('completedSince reads only the messages from the last model change on', () => {
