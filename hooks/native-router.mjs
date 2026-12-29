@@ -3819,14 +3819,14 @@ async function flushLearned($, router) {
   }
 }
 
-// The main conversation's prompt-cache lifetime by Claude Code's rule (sessionCacheTtl), or null when a reading
-// fails. $.env.get takes literal names only. A plan subscriber is one whose replies report plan rate limits; a usage
-// without them is not one.
+// The main conversation's prompt-cache lifetime (sessionCacheTtl), or null when a reading fails. $.env.get takes literal
+// names only. A plan subscriber is one whose replies report plan rate limits; a usage without them is not one.
 async function cacheTtlOf($) {
   try {
     const settings = await $.settings.read();
     const usage = await $.session.usage();
     return sessionCacheTtl({
+      reported: usage?.promptCache?.ttl,
       force5m: await $.env.get('FORCE_PROMPT_CACHING_5M'),
       envTtl: await $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL'),
       settingTtl: settings.promptCacheTtl,

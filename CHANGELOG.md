@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- On a Claude account that gets one-hour caching but reports no plan limits, such as Claude Enterprise, Router priced cache writes at the five-minute rate and treated the cache as cold after five minutes. Costs read low, keep-warm pings went out every few minutes and a model switch looked cheaper than it was. Router now takes the lifetime Claude Code reports. Older Claude Code builds that do not report it keep the previous rule. Records already kept are not recalculated.
+
 ## 2.4.2 (2026-12-28)
 
 ### Fixes
