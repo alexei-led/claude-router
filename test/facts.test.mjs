@@ -699,6 +699,7 @@ test('editsOpen sees unchecked changes of the turn before, however they were mad
     ['a rename', true, bash('git mv a.mjs b.mjs'), toolResult('ok')],
     ['a delete', true, bash('rm a.mjs'), toolResult('ok')],
     ['a failed check', true, bash('npm test'), toolResult('no', { isError: true })],
+    ['a failed verify script', true, bash('npm run verify'), toolResult('no', { isError: true })],
     ['an agent', true, call('Agent', { prompt: 'x' }), toolResult('ok')],
     ['a read', false, bash('gh pr view 1'), toolResult('ok')],
   ])
