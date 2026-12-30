@@ -7,7 +7,7 @@ import { bandSegments, fitSegments, lineWidth, SEPARATOR } from '../lib/ui/model
 import { partGlyphs } from '../lib/ui/terminal/band.mjs';
 import { toneColor } from '../lib/ui/tokens.mjs';
 import { BAND_STATES, ROUTED } from './band-states.mjs';
-import { ELEMENTS, quiet, texts } from './harness.mjs';
+import { controls, ELEMENTS, quiet, screen, texts } from './harness.mjs';
 
 const ROUTER_BUTTON_COLUMNS = 8;
 const SIXTY_COLUMNS = 60 - ROUTER_BUTTON_COLUMNS;
@@ -36,6 +36,71 @@ test('a 60-column band keeps the missing-credential warning and Set up beside th
       }
     }
   }
+});
+
+// The body columns of a terminal 40 to 63 columns wide, as a phone's: the band gets the terminal's less five.
+const PHONE_BODIES = [35, 36, 37, 40, 44, 53, 58];
+
+test('a pending pin and the Set up button stay on a phone-wide band', () => {
+  const states = [
+    ['pin', BAND_STATES['pending-pin'].view, 'band-unpin'],
+    ['pin before the first turn', { ...BAND_STATES.ready.view, pendingPin: 'low' }, 'band-unpin'],
+    ['missing key', BAND_STATES['classifier-set-up'].view, 'band-key'],
+  ];
+  const wrong = [];
+  for (const [name, view, key] of states) {
+    for (const columns of PHONE_BODIES) {
+      // Also as a wide terminal's narrow column draws it, such as beside a docked pane.
+      for (const narrow of [false, true]) {
+        const tree = renderBand(ELEMENTS, DEFAULTS, view, null, { columns, now: 0, narrow }, quiet);
+        const [row] = screen(tree);
+        const label = `${name} at ${columns}${narrow ? ' narrow' : ''}`;
+        if (!controls(tree).some((control) => control.key === key)) wrong.push(`${label}: no ${key}`);
+        if ([...row].length > columns) wrong.push(`${label}: ${row}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+const window5h = (percentUsed) => ({
+  context: { tokens: 120_000 },
+  rateLimits: [
+    { kind: 'five_hour', percentUsed },
+    { kind: 'seven_day', percentUsed: 81 },
+  ],
+});
+
+test('a narrow terminal’s band is one row: the route, then only what changes what the person does next', () => {
+  const view = { ...ROUTED, bandDetail: true, reason: 'upgrade', activity: 'code' };
+  const agents = [{ id: 'a1', type: 'Explore' }];
+  const rows = (given, usage, columns = 40, running = []) =>
+    screen(renderBand(ELEMENTS, DEFAULTS, given, usage, { columns, now: 0, narrow: true, agents: running }, quiet));
+  assert.deepEqual(rows(view, window5h(74)), ['▂▄▆█ Opus 5.6·xhigh ↑  [ Router ]']);
+  assert.deepEqual(rows(view, window5h(93)), ['▂▄▆█ Opus 5.6·xhigh ↑   5h 93%  Router']);
+  assert.deepEqual(rows(view, window5h(93), 35), ['▂▄▆█ Opus 5.6   5h 93%  [ Router ]']);
+  assert.deepEqual(rows({ ...view, actualModel: 'claude-sonnet-5-6' }, null, 45), [
+    '▂▄▆█ Sonnet 5.6 ↑   fallback  [ Router ]',
+  ]);
+  assert.match(rows(view, null, 45, agents)[0], /xhigh ↑ {3}1 agent {2}/);
+  assert.match(rows({ ...view, pendingPin: 'low' }, window5h(93), 40)[0], /⏵ next ▂▄.*✕ {3}5h 93%/);
+});
+
+test('every narrow band state fits one row at any phone width, long names and all', () => {
+  const long = { ...ROUTED, selectedModel: 'deepseek-v4-1214-flash-preview', actualModel: 'claude-sonnet-5-6' };
+  const views = Object.entries(BAND_STATES).map(([name, state]) => [name, state.view, state.usage]);
+  views.push(['long', long, window5h(93)], ['long with a pin', { ...long, pendingPin: 'high' }, window5h(93)]);
+  const wrong = [];
+  for (const [name, view, usage] of views) {
+    for (let columns = 35; columns < 70; columns += 1) {
+      const options = { columns, now: 0, narrow: true, agents: [{ id: 'a1', type: 'Explore' }] };
+      const tree = renderBand(ELEMENTS, DEFAULTS, view, usage ?? null, options, quiet);
+      const drawn = screen(tree);
+      if (drawn.length !== 1 || [...drawn[0]].length > columns) wrong.push(`${name} at ${columns}: ${drawn}`);
+      if (!controls(tree).some((control) => control.key === 'details')) wrong.push(`${name} at ${columns}: no Router`);
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('the engine shows as a chip only when it is not the table default; the routing mode always does', () => {

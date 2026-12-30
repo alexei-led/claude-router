@@ -380,11 +380,11 @@ export function harness(options = {}, preferences = new Map(), state = new Map()
       heldTimers = [];
       return heldTimers;
     },
-    render: async (props = PANE, surface = undefined) => {
+    render: async (props = PANE, surface = undefined, viewport = undefined) => {
       snapshot = new Map();
       return handler('ui.render', { component: 'Pane' })(
         $,
-        { component: 'Pane', requestId: 'jev-router', props, surface },
+        { component: 'Pane', requestId: 'jev-router', props, surface, ...(viewport ? { viewport } : {}) },
         async () => null,
       );
     },

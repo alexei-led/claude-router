@@ -317,7 +317,7 @@ import {
 import { argumentHint, routerSuggestions } from '../lib/subcommands.mjs';
 import { draftPatch, POLICY_ROWS, routeDraftOf, routingChanges } from '../lib/ui/model/draft.mjs';
 import { keyHelpOf } from '../lib/ui/model/frame.mjs';
-import { isGraphical } from '../lib/ui/tokens.mjs';
+import { isGraphical, isNarrow } from '../lib/ui/tokens.mjs';
 import { addPing, PERIOD_KEY, PERIODS, recordUsage, replyEntry } from '../lib/usage.mjs';
 import {
   CLEARED_READINGS,
@@ -1234,13 +1234,15 @@ async function routingModeOf($, router) {
 
 // The prompt footer's word for the router: paused or broken routing, or a routing mode other than balanced, which
 // changes what every routed turn costs. Null for none.
-async function footerLabel($, router, view) {
+async function footerLabel($, router, view, short) {
   if (view.phase === 'unavailable') return 'routing unavailable';
   if ((await modeOf($, router, view.mode)) === 'manual') return 'routing off';
   const { routingMode, setup } = view;
   // A setup is named whenever it is in use, and the mode beside it when the setup did not set it.
   const changed = routingMode && (routingMode.mode !== 'balanced' || (setup && routingMode.source === 'session'));
-  const mode = changed && routingMode.source !== 'setup' ? `${routingMode.mode} mode (${routingMode.source})` : null;
+  // A narrow footer has no row to spare: the mode's name alone stays beside Claude Code's own words.
+  const words = () => (short ? routingMode.mode : `${routingMode.mode} mode (${routingMode.source})`);
+  const mode = changed && routingMode.source !== 'setup' ? words() : null;
   return [setup ? `setup ${setup}` : null, mode].filter(Boolean).join(', ') || null;
 }
 
@@ -1914,6 +1916,7 @@ async function openPane($, router) {
     notice: (await consultantStrengthNotice($, router))?.text ?? null,
     confirmDelete: false,
     confirmProjectClear: false,
+    nowFull: false,
   });
   const opened = await $.ui.open({ id: PANE, title: PANE_TITLE, focus: true, closeOnEscape: true });
   // The pane is open but undrawn, as where no surface places panes or the terminal is too narrow for it; saying why beats
@@ -6331,7 +6334,9 @@ function paneActions($, router, view) {
   const actions = {
     setup: (name) => useSetup($, router, name),
     mode: (mode) => changeMode($, router, mode),
-    tab: (tab) => updateView($, router, { tab, notice: null, confirmDelete: false, confirmProjectClear: false }),
+    tab: (tab) =>
+      updateView($, router, { tab, nowFull: false, notice: null, confirmDelete: false, confirmProjectClear: false }),
+    more: () => updateView($, router, { nowFull: true, notice: null }),
     help: () => updateView($, router, { help: !(router.view ?? view).help }),
     toggleDetail: () => toggleBandDetail($, router, view),
     pin: async (tier) => {
@@ -8552,6 +8557,7 @@ async function renderRouterSurface($, router, e, next) {
           usage,
           {
             columns: e.props.bodyColumns,
+            narrow: isNarrow(e.viewport?.columns),
             surface: e.surface,
             onFallback: logFallback($, 'band'),
             agentId: e.props.view?.agentId,
@@ -8594,6 +8600,8 @@ async function renderRouterSurface($, router, e, next) {
   return renderPanel(elements, router.config, { ...view, keyHelp }, usage, paneActions($, router, view), {
     modelOptions,
     columns: e.props.bodyColumns,
+    // By the terminal's width, not the pane's: a pane docked on a wide screen is narrow too and keeps its full Now.
+    compact: isNarrow(e.viewport?.columns),
     surface: e.surface,
     onFallback: logFallback($, 'pane'),
     now: Date.now(),
@@ -8853,7 +8861,8 @@ export function register(on, options) {
 
   // Paused or broken routing stays visible in the prompt footer even when the band is collapsed.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    const label = await footerLabel($, router, await readView($, router));
+    const short = !isGraphical(e.surface) && isNarrow(e.viewport?.columns);
+    const label = await footerLabel($, router, await readView($, router), short);
     return label ? next({ ...e, props: { ...e.props, modes: [...e.props.modes, label] } }) : next(e);
   });
 

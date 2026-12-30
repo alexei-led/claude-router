@@ -469,6 +469,28 @@ test('no row of the pane is wider than a narrow pane', () => {
   assert.deepEqual(wrong, {});
 });
 
+// A terminal under 72 columns opens the pane on a short Now. A terminal of 40 gives the pane 36 cells.
+test('the short Now of a narrow pane fits every width in every state', () => {
+  const short = (config, view, usage, columns) =>
+    renderPanel(ELEMENTS, config, { ...view, tab: 'now' }, usage, quiet, { columns, now: NOW, compact: true });
+  golden({
+    'pane-now-short-41': short(DEFAULTS, RICH, CLAUDE, 41),
+    'pane-now-short-off-41': short(DEFAULTS, { ...RICH, mode: 'manual', phase: 'manual' }, CLAUDE, 41),
+  });
+  const states = [
+    ['rich', DEFAULTS, RICH, CLAUDE],
+    ['bare', DEFAULTS, BARE, null],
+    ...Object.keys(EXTRAS).map((name) => [name, OWN_CONFIG[name] ?? DEFAULTS, { ...RICH, ...EXTRAS[name] }, CLAUDE]),
+  ];
+  const wrong = {};
+  for (const [name, config, view, usage] of states)
+    for (let columns = 36; columns <= 67; columns += 1) {
+      const rows = overflows(short(config, view, usage, columns), columns);
+      if (rows.length) wrong[`${name} at ${columns}`] = rows;
+    }
+  assert.deepEqual(wrong, {});
+});
+
 // The provider profiles and cache modes change the Routes tab; one of them and the Ollama classifier, the other tabs.
 const PROFILES = {
   'provider-kimi': [loadConfig({ provider: 'kimi' }), ['routes']],
