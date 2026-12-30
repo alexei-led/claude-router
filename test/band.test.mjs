@@ -80,10 +80,32 @@ test('a narrow terminal’s band is one row: the route, then only what changes w
   assert.deepEqual(rows(view, window5h(93)), ['▂▄▆█ Opus 5.6·xhigh ↑   5h 93%  Router']);
   assert.deepEqual(rows(view, window5h(93), 35), ['▂▄▆█ Opus 5.6   5h 93%  [ Router ]']);
   assert.deepEqual(rows({ ...view, actualModel: 'claude-sonnet-5-6' }, null, 45), [
-    '▂▄▆█ Sonnet 5.6 ↑   fallback  [ Router ]',
+    '▂▄▆█ ! Sonnet 5.6 ↑   fallback  [ Router ]',
   ]);
   assert.match(rows(view, null, 45, agents)[0], /xhigh ↑ {3}1 agent {2}/);
   assert.match(rows({ ...view, pendingPin: 'low' }, window5h(93), 40)[0], /⏵ next ▂▄.*✕ {3}5h 93%/);
+});
+
+test('at any phone width a warning keeps the pending pin, and a model nobody chose keeps its mark', () => {
+  const wrong = [];
+  const check = (name, view, usage, shows) => {
+    for (const narrow of [true, false]) {
+      for (let columns = 35; columns < 67; columns += 1) {
+        const tree = renderBand(ELEMENTS, DEFAULTS, view, usage, { columns, now: 0, narrow }, quiet);
+        const [row] = screen(tree);
+        if (!shows(row, controls(tree), narrow) || [...row].length > columns)
+          wrong.push(`${name} at ${columns} ${narrow}: ${row}`);
+      }
+    }
+  };
+  const cancels = (row, buttons) => row.startsWith('⚠ ') && buttons.some((control) => control.key === 'band-unpin');
+  for (const error of ['missing-key', 'missing-account', 'timeout'])
+    for (const usage of [null, window5h(93)])
+      check(`${error} with a pin`, { ...ROUTED, error, pendingPin: 'high' }, usage, cancels);
+  const marked = (row, _buttons, narrow) => !narrow || (row.includes('!') && row.includes('5h 93%'));
+  check('fallback', { ...ROUTED, actualModel: 'claude-sonnet-5-6', reason: 'native-fallback' }, window5h(93), marked);
+  check('held', { ...ROUTED, reason: 'model-held' }, window5h(93), marked);
+  assert.deepEqual(wrong, []);
 });
 
 test('every narrow band state fits one row at any phone width, long names and all', () => {

@@ -93,7 +93,7 @@ When the band is narrow, parts drop in this order: classifier figures, switch co
 
 In a terminal under 72 columns, such as one a phone has taken over or a thin split, Router shows less. Wider terminals do not change.
 
-- The band is one row: `▂▄▆█ Sonnet 5.6·high ↑`, then only a pending pin, `fallback`, the 5h window from 75% and the number of running agents. The weekly window stays on your status line. The second row and the list of agents are left out, and your **2 rows** choice applies again on a wider terminal. Warnings and the off, unavailable and consulting states look as before.
+- The band is one row: `▂▄▆█ Sonnet 5.6·high ↑`, then only a pending pin, `fallback`, the 5h window from 75% and the number of running agents. `!` before the model says it stands in for another: a fallback, or a model held out. The weekly window stays on your status line. The second row and the list of agents are left out, and your **2 rows** choice applies again on a wider terminal. Warnings and the off, unavailable and consulting states look as before.
 - The pane opens on a short Now: routing on or off, the route and its reason, plan windows, session cost, effort, pin and the tabs. `1` shows all of Now, and `1` again goes back.
 - The footer names a routing mode alone, such as `quality`.
 
