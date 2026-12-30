@@ -87,7 +87,17 @@ In the terminal the same readings sit in one text line:
 | 8 | `ctx`, `cache` | Context use of the model that runs next (yellow at 60%, red at 80%) and the share of input read from cache on the last reply |
 | 9 | **Router** | Opens the pane. Drawn `[ Router ]` when there is room |
 
-When the band is narrow, parts drop in this order: classifier figures, switch cost, profile chip, mode and engine chips, context and cache, activity, reason. The meter and model stay. Behind a classifier warning, the warning and its button come first.
+When the band is narrow, parts drop in this order: classifier figures, switch cost, profile chip, mode and engine chips, context and cache, activity, reason. The meter and model stay. Behind a classifier warning, the warning and its button come first. A pending pin and **Set up** stay: the pin's name, the effort and the route give way to the pin.
+
+### On a narrow terminal
+
+In a terminal under 72 columns, such as one a phone has taken over or a thin split, Router shows less. Wider terminals do not change.
+
+- The band is one row: `▂▄▆█ Sonnet 5.6·high ↑`, then only a pending pin, `fallback`, the 5h window from 75% and the number of running agents. `!` before the model says it stands in for another: a fallback, or a model held out. The weekly window stays on your status line. The second row and the list of agents are left out, and your **2 rows** choice applies again on a wider terminal. Warnings and the off, unavailable and consulting states look as before.
+- The pane opens on a short Now: routing on or off, the route and its reason, plan windows, session cost, effort, pin and the tabs. `1` shows all of Now, and `1` again goes back.
+- The footer names a routing mode alone, such as `quality`.
+
+A pane docked beside the transcript of a wide terminal keeps the full Now.
 
 ### Band states
 
@@ -300,7 +310,7 @@ Hotkeys work while the pane has focus:
 
 | Key | Action |
 | --- | --- |
-| `1` to `5` | Select a tab |
+| `1` to `5` | Select a tab. On a narrow terminal, `1` on Now also switches between short and full |
 | `o` or `f` | Routing on or off |
 | `s`, `d`, `u` | Save, discard, undo |
 | `d` on Now | Show or hide **Candidates** |

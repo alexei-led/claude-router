@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { band, CONFIG, controls, drain, harness, start, step, texts } from './harness.mjs';
+import { band, CONFIG, controls, drain, harness, screen, start, step, texts } from './harness.mjs';
 
 test('the band shows the tier meter, route, reason and context after a routed reply', async () => {
   const h = harness();
@@ -158,6 +158,25 @@ test('the footer labels routing off', async () => {
   assert.deepEqual((await h.component('SessionMode', { modes: ['focus'] })).props.modes, ['focus']);
   await h.event('command.run', { command: 'router', args: 'off' });
   assert.deepEqual((await h.component('SessionMode', { modes: ['focus'] })).props.modes, ['focus', 'routing off']);
+});
+
+test('the band takes its narrow form from the terminal’s width, not from its own column', async () => {
+  // The person's saved two rows.
+  const h = harness({}, new Map([['band:detail', true]]));
+  await start(h);
+  await drain(h.step(step));
+  const rows = async (terminal, bodyColumns) => {
+    const tree = await h.component(
+      'AbovePrompt',
+      { hasSurvey: false, isWorking: false, maxRows: 8, bodyColumns, view: {} },
+      { viewport: { columns: terminal, rows: 48 } },
+    );
+    return screen(tree.props.children[1]);
+  };
+  assert.equal((await rows(140, 135)).length, 2);
+  assert.equal((await rows(45, 40)).length, 1);
+  // A docked pane narrows the band's column on a wide terminal, which keeps the second row.
+  assert.equal((await rows(140, 40)).length, 2);
 });
 
 test('a narrow band never exceeds its width: optional parts drop, then the route is cut', async () => {

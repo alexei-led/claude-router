@@ -1,0 +1,55 @@
+Box flexDirection="column"
+  Box flexWrap="wrap"
+    Text color="suggestion" weight="semibold"
+      "ROUTER"
+    Text
+      "  "
+    Button hotkey="o" key="auto" label="○ on" variant="secondary"
+    Text
+      " "
+    Button hotkey="f" key="manual" label="◉ off" variant="primary"
+  Box flexWrap="wrap"
+    Text dimColor=true
+      "  ○ "
+    Text weight="semibold"
+      "Opus 5.6 · xhigh"
+    Text dimColor=true
+      "   routing off · /model choice"
+  Box flexWrap="wrap"
+    Text dimColor=true
+      "  pin   "
+    Text dimColor=true
+      "needs routing on (o)"
+  Box flexWrap="wrap"
+    Text dimColor=true
+      "5h "
+    Text color="success"
+      "37%"
+    Text dimColor=true
+      " ↻17:00"
+    Text
+      "   "
+    Text dimColor=true
+      "7d "
+    Text color="warning"
+      "81%"
+  Box flexWrap="wrap"
+    Text dimColor=true
+      "session "
+    Text
+      "≈$5.80"
+    Text color="success"
+      "  −$5.70 (−50%)"
+  Box flexWrap="wrap"
+    Button hotkey="1" key="now-more" label="1 More"
+    Text
+      " "
+    Button hotkey="2" key="tab-routes" label="2 Routes"
+    Text
+      " "
+    Button hotkey="3" key="tab-policy" label="3 Policy"
+  Box flexWrap="wrap"
+    Button hotkey="4" key="tab-classifier" label="4 Classifier"
+    Text
+      " "
+    Button hotkey="5" key="tab-usage" label="5 Usage"

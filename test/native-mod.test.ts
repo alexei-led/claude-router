@@ -199,7 +199,8 @@ test('terminal and desktop panes show observed usage, cost scenarios and native 
       surface,
       component: 'Pane',
       requestId: 'jev-router',
-      viewport: { columns: 60, rows: 32 },
+      // A 60-cell pane docked beside the transcript: only a wide terminal docks one.
+      viewport: { columns: 140, rows: 32 },
       props: {
         title: 'Router',
         isFocused: true,
@@ -299,7 +300,7 @@ test('unknown readings remain unknown and the band preserves other Mods', async 
       surface,
       component: 'Pane',
       requestId: 'jev-router',
-      viewport: { columns: 48, rows: 24 },
+      viewport: { columns: 140, rows: 24 },
       props: {
         title: 'Router',
         isFocused: true,

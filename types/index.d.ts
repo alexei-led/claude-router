@@ -345,6 +345,8 @@ declare module 'claude-code' {
     // Label of the last undoable pane operation. Routing Undo data stays in the current Mod instance.
     lastWrite?: { label: string } | null;
     tab?: 'now' | 'routes' | 'policy' | 'classifier' | 'usage';
+    // A narrow terminal's pane opens on a short Now; this asks for all of it until the pane is opened again.
+    nowFull?: boolean;
     // The Routes grid cell whose editor is open: '<activity>.<tier>', or 'tier.<tier>' for a tier's own route.
     routeCell?: string | null;
     // Whether the Now tab shows Claude's readings in detail, with the estimates.

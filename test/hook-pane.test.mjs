@@ -41,6 +41,51 @@ test('a saved route edit writes a project override and routes the next turn', as
   assert.deepEqual([h.requests[0].model, h.requests[0].effort], ['claude-sonnet-5-6', 'xhigh']);
 });
 
+test('a narrow terminal opens the pane on a short Now, More shows all of it, and a docked pane keeps the full one', async () => {
+  const h = harness();
+  await start(h);
+  await drain(h.step(step));
+  const draw = (terminal, bodyColumns) =>
+    h.render({ title: 'Router', isFocused: true, placement: 'inline', bodyColumns }, undefined, {
+      columns: terminal,
+      rows: 48,
+    });
+  // CONTEXT is the full Now's last section.
+  const isFull = async (terminal = 45, bodyColumns = 41) =>
+    texts(await draw(terminal, bodyColumns)).includes('CONTEXT');
+  const hit = async (key) =>
+    controls(await draw(45, 41))
+      .find((control) => control.key === key)
+      .onPress();
+
+  assert.equal(await isFull(), false);
+  const short = controls(await draw(45, 41)).map((control) => control.key);
+  for (const key of ['auto', 'manual', 'effort-up', 'pin', 'now-more', 'tab-routes', 'tab-usage'])
+    assert.ok(short.includes(key), key);
+
+  await hit('now-more');
+  assert.equal(await isFull(), true);
+  await hit('tab-now');
+  assert.equal(await isFull(), false);
+
+  await hit('now-more');
+  await h.event('command.run', { command: 'router', args: '' });
+  assert.equal(await isFull(), false, 'opening the pane again starts short');
+
+  assert.equal(await isFull(72, 68), true);
+  assert.equal(await isFull(140, 49), true, 'docked beside the transcript on a wide screen');
+});
+
+test('a narrow footer names the mode alone', async () => {
+  const h = harness();
+  await start(h);
+  await h.event('command.run', { command: 'router', args: 'mode cost' });
+  const footer = async (columns) =>
+    (await h.component('SessionMode', { modes: [] }, { viewport: { columns, rows: 48 } })).props.modes;
+  assert.deepEqual(await footer(120), ['cost mode (session)']);
+  assert.deepEqual(await footer(45), ['cost']);
+});
+
 test('the pane shows the version this session runs and a newer one installed since', async () => {
   const h = harness();
   // CLAUDE_CODE_PLUGIN_CACHE_DIR can keep the plugins outside the profile: the running copy's own folder says where.
