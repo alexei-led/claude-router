@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 (2026-12-30)
 
 ### Changes
 
-- In a terminal under 72 columns, such as one your phone has taken over, the band is one row: the model and effort, then only a pending pin, a fallback, the 5-hour limit from 75% and the number of running agents. Your two-row choice returns on a wider terminal.
+- In a terminal under 72 columns, such as one your phone has taken over, the band is one row: the model and effort, then only a pending pin, a fallback, the 5-hour limit from 75% and the number of running agents. `!` before the model marks a fallback or a stand-in for a held-out model. Your two-row choice returns on a wider terminal.
 - On such a terminal `/router` opens a short Now screen that fits without scrolling. Press `1` for all of it.
 - There the footer names a routing mode alone, such as `quality`, so it no longer takes a line of its own.
 
