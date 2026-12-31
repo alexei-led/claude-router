@@ -172,13 +172,13 @@ export const states = [
     false,
   ],
   [
-    'Cost mode for this session: high runs Opus at high instead of xhigh',
+    'Cost mode for this session: high runs Opus at medium instead of high',
     {
       ...base,
       tier: 'high',
       selectedModel: 'claude-opus-5-6',
       actualModel: 'claude-opus-5-6',
-      effort: 'high',
+      effort: 'medium',
       reason: 'same-tier',
       estimate: null,
       routingMode: { mode: 'cost', source: 'session' },

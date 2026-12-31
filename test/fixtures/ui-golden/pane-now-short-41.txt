@@ -24,7 +24,7 @@ Box flexDirection="column"
     Button key="effort-up" label="+"
     Text
       "  "
-    Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ Haiku·medium —"},{"value":"low","label":"▂▄ Haiku·high 3%"},{"value":"medium","label":"▂▄▆ Opus·medium 7%"},{"value":"high","label":"▶ ▂▄▆█ Opus·xhigh 88%"}] value="none"
+    Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ Haiku·medium —"},{"value":"low","label":"▂▄ Haiku·high 3%"},{"value":"medium","label":"▂▄▆ Opus·medium 7%"},{"value":"high","label":"▶ ▂▄▆█ Opus·high 88%"}] value="none"
   Box flexWrap="wrap"
     Text dimColor=true
       "5h "

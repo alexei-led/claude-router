@@ -64,7 +64,7 @@ test('the pin dropdown offers no pin, then each tier low to high with its route 
       ['micro', '▂ Haiku·medium —'],
       ['low', '▂▄ Haiku·high 3%'],
       ['medium', '▂▄▆ Opus·medium 7%'],
-      ['high', '▶ ▂▄▆█ Opus·xhigh 88%'],
+      ['high', '▶ ▂▄▆█ Opus·high 88%'],
     ],
   );
 });

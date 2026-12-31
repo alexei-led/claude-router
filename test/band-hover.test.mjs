@@ -100,7 +100,7 @@ test('the hover controls take the wider stretch, clear of the first reading, and
 // Narrowing drops the pins' route names first, then the rows toggle and the pins; Turn off is the last to go.
 test('the hover controls narrow by dropping route names, then the pins, keeping 1 row beside Turn off', () => {
   for (const [columns, bandDetail, labels] of [
-    [140, false, ['▂ Haiku·medium', '▂▄ Haiku·high', '▂▄▆ Opus·medium', '▂▄▆█ Opus·xhigh', 'Turn off', '2 rows']],
+    [140, false, ['▂ Haiku·medium', '▂▄ Haiku·high', '▂▄▆ Opus·medium', '▂▄▆█ Opus·high', 'Turn off', '2 rows']],
     [100, false, ['▂', '▂▄', '▂▄▆', '▂▄▆█', 'Turn off', '2 rows']],
     [60, false, ['Turn off']],
     // Two rows keep 1 row beside Turn off: the only way back to one row.

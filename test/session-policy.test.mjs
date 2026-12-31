@@ -9,7 +9,7 @@ import { eachRow } from './table.mjs';
 const route = (model, effort) => ({ model, effort });
 const low = route('sonnet', 'low');
 const medium = route('sonnet', 'high');
-const strong = route('opus', 'xhigh');
+const strong = route('opus', 'high');
 function setup(mode = 'balanced', patch = {}) {
   const file = { routingEngine: 'auto', autoPolicy: 'session', mode, ...patch };
   const config = applyBundledEvidence(loadConfig({ userFile: file }), file);

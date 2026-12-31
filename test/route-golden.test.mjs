@@ -27,7 +27,8 @@ const tiny = {
 };
 // The record is the 1.5 tier routing, so the configs route with activity routing off; the tests below run the same
 // scenarios in the other modes.
-const OFF = { activityRouting: 'off' };
+// The record was made with this high route.
+const OFF = { activityRouting: 'off', routes: { high: { model: 'opus', effort: 'xhigh' } } };
 const CONFIGS = {
   defaults: loadConfig({ userFile: OFF }),
   // Window diversity, a route that keeps the session effort and a model with no effort field.
@@ -35,7 +36,7 @@ const CONFIGS = {
     userFile: {
       ...OFF,
       models: { tiny },
-      routes: { micro: { model: 'tiny' }, low: { model: 'sonnet', effort: null } },
+      routes: { ...OFF.routes, micro: { model: 'tiny' }, low: { model: 'sonnet', effort: null } },
     },
   }),
   metered: loadConfig({ userFile: { ...OFF, models: { opus: { billing: 'credits', input: 10 } } } }),

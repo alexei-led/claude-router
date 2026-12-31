@@ -61,7 +61,7 @@ Box flexDirection="column"
     Box flexWrap="wrap"
       Text dimColor=true
         "  Pin tier  "
-      Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ Haiku·medium —"},{"value":"low","label":"▶ ▂▄ Haiku·high —"},{"value":"medium","label":"▂▄▆ Opus·medium —"},{"value":"high","label":"▂▄▆█ Opus·xhigh —"}] value="none"
+      Select key="pin" options=[{"value":"none","label":"Pin to a tier"},{"value":"micro","label":"▂ Haiku·medium —"},{"value":"low","label":"▶ ▂▄ Haiku·high —"},{"value":"medium","label":"▂▄▆ Opus·medium —"},{"value":"high","label":"▂▄▆█ Opus·high —"}] value="none"
     Text dimColor=true
       "    other models: /model, with routing off"
   Box borderColor="subtle" borderStyle="single" flexDirection="column" paddingX=1

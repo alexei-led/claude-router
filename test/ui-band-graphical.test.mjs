@@ -60,7 +60,7 @@ test('the right group ends with the pin Select, a route per tier, then Router, a
   // Named as the Now tab's pins are: the family, a spaced dot, the effort.
   assert.deepEqual(
     tiers.map((o) => [o.value, o.label]),
-    TIERS.map((tier, i) => [tier, ['Haiku · medium', 'Haiku · high', 'Opus · medium', 'Opus · xhigh'][i]]),
+    TIERS.map((tier, i) => [tier, ['Haiku · medium', 'Haiku · high', 'Opus · medium', 'Opus · high'][i]]),
   );
   router.props.onPress();
   select.props.onSelect('low');

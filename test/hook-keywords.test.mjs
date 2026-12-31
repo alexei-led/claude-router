@@ -34,13 +34,13 @@ async function routeOf(text, { config = {}, answer = MICRO } = {}) {
 
 test('maxthink runs the top tier’s route although the classifier answered micro', async () => {
   const h = await routeOf('maxthink fix the flaky test');
-  assert.deepEqual(sent(h), ['claude-opus-5-6@xhigh']);
+  assert.deepEqual(sent(h), ['claude-opus-5-6@high']);
   assert.equal(h.loop().decision.keyword, 'maxthink');
   assert.equal(h.view().reason, 'maxthink');
 });
 
 for (const [mode, expected] of [
-  ['cost', 'claude-opus-5-6@high'],
+  ['cost', 'claude-opus-5-6@medium'],
   ['quality', 'claude-opus-5-6@xhigh'],
 ])
   test(`maxthink in ${mode} mode runs the top tier’s ${mode} route, unlike a pin`, async () => {
@@ -61,7 +61,7 @@ test('nothink runs the bottom tier although the classifier answered high', async
 });
 
 for (const [keyword, tier, route] of [
-  ['highthink', 'high', 'claude-opus-5-6@xhigh'],
+  ['highthink', 'high', 'claude-opus-5-6@high'],
   ['lowthink', 'low', 'claude-haiku-5-5@high'],
 ])
   test(`${keyword} moves one tier from the router’s own pick`, async () => {
@@ -92,9 +92,9 @@ test('a keyword serves its turn’s tool steps, and the next turn routes as befo
   await run(h, 't3', 'Now rename the helper');
   assert.deepEqual(sent(h), [
     'claude-haiku-5-5@medium',
-    'claude-opus-5-6@xhigh',
-    'claude-opus-5-6@xhigh',
-    'claude-opus-5-6@xhigh',
+    'claude-opus-5-6@high',
+    'claude-opus-5-6@high',
+    'claude-opus-5-6@high',
     'claude-haiku-5-5@medium',
   ]);
 });

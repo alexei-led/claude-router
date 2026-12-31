@@ -188,7 +188,7 @@ Box flexDirection="column"
   Text dimColor=true
     "Project routing changes:"
   Text color="error"
-    "- routes.high                    Opus 5.6 · xhigh"
+    "- routes.high                    Opus 5.6 · high"
   Text color="success"
     "+ routes.high                    Opus 5.6 · medium"
   Box flexWrap="wrap"

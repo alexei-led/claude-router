@@ -417,7 +417,7 @@ test('dispatch publishes its view while the provider response is still pending',
   await viewDone.promise;
   assert.equal(h.view().phase, 'routed');
   assert.equal(h.view().selectedModel, 'claude-opus-5-6');
-  assert.equal(h.view().effort, 'xhigh');
+  assert.equal(h.view().effort, 'high');
   assert.equal(h.view().pendingPin, null);
   releaseProvider.resolve();
   await pending;

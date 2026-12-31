@@ -10,10 +10,13 @@ import { chooseRoute, emptyLoop, nativeFacts } from '../lib/route.mjs';
 export const DOC = fileURLToPath(new URL('../docs/routing.md', import.meta.url));
 export const CLASSIFIED = [...TIERS, 'uncertain'];
 export const ACTIVITY_ANSWERS = ACTIVITY_VALUES;
-// The built-in routes, and a user-like profile: high on Opus at high effort.
+// The built-in routes, and a user-like profile: high on Opus at xhigh effort.
 export const PROFILES = {
   defaults: { label: 'Built-in routes', file: null },
-  'opus-high': { label: '`routes.high` = Opus · high', file: { routes: { high: { model: 'opus', effort: 'high' } } } },
+  'opus-xhigh': {
+    label: '`routes.high` = Opus · xhigh',
+    file: { routes: { high: { model: 'opus', effort: 'xhigh' } } },
+  },
 };
 const START = '<!-- mode-matrix:start -->';
 const END = '<!-- mode-matrix:end -->';

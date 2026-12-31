@@ -391,7 +391,7 @@ test('a held review upgrade needs sufficient evidence on the next turn', () =>
       answering(h, confirmed ? high : jevResponse('uncertain', { uncertain: 1 }));
       await h.event('turn.start', { turnId: 'next', text: 'Continue' });
       await drain(h.step({ ...step, model, turnId: 'next', messageCount: 7 }));
-      assert.equal(h.requests.at(-1).effort, confirmed ? 'xhigh' : 'medium');
+      assert.equal(h.requests.at(-1).effort, confirmed ? 'high' : 'medium');
       assert.equal(accepted, 2);
       assert.equal(h.loop().auto.state.routedDemand, confirmed ? 3 : 2);
     },

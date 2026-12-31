@@ -329,8 +329,8 @@ async function runAuto(root, url, autoPolicy, reasoning = false) {
   assert.match(results.at(-1).result, /Recent decisions: 4 of 4 replies priced/);
   assert.ok(results.every((r) => !r.is_error));
   assert.equal(active.adviceCalls, 2, 'one classifier call per user turn, none on tool continuations');
-  const first = reasoning && autoPolicy === 'goal-first' ? 'xhigh' : 'medium';
-  const [next, effort] = autoPolicy === 'classic' ? ['claude-haiku-5-5', 'high'] : [model, 'xhigh'];
+  const first = reasoning && autoPolicy === 'goal-first' ? 'high' : 'medium';
+  const [next, effort] = autoPolicy === 'classic' ? ['claude-haiku-5-5', 'high'] : [model, 'high'];
   assert.deepEqual(
     active.requests.map((r) => [r.model, r.effort, r.afterTool]),
     [
@@ -450,11 +450,7 @@ async function runEffortStep(root, url, rated) {
   assert.equal(active.adviceCalls, 3);
   assert.ok(!active.diagnosticSeen);
   assert.equal(results.at(-2).result.includes('effort-step'), rated);
-  const expected = [
-    [sonnet, 'low'],
-    [rated ? sonnet : opus, 'xhigh'],
-    [opus, 'xhigh'],
-  ];
+  const expected = [[sonnet, 'low'], rated ? [sonnet, 'xhigh'] : [opus, 'high'], [opus, 'high']];
   assert.deepEqual(
     active.requests.map((r) => [r.model, r.effort]),
     expected.flatMap((pair) => [pair, pair]),

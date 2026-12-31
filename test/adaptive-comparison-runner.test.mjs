@@ -45,7 +45,7 @@ test('same-checkout comparison smoke returns five arms for three catalogs', asyn
     }
     assert.deepEqual(
       result.arms.Table.requests.map(({ model, effort }) => `${model}@${effort}`),
-      Array(4).fill('claude-opus-5-6@xhigh'),
+      Array(4).fill('claude-opus-5-6@high'),
     );
     if (catalog === 'mixed') assert.equal(result.arms['D3 only'].requests[0].model, 'claude-sonnet-5-6');
     if (catalog === 'weak-plan-control') assert.equal(result.arms['D3 only'].requests[0].model, 'claude-opus-5-6');

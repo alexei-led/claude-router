@@ -152,7 +152,7 @@ A **route** is a model alias and an effort. Each tier has one:
 | `micro` | `haiku` | `medium` |
 | `low` | `haiku` | `high` |
 | `medium` | `opus` | `medium` |
-| `high` | `opus` | `xhigh` |
+| `high` | `opus` | `high` |
 
 `baselineTier` (`low`) is the tier a session starts from when no route runs its model. [Why these defaults](routing.md#why-these-defaults) gives the reasons.
 

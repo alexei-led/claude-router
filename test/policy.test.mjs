@@ -277,8 +277,8 @@ test('a metered model warm at the routed effort passes the cash gate; warm at an
     });
   const high = [advice('high', { high: 0.97 })];
   for (const [effort, cfg, reason] of [
-    ['xhigh', split(metered), 'jump'],
-    ['high', split(metered), 'cash-gate'],
+    ['high', split(metered), 'jump'],
+    ['xhigh', split(metered), 'cash-gate'],
     ['xhigh', metered, 'jump'],
     ['high', metered, 'jump'],
   ]) {

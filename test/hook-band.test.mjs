@@ -9,7 +9,7 @@ test('the band shows the tier meter, route, reason and context after a routed re
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
   const { line, controls: buttons } = await band(h);
-  assert.match(line, /^▂▄▆█ Opus 5\.6 · xhigh {3}⏵ pinned/);
+  assert.match(line, /^▂▄▆█ Opus 5\.6 · high {3}⏵ pinned/);
   assert.match(line, /ctx [▰▱]+ \d+% {3}cache \d+% last/);
   assert.ok(buttons.some((node) => node.key === 'details'));
   assert.doesNotMatch(line, /Jev Router/);
@@ -38,7 +38,7 @@ test('a narrow band drops context and reason before the route', async () => {
   await h.event('command.run', { command: 'router', args: 'pin high' });
   await drain(h.step(step));
   const { line } = await band(h, { bodyColumns: 30 });
-  assert.match(line, /^▂▄▆█ Opus 5\.6 · xhigh/);
+  assert.match(line, /^▂▄▆█ Opus 5\.6 · high/);
   assert.doesNotMatch(line, /ctx|pinned/);
 });
 
@@ -130,7 +130,7 @@ test('a route change raises one toast with the old and new model; a pin does not
   await h.event('turn.start', { turnId: 't2', text: 'Next.' });
   await drain(h.step({ ...step, turnId: 't2' }));
   assert.equal(h.toasts.length, 1);
-  assert.match(h.toasts[0], /^Model changed: Opus 5\.6 · xhigh → Haiku 5\.5 · high · /);
+  assert.match(h.toasts[0], /^Model changed: Opus 5\.6 · high → Haiku 5\.5 · high · /);
 });
 
 test('the spinner says Choosing model only while the classifier runs', async () => {

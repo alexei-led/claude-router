@@ -62,7 +62,7 @@ A `·` cell uses the base route. Bold cells are overrides.
 
 | Activity | `micro` | `low` | `medium` | `high` |
 | --- | --- | --- | --- | --- |
-| Base route | Haiku · medium | Haiku · high | Opus · medium | Opus · xhigh |
+| Base route | Haiku · medium | Haiku · high | Opus · medium | Opus · high |
 | `code`, `debug`, `plan`, `review` | · | **Sonnet · high** | · | · |
 | `ops` | · | · | **Haiku · high** | · |
 | `explore`, `docs` | · | · | · | · |
@@ -110,12 +110,12 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 | medium | code, debug, plan, review | Sonnet · high | Opus · medium | Opus · high |
 | medium | explore, docs, uncertain | Haiku · high | Opus · medium | Opus · high |
 | medium | ops | Haiku · medium | Haiku · high | Haiku · xhigh |
-| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · high | Opus · xhigh | Opus · xhigh |
+| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · medium | Opus · high | Opus · xhigh |
 | uncertain | code, debug, plan, review | Haiku · high | Sonnet · high | Sonnet · xhigh |
 | uncertain | explore, ops, docs, uncertain | Haiku · medium | Haiku · high | Haiku · high |
 
 <details>
-<summary>`routes.high` = Opus · high</summary>
+<summary>`routes.high` = Opus · xhigh</summary>
 
 | Classifier | Activities | cost | balanced | quality |
 | --- | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ The route each mode gives a session's first turn, for each classifier answer. Th
 | medium | code, debug, plan, review | Sonnet · high | Opus · medium | Opus · high |
 | medium | explore, docs, uncertain | Haiku · high | Opus · medium | Opus · high |
 | medium | ops | Haiku · medium | Haiku · high | Haiku · xhigh |
-| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · medium | Opus · high | Opus · xhigh |
+| high | code, debug, explore, plan, review, ops, docs, uncertain | Opus · high | Opus · xhigh | Opus · xhigh |
 | uncertain | code, debug, plan, review | Haiku · high | Sonnet · high | Sonnet · xhigh |
 | uncertain | explore, ops, docs, uncertain | Haiku · medium | Haiku · high | Haiku · high |
 
@@ -232,6 +232,7 @@ The numbers come from Anthropic's system cards and from a replay of one develope
 | Row | Reason |
 | --- | --- |
 | Base route | The tier ladder. It runs for every cell without an override, and for every turn with activity routing `off` |
+| `high`: Opus · high | In a small own test on 2026-12-28, Opus 5.6 passed 12 of 12 runs at `medium` ($0.31 a run) and at `high` ($0.35), and 11 of 12 at `xhigh` ($0.50). The test had four hard steps in one Go project with short prompts and no long sessions, so it cannot rank the efforts. It showed no gain for the higher price. `quality` still runs `xhigh` |
 | `code`, `debug`, `plan`, `review` at `low`: Sonnet · high | Haiku trails most on code. Sonnet at `high` scores well above Haiku. Sonnet at `medium` does not |
 | `ops` at `medium`: Haiku · high | Command runs last many requests, so Haiku repays its cache write. `ops` at `high` stays on Opus because Haiku is weaker on multi-step tool work |
 | `explore`, `docs` | Moving them saved nothing in the replay. Haiku also trails on research |

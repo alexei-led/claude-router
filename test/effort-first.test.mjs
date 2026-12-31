@@ -5,7 +5,7 @@ import { loadConfig } from '../lib/config.mjs';
 import { advice, T0 } from './helpers.mjs';
 
 const low = { model: 'opus', effort: 'medium' };
-const high = { model: 'opus', effort: 'xhigh' };
+const high = { model: 'opus', effort: 'high' };
 const cheap = { model: 'haiku', effort: 'high' };
 
 function fixture(overrides = {}) {
@@ -85,7 +85,7 @@ test('an optional effort drop stays put where efforts may not share a cache', ()
 
 test('missing same-model capability and a hold cannot be bypassed', () => {
   const input = fixture();
-  delete input.config.models.opus.capability.xhigh;
+  input.config.models.opus.capability = { medium: 2 };
   assert.deepEqual(proposeAutoRoute(input).move.route, cheap);
   const forced = fixture({ held: [input.config.models.opus.id] });
   assert.equal(proposeAutoRoute(forced).move.reason, 'forced');
@@ -143,7 +143,7 @@ for (const [name, update, accepted] of [
   ],
 ])
   test(`a lower demand at a held effort ${name}`, () => {
-    const input = { ...downgrade(), wireHold: { model: 'claude-opus-5-5', effort: 'xhigh' } };
+    const input = { ...downgrade(), wireHold: { model: 'claude-opus-5-5', effort: 'high' } };
     input.config.models = { opus: input.config.models.opus };
     update(input);
     const result = proposeAutoRoute(input);
@@ -155,7 +155,7 @@ for (const [name, update, accepted] of [
 test('a second alias cannot qualify the incumbent with a conflicting rating for the same request', () => {
   const input = fixture();
   const { models } = input.config;
-  delete models.opus.capability.xhigh;
+  models.opus.capability = { medium: 2 };
   models.copy = { ...models.opus, id: `${models.opus.id}[1m]`, capability: { medium: 3 } };
   const result = proposeAutoRoute(input);
   assert.deepEqual(result.target.route, cheap);
@@ -230,7 +230,7 @@ for (const [name, update, move, accepted] of [
   [
     'during a recovery hold',
     ({ config, state }) => {
-      config.models.opus.capability = { xhigh: 3 };
+      config.models.opus.capability = { high: 3 };
       Object.assign(state, { turn: 2, holdUntilTurn: 5 });
     },
     'same-route',
@@ -254,7 +254,7 @@ for (const [name, update, move, accepted] of [
   [
     'after a fallback that ran below the accepted demand',
     (input) => {
-      input.config.models.opus.capability.xhigh = 2.5;
+      input.config.models.opus.capability.high = 2.5;
       Object.assign(input, { incumbentOrigin: 'external-fallback' });
     },
     'same-route',
@@ -263,7 +263,7 @@ for (const [name, update, move, accepted] of [
   [
     'on a reentry at the same effort',
     (input) => {
-      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['xhigh'], capability: { xhigh: 3 } };
+      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['high'], capability: { high: 3 } };
       Object.assign(input, { advice: null, incumbentOrigin: 'external-fallback' });
     },
     'reentry',
@@ -272,7 +272,7 @@ for (const [name, update, move, accepted] of [
   [
     'on a reentry at a lower effort',
     (input) => {
-      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['high'], capability: { high: 3 } };
+      input.config.models.haiku = { ...input.config.models.haiku, efforts: ['medium'], capability: { medium: 3 } };
       Object.assign(input, { advice: null, incumbentOrigin: 'external-fallback' });
     },
     'reentry',
@@ -288,6 +288,8 @@ for (const [name, update, move, accepted] of [
     assert.equal(result.move.reason, move);
     assert.equal(result.state.routedDemand, accepted);
   });
+
+const top = { model: 'opus', effort: 'xhigh' };
 
 // Whole turns, because a rule that is right for one decision can leave a state that blocks the next one.
 const on = (activity, level, p = 0.99, extra = {}) => {
@@ -306,7 +308,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
   {
     name: 'a drop held by a gate still lowers the effort of a route rated no higher than it',
     models: { opus: { medium: 2, xhigh: by(3, 2) } },
-    from: high,
+    from: top,
     to: low,
     turns: [
       on('code', 'high'),
@@ -328,7 +330,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
   {
     name: 'hard new work after a start rated above its demand moves up',
     models: { opus: { medium: 2, xhigh: by(3, 2) }, sonnet: { xhigh: by(2, 3) } },
-    from: high,
+    from: top,
     to: { model: 'sonnet', effort: 'xhigh' },
     state: initialAutoState({ demand: 2, routedDemand: 3 }),
     votes: 2,
@@ -338,7 +340,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     name: 'new work short of the quality margin moves up',
     models: { opus: { medium: by(2, 1.5), xhigh: by(3, 2) }, sonnet: { xhigh: by(2, 2.5) } },
     mode: 'quality',
-    from: high,
+    from: top,
     to: { model: 'sonnet', effort: 'xhigh' },
     turns: [
       on('code', 'high'),
@@ -353,7 +355,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     models: { sonnet: { medium: by(3, 2) }, opus: { xhigh: 3 } },
     contextTokens: 600_000,
     from: { model: 'sonnet', effort: 'medium' },
-    to: high,
+    to: top,
     turns: [on('code', 'high'), on('docs', 'high', 0.84), on('docs', 'high', 0.84)],
   },
   {
@@ -389,7 +391,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     contextTokens: 600_000,
     state: initialAutoState({ demand: 2 }),
     from: { model: 'sonnet', effort: 'medium' },
-    to: high,
+    to: top,
     turns: [on('code', 'medium', 0.55, { changeCause: 'mode' })],
   },
   {
@@ -461,7 +463,7 @@ for (const { name, models, from, to, turns, mode = 'balanced', contextTokens = 1
     contextTokens: 600_000,
     state: initialAutoState({ demand: 2 }),
     from: { model: 'sonnet', effort: 'medium' },
-    to: high,
+    to: top,
     turns: [on('code', 'high', 0.84), on('code', 'high', 0.84, review), on('code', 'high', 0.84)],
   },
 ])

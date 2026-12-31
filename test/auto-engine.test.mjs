@@ -677,21 +677,22 @@ test('balanced builtin targets follow seeded base routes without inferring other
   const candidates = assessCandidates({ config: cfg, incumbent: route('sonnet', 'low'), facts: facts(), now: T0 });
   const candidate = (model, effort) => candidates.find((c) => c.route.model === model && c.route.effort === effort);
   assert.equal(candidate('haiku', 'low').capability, null);
-  assert.equal(candidate('opus', 'high').capability, null);
+  assert.equal(candidate('opus', 'low').capability, null);
   assert.deepEqual(candidate('haiku', 'medium').estimate, candidate('haiku', 'high').estimate);
-  assert.deepEqual(candidate('opus', 'medium').estimate, candidate('opus', 'xhigh').estimate);
+  assert.deepEqual(candidate('opus', 'medium').estimate, candidate('opus', 'high').estimate);
   assert.ok(candidate('haiku', 'medium').estimate.maxUsd < candidate('opus', 'medium').estimate.maxUsd);
   for (const [demand, expected] of [
     [0, route('haiku', 'medium')],
     [1, route('haiku', 'high')],
     [2, route('opus', 'medium')],
-    [3, route('opus', 'xhigh')],
+    [3, route('opus', 'high')],
   ]) {
     const target = selectTarget({ candidates, demand });
     assert.equal(target.outcome, 'meets-demand');
     assert.deepEqual(target.route, expected);
     assert.equal(target.capability, demand);
   }
+  assert.deepEqual(selectTarget({ candidates, demand: 3, mode: 'quality' }).route, route('opus', 'xhigh'));
 });
 
 test('target outcome precedence and unknowns, including level zero and empty maps', () => {
@@ -2161,10 +2162,10 @@ for (const [name, models, held, expected] of [
 // Adequate and dearer than Opus, so that only the return moves back from it.
 const RATED_STAND_IN = { sonnet: { capability: { xhigh: 3 }, input: 20, output: 100, cacheRead: 2 } };
 const rated = [
-  [[], 'high', 'opus@xhigh', 'same-route'],
+  [[], 'high', 'opus@high', 'same-route'],
   [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-  [[], 'high', 'opus@xhigh', 'reentry'],
-  [[], 'high', 'opus@xhigh', 'same-route'],
+  [[], 'high', 'opus@high', 'reentry'],
+  [[], 'high', 'opus@high', 'same-route'],
 ];
 const easy = [
   [[], 'low', 'haiku@high', 'same-route'],
@@ -2173,25 +2174,25 @@ const easy = [
   [[], 'low', 'haiku@high', 'same-route'],
 ];
 for (const [name, autoPolicy, start, turns, models = {}] of [
-  ['leaves a rated stand-in (classic)', 'classic', 'opus@xhigh', rated, RATED_STAND_IN],
-  ['leaves a rated stand-in (episode)', 'episode', 'opus@xhigh', rated, RATED_STAND_IN],
+  ['leaves a rated stand-in (classic)', 'classic', 'opus@high', rated, RATED_STAND_IN],
+  ['leaves a rated stand-in (episode)', 'episode', 'opus@high', rated, RATED_STAND_IN],
   ['returns an easy task to Haiku (classic)', 'classic', 'haiku@high', easy],
   ['returns an easy task to Haiku (episode)', 'episode', 'haiku@high', easy],
   [
     'returns to each of two models as its hold ends',
     'classic',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus', 'sonnet'], 'high', 'haiku@high', 'forced'],
       [['opus'], 'high', 'sonnet@xhigh', 'reentry'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
     ],
   ],
   [
     'does not return to a model the session then left by itself',
     'classic',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus'], 'low', 'sonnet@xhigh', 'same-route'],
@@ -2203,32 +2204,32 @@ for (const [name, autoPolicy, start, turns, models = {}] of [
   [
     'still returns after a pinned turn',
     'classic',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus'], 'pin', 'sonnet@xhigh', 'pinned'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
     ],
   ],
   [
     'moves once per turn start while a provider flaps',
     'episode',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
     ],
   ],
   [
     'lowers the effort of a model it is already back on only through the gates',
     'episode',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-      [['sonnet'], 'medium', 'opus@xhigh', 'forced'],
-      [['sonnet'], 'medium', 'opus@xhigh', 'dwell-held'],
+      [['sonnet'], 'medium', 'opus@high', 'forced'],
+      [['sonnet'], 'medium', 'opus@high', 'dwell-held'],
     ],
   ],
 ])

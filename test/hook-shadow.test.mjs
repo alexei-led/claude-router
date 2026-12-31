@@ -46,8 +46,8 @@ test('a held downgrade would serve the incumbent, with the reason auto holds it'
   assert.equal(row.reason, 'downgrade-held', 'the table holds its own downgrade');
   assert.equal(row.route, first.route);
   assert.equal(row.alt.move, 'dwell-held');
-  assert.equal(row.alt.serve, 'opus@xhigh');
-  assert.equal(row.route, 'claude-opus-5-6@xhigh');
+  assert.equal(row.alt.serve, 'opus@high');
+  assert.equal(row.route, 'claude-opus-5-6@high');
   assert.notEqual(row.alt.serve, row.alt.route, 'the ungated target differs from what auto would serve');
 });
 

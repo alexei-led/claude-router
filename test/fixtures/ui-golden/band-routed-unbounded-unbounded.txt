@@ -47,7 +47,7 @@ Box flexDirection="column" key="router-band"
       Button key="band-pin-medium" label="▂▄▆ Opus·medium"
       Text
         " "
-      Button key="band-pin-high" label="▂▄▆█ Opus·xhigh"
+      Button key="band-pin-high" label="▂▄▆█ Opus·high"
       Text
         "  "
       Button key="band-manual" label="Turn off"

@@ -609,7 +609,7 @@ test('a held model’s cells in the grid get ↷, those that only run the tier�
   const row = lines.find((line) => line.startsWith('every turn')) ?? '';
   assert.deepEqual(
     row.split(/\s{2,}/).filter((cell) => cell.endsWith('↷')),
-    ['opus·medium↷', 'opus·xhigh↷'],
+    ['opus·medium↷', 'opus·high↷'],
   );
   assert.ok(lines.some((line) => line.includes('↷ held out now')));
   const calm = screen(routesTab(CHAINED, null, {}, quiet, { columns: 100, now: ROUTES_NOW }));

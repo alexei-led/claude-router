@@ -272,7 +272,8 @@ test('an episode return never goes to another account near its limit', () => {
   );
 });
 
-test('only pressure on the running account stops the effort step', () => {
+// The target Opus runs at whichever effort the ratings reach first.
+const stepReason = (capability, planPressure) => {
   const cfg = loadConfig({
     userFile: {
       routingEngine: 'auto',
@@ -281,37 +282,46 @@ test('only pressure on the running account stops the effort step', () => {
         haiku: { capability: {} },
         fable: { capability: {} },
         sonnet: { capability: { low: 1, high: 2, xhigh: 2.5 } },
-        opus: { capability: { xhigh: 3 } },
+        opus: { capability },
       },
       policy: { upgradeVotes: 1 },
       cache: { mode: 'disabled' },
     },
   });
   const loop = reply(cfg, { requests: 0, models: {}, resolutions: {} }, home, 'startup', 1);
-  const reason = (planPressure) =>
-    proposeAutoRoute({
-      config: cfg,
-      incumbent: home,
-      now: T0 + 100,
-      mode: 'balanced',
-      activity: 'code',
-      advice: {
-        ...advice('high', { high: 1 }),
-        activity: { choice: 'code', probabilities: { code: 1 } },
-        phase: { choice: 'produce', probabilities: { produce: 1 } },
-      },
-      state: { ...initialAutoState({ demand: 1 }), turn: 3 },
-      contextKnown: true,
-      loop,
-      facts: {
-        ...loop,
-        historyMeasured: true,
-        contextTokens: 1000,
-        dwellAllowed: true,
-        downAllowed: true,
-        planPressure,
-      },
-    }).move.reason;
+  return proposeAutoRoute({
+    config: cfg,
+    incumbent: home,
+    now: T0 + 100,
+    mode: 'balanced',
+    activity: 'code',
+    advice: {
+      ...advice('high', { high: 1 }),
+      activity: { choice: 'code', probabilities: { code: 1 } },
+      phase: { choice: 'produce', probabilities: { produce: 1 } },
+    },
+    state: { ...initialAutoState({ demand: 1 }), turn: 3 },
+    contextKnown: true,
+    loop,
+    facts: {
+      ...loop,
+      historyMeasured: true,
+      contextTokens: 1000,
+      dwellAllowed: true,
+      downAllowed: true,
+      planPressure,
+    },
+  }).move.reason;
+};
+
+test('the effort step comes before Opus at high as well as at xhigh', () => {
+  assert.equal(stepReason({ high: 3 }, false), 'effort-step');
+  assert.equal(stepReason({ xhigh: 3 }, false), 'effort-step');
+  assert.notEqual(stepReason({ medium: 3 }, false), 'effort-step');
+});
+
+test('only pressure on the running account stops the effort step', () => {
+  const reason = (planPressure) => stepReason({ xhigh: 3 }, planPressure);
   assert.equal(reason(false), 'effort-step');
   assert.equal(reason(['codex-work']), 'effort-step');
   assert.notEqual(reason(['plan']), 'effort-step');

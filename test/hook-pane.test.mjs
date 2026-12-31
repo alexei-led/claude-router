@@ -411,7 +411,7 @@ test('a switch clears the previous classifier readings, so no label claims them'
       const pin = controls(pane).find((c) => c.key === 'pin');
       assert.deepEqual(
         pin.options.map((o) => o.label),
-        ['Pin to a tier', '▂ Haiku·medium —', '▂▄ Haiku·high —', '▂▄▆ Opus·medium —', '▶ ▂▄▆█ Opus·xhigh —'],
+        ['Pin to a tier', '▂ Haiku·medium —', '▂▄ Haiku·high —', '▂▄▆ Opus·medium —', '▶ ▂▄▆█ Opus·high —'],
       );
     },
   ));

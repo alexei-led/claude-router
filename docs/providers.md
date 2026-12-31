@@ -64,7 +64,7 @@ Every built-in profile starts at tier `low`. Each cell is `model alias · effort
 
 | Profile | `micro` | `low` | `medium` | `high` | Subagents: light, standard, heavy |
 | --- | --- | --- | --- | --- | --- |
-| Anthropic | haiku · medium | haiku · high | opus · medium | opus · xhigh | haiku, sonnet, opus |
+| Anthropic | haiku · medium | haiku · high | opus · medium | opus · high | haiku, sonnet, opus |
 | DeepSeek | flash · low | flash · high | flash · high | flash · max | flash, flash, flash |
 | z.ai | flash · low | flash · high | glm · high | glm · max | flash, glm, glm |
 | MiniMax | flash · low | flash · medium | flash · high | flash · max | flash, flash, flash |

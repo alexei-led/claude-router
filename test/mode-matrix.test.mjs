@@ -34,7 +34,7 @@ const GOLDEN = {
       [REST, ['haiku/high', 'opus/medium', 'opus/high']],
       [['ops'], ['haiku/medium', 'haiku/high', 'haiku/xhigh']],
     ],
-    high: [[EVERY, ['opus/high', 'opus/xhigh', 'opus/xhigh']]],
+    high: [[EVERY, ['opus/medium', 'opus/high', 'opus/xhigh']]],
     // `uncertain` keeps the incumbent tier: a fresh session's is the baseline, low.
     uncertain: [
       [ENGINEERING, ['haiku/high', 'sonnet/high', 'sonnet/xhigh']],
@@ -44,22 +44,16 @@ const GOLDEN = {
       ],
     ],
   },
-  'opus-high': {
-    high: [
-      [
-        [...ENGINEERING, ...REST],
-        ['opus/medium', 'opus/high', 'opus/xhigh'],
-      ],
-      [['ops'], ['opus/medium', 'opus/high', 'opus/xhigh']],
-    ],
+  'opus-xhigh': {
+    high: [[EVERY, ['opus/high', 'opus/xhigh', 'opus/xhigh']]],
   },
 };
 // Cells (of 40) where each mode routes differently from balanced: cost in every one but micro's 8; quality also not at
-// `high` on the built-in routes, which already run xhigh.
-const DIFFERING = { defaults: { cost: 32, quality: 16 }, 'opus-high': { cost: 32, quality: 24 } };
+// `high` where the route already runs xhigh.
+const DIFFERING = { defaults: { cost: 32, quality: 24 }, 'opus-xhigh': { cost: 32, quality: 16 } };
 // A session already on a routed model: Opus runs medium in both profiles, and the cost table runs it only at high.
 const OPUS = 'claude-opus-5-6';
-const DIFFERING_ON_OPUS = { defaults: { cost: 32, quality: 20 }, 'opus-high': { cost: 32, quality: 28 } };
+const DIFFERING_ON_OPUS = { defaults: { cost: 32, quality: 28 }, 'opus-xhigh': { cost: 32, quality: 20 } };
 
 const pairOf = (d) => `${d.route.model}/${d.route.effort}`;
 const goldenOf = (profile) => ({ ...GOLDEN.defaults, ...GOLDEN[profile] });

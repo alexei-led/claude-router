@@ -131,7 +131,7 @@ test('a pinned turn asks nothing, so it neither counts toward the outage nor end
 test('a keyword still moves the route during an outage', async (t) => {
   const { h, cheap } = await routedDown(t);
   await outage(t, h, cheap);
-  assert.equal(await turn(h, 'kw', { text: 'maxthink find the race' }), `${OPUS}@xhigh`);
+  assert.equal(await turn(h, 'kw', { text: 'maxthink find the race' }), `${OPUS}@high`);
   assert.equal(h.loop().decision.reason, 'maxthink');
 });
 
