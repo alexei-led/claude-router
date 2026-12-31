@@ -1192,9 +1192,25 @@ test('auto sends the plan-equivalent strongest fallback when its incumbent is un
 
 // A `models` section copied from the defaults carries their `capability`, which turns the other ratings off. A lone
 // `capability: {}` is how a person turns them off, so it is not warned about.
+// The Opus map is the one the defaults had before `high` was rated.
+const FORMER = { opus: { id: 'claude-opus-5-6', capability: { medium: 2, xhigh: 3 } } };
 const COPIED = { sonnet: { id: 'claude-sonnet-5-6', contextWindow: 1_000_000, capability: {} } };
-for (const [name, config, commands, expected] of [
+for (const [name, config, commands, expected, alias = 'sonnet'] of [
   ['a copied capability is named with its file', { routingEngine: 'auto', autoPolicy: 'episode' }, [], 1],
+  ...['classic', 'episode'].map((autoPolicy) => [
+    `a copy of the former defaults is named (${autoPolicy})`,
+    { routingEngine: 'auto', autoPolicy, models: FORMER },
+    [],
+    1,
+    'opus',
+  ]),
+  [
+    'a lone former map is the person’s own',
+    { routingEngine: 'auto', models: { opus: { capability: { medium: 2, xhigh: 3 } } } },
+    [],
+    0,
+    'opus',
+  ],
   ['the table engine reads none', { routingEngine: 'table' }, [], 0],
   ['a switch to auto in the session names it', {}, ['engine auto'], 1],
   [
@@ -1209,8 +1225,7 @@ for (const [name, config, commands, expected] of [
     h.files.set(CONFIG, JSON.stringify({ models: COPIED, ...config }));
     await h.event('session.start', { cwd: '/fixture', isInteractive: true, surface: 'terminal' });
     for (const args of commands) await h.event('command.run', { command: 'router', args });
-    const notice =
-      'router.json: models.sonnet.capability repeats the built-in value and turns other ratings off. Delete the key unless you mean that.';
+    const notice = `router.json: models.${alias}.capability repeats a built-in value and turns other ratings off. Delete the key unless you mean that.`;
     const shown = () => h.toasts.filter((text) => text === notice).length;
     assert.equal(shown(), expected);
     await h.event('session.attach', { surface: 'desktop' });
