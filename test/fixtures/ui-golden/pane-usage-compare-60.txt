@@ -62,7 +62,7 @@ Box flexDirection="column"
   Box flexWrap="wrap"
     Text dimColor=true
       "this session · your model "
-    Text color="#e0708a" weight="semibold"
+    Text color="#d7af5f" weight="semibold"
       "Opus 5.6 · xhigh"
   Button dimColor=true key="delete-history" label="Delete history"
   Text

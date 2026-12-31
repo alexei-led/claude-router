@@ -206,7 +206,13 @@ test('activity routing off sends the 1.5 request bodies byte for byte', () => {
       JSON.stringify(
         buildRequest(
           loadConfig({
-            userFile: { classifier, activityRouting: 'off', classifiers: { jev: { model: 'jev-1.13.0' } } },
+            // The bodies were recorded with this high route.
+            userFile: {
+              classifier,
+              activityRouting: 'off',
+              routes: { high: { model: 'opus', effort: 'xhigh' } },
+              classifiers: { jev: { model: 'jev-1.13.0' } },
+            },
           }),
           offRequests.prompt,
           offRequests.turns,

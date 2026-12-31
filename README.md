@@ -39,7 +39,7 @@ flowchart LR
 | `micro`  | Haiku 5.5 · medium |                                                   |
 | `low`    | Haiku 5.5 · high   | Code, debug, plan and review: Sonnet 5.6 · high   |
 | `medium` | Opus 5.6 · medium  | Ops, such as running commands: Haiku 5.5 · high   |
-| `high`   | Opus 5.6 · xhigh   |                                                   |
+| `high`   | Opus 5.6 · high    |                                                   |
 
 You can [change every route](docs/user-guide.md#edit-routes-and-policy). [How routing works](docs/routing.md) explains the choices.
 

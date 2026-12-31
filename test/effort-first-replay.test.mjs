@@ -117,7 +117,7 @@ test('integrated candidate keeps the current model where classic Auto switches f
   const candidate = replayEffortFirst(record, evidence(record));
   assert.equal(candidate.status, 'ok');
   assert.deepEqual(classic[1].pair, { model: 'claude-haiku-5-5', effort: 'high' });
-  assert.deepEqual(candidate.rows[1].pair, { model: 'claude-opus-5-6', effort: 'xhigh' });
+  assert.deepEqual(candidate.rows[1].pair, { model: 'claude-opus-5-6', effort: 'high' });
 });
 
 test('candidate continuation uses its own 5.x first effort when Table started on a non-message model', async () => {

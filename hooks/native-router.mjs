@@ -7943,7 +7943,7 @@ function noticeCopiedCapability($, router) {
   if (!aliases.length) return;
   router.copiedNoticed = true;
   $.ui.toast(
-    `${providerFile(config.provider)}: ${aliases.map((alias) => `models.${alias}.capability`).join(', ')} repeats the built-in value and turns other ratings off. Delete the key unless you mean that.`,
+    `${providerFile(config.provider)}: ${aliases.map((alias) => `models.${alias}.capability`).join(', ')} repeats a built-in value and turns other ratings off. Delete the key unless you mean that.`,
   );
 }
 

@@ -152,7 +152,7 @@ A **route** is a model alias and an effort. Each tier has one:
 | `micro` | `haiku` | `medium` |
 | `low` | `haiku` | `high` |
 | `medium` | `opus` | `medium` |
-| `high` | `opus` | `xhigh` |
+| `high` | `opus` | `high` |
 
 `baselineTier` (`low`) is the tier a session starts from when no route runs its model. [Why these defaults](routing.md#why-these-defaults) gives the reasons.
 
@@ -248,7 +248,7 @@ The numbers show the shape. They are not ratings.
 
 - `default` covers the activities you leave out. An effort you leave out is unknown, not 0.
 - Your map replaces all other ratings for that model, so list every effort you want rated. `{}` clears them.
-- A `models` section copied from the built-in defaults carries their `capability`, and that counts as your map. When an entry that also repeats the built-in `id` or `contextWindow` turns other ratings off, `auto` and `shadow` say so once per session and name the file and key. Delete the key unless you mean it. A `capability` on its own draws no warning.
+- A `models` section copied from the built-in defaults, current or from an earlier release, carries their `capability`, and that counts as your map. When an entry that also repeats the built-in `id` or `contextWindow` turns other ratings off, `auto` and `shadow` say so once per session and name the file and key. Delete the key unless you mean it. A `capability` on its own draws no warning.
 - For a model with `efforts: []`, use the single key `default`.
 - A rating for an effort the model does not list makes the file invalid.
 
@@ -372,7 +372,7 @@ With `auto`, the classifier's tier becomes a **demand** from 0 to 3. `mode` sele
 | --- | --- | --- | --- |
 | Required capability | Demand minus 0.5 | Demand | Demand plus 0.5 |
 | Plan and credits both qualify | Plan | Plan, with two exceptions | Plan |
-| Seeks more than required | No | No | Another 0.5, at demand 2 or above |
+| Seeks more than required | No | No | Another 0.5, at demand 2 or above. At requirement 3, [one effort step](auto-engine.md#quality-at-the-top-of-the-scale) |
 | Final choice with `classic` | Lowest estimate | Lowest estimate | Lowest estimate |
 
 `balanced` prefers credits in two cases:
@@ -388,7 +388,7 @@ No mode is a spending limit. Requirements stay within 0 to 3. A tier pin sets th
 | --- | --- | --- | --- |
 | `costDiscount` | 0, 0.5, 1 | 0.5 | How far below demand `cost` can go |
 | `balancedCreditGap` | 0.5, 1, 1.5 | 1 | The gain that justifies credits. At 1.5, gain alone never does |
-| `qualityHeadroom` | 0, 0.5 | 0.5 | Extra capability `quality` seeks |
+| `qualityHeadroom` | 0, 0.5 | 0.5 | Extra capability `quality` seeks. 0 also turns off its effort step |
 
 ```json
 {
@@ -423,7 +423,7 @@ With `auto`:
 | --- | --- | --- |
 | `cost` picks routes below the demand | `costDiscount` to 0 | Higher cost |
 | `balanced` uses credits for a small gain (`credit-gap`) | `balancedCreditGap` to 1.5 | Weaker routes on hard work. Plan pressure can still use credits |
-| `quality` costs too much | `qualityHeadroom` to 0 | Less capability on hard work |
+| `quality` costs too much | `qualityHeadroom` to 0 | Less capability or effort on hard work |
 | A model runs that you want to save | `autoUse` | Fewer candidates, or a stopped turn |
 
 With any engine:

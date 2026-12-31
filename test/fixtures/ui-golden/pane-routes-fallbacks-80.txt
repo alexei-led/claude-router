@@ -81,7 +81,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=16
       Button key="cell-tier-medium" label=" opus·medium↷" plain=true
     Box flexShrink=0 width=16
-      Button key="cell-tier-high" label=" opus·xhigh↷" plain=true
+      Button key="cell-tier-high" label=" opus·high↷" plain=true
   Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true

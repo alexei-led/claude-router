@@ -294,7 +294,7 @@ test('the activity decision: (route now, tier advice, activity advice, cache, co
     [
       'escalation keeps the activity and skips a tier whose route is not stronger',
       { activity: 'docs', choice: 'micro', label: labelOf('docs'), failure: { signature: 'boom' } },
-      ['high', 'docs', 'escalation', OPUS, 'xhigh'],
+      ['high', 'docs', 'escalation', OPUS, 'high'],
     ],
     [
       'escalation without an activity is one tier up',
@@ -369,7 +369,7 @@ test('the activity decision: (route now, tier advice, activity advice, cache, co
     [
       'uncertain leaves a session-effort override for the base route',
       { config: planSession, tier: 'high', activity: 'plan', label: labelOf('uncertain') },
-      ['high', null, 'activity-up', OPUS, 'xhigh'],
+      ['high', null, 'activity-up', OPUS, 'high'],
     ],
     [
       'uncertain leaves an override the router cannot order',
@@ -492,8 +492,8 @@ test('a decision says whether a failure asked for an escalation, also when the c
 test('with the shipped matrix, a failing ops turn at low or medium escalates to the high route', () => {
   const shipped = loadConfig();
   for (const [tier, activity, expected] of [
-    ['low', 'ops', ['high', 'ops', 'escalation', OPUS, 'xhigh']],
-    ['medium', 'ops', ['high', 'ops', 'escalation', OPUS, 'xhigh']],
+    ['low', 'ops', ['high', 'ops', 'escalation', OPUS, 'high']],
+    ['medium', 'ops', ['high', 'ops', 'escalation', OPUS, 'high']],
     ['low', 'code', ['medium', 'code', 'escalation', OPUS, 'medium']],
   ]) {
     const { decision: d } = turn({

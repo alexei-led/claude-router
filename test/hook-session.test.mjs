@@ -62,10 +62,10 @@ test('a pin pressed again while a pinned turn chooses serves the next turn', asy
 test('only a provider that gives each effort its own cache splits the observed cache by effort', () =>
   eachRow(
     [
-      ['CLAUDE_CODE_USE_BEDROCK', '1', 'claude-opus-5-6@xhigh'],
-      ['CLAUDE_CODE_USE_VERTEX', 'true', 'claude-opus-5-6@xhigh'],
-      ['CLAUDE_CODE_USE_FOUNDRY', '1', 'claude-opus-5-6@xhigh'],
-      ['CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1', 'claude-opus-5-6@xhigh'],
+      ['CLAUDE_CODE_USE_BEDROCK', '1', 'claude-opus-5-6@high'],
+      ['CLAUDE_CODE_USE_VERTEX', 'true', 'claude-opus-5-6@high'],
+      ['CLAUDE_CODE_USE_FOUNDRY', '1', 'claude-opus-5-6@high'],
+      ['CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', '1', 'claude-opus-5-6@high'],
       ['ANTHROPIC_BASE_URL', 'https://gateway.example', 'claude-opus-5-6'],
     ],
     ([name]) => name,
@@ -88,7 +88,7 @@ test('a failed routed request leaves an engine-selected fallback untouched', asy
   assert.deepEqual(
     h.requests.map((r) => [r.model, r.effort]),
     [
-      ['claude-opus-5-6', 'xhigh'],
+      ['claude-opus-5-6', 'high'],
       [step.model, 'low'],
     ],
   );
@@ -606,7 +606,7 @@ test('a transcript that cannot be read passes the first step through, and the ne
   await drain(h.step(opus));
   h.messages(async () => [user('One edit.')]);
   await drain(h.step({ ...opus, index: 1 }));
-  assert.deepEqual(sentModels(h), ['claude-opus-5-6@medium', 'claude-opus-5-6@xhigh']);
+  assert.deepEqual(sentModels(h), ['claude-opus-5-6@medium', 'claude-opus-5-6@high']);
 });
 
 test('a decision that throws passes its step through and is made again at the next step', async () => {
@@ -621,7 +621,7 @@ test('a decision that throws passes its step through and is made again at the ne
   await drain(h.step(opus));
   h.$.state.set = set;
   await drain(h.step({ ...opus, index: 1 }));
-  assert.deepEqual(sentModels(h), ['claude-opus-5-6@medium', 'claude-opus-5-6@xhigh']);
+  assert.deepEqual(sentModels(h), ['claude-opus-5-6@medium', 'claude-opus-5-6@high']);
 });
 
 test('a shadow decision that throws passes its step through and leaves the trace incomplete', async () => {
@@ -680,7 +680,7 @@ test('a saved mode that cannot be read starts the session by the start rule and 
   await start(h);
   assert.equal(h.view().mode, 'auto');
   await drain(h.step(opus));
-  assert.deepEqual(sentModels(h), ['claude-opus-5-6@xhigh']);
+  assert.deepEqual(sentModels(h), ['claude-opus-5-6@high']);
   assert.equal(Map.prototype.get.call(h.preferences, 'mode:s1'), 'manual');
 });
 

@@ -48,7 +48,7 @@ test('the hook seeds a configured model from a valid private overlay', async () 
 
 test('an absent overlay leaves the configured capability as it was', async () => {
   const record = await turn(fixture(undefined));
-  assert.equal(record.events[0].config.models.opus.capability.high, undefined);
+  assert.equal(record.events[0].config.models.opus.capability.high, 3);
   assert.equal(record.events[0].config.models.opus.capability.medium, 2);
 });
 
@@ -95,7 +95,7 @@ test('a malformed overlay never fails a session or a turn', async () => {
     const record = await turn(h);
     assert.ok(record, text);
     assert.equal(h.requests.length, 1, text);
-    assert.equal(record.events[0].config.models.opus.capability.high, undefined, text);
+    assert.equal(record.events[0].config.models.opus.capability.high, 3, text);
   }
 });
 

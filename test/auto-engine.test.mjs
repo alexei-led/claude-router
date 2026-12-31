@@ -677,21 +677,22 @@ test('balanced builtin targets follow seeded base routes without inferring other
   const candidates = assessCandidates({ config: cfg, incumbent: route('sonnet', 'low'), facts: facts(), now: T0 });
   const candidate = (model, effort) => candidates.find((c) => c.route.model === model && c.route.effort === effort);
   assert.equal(candidate('haiku', 'low').capability, null);
-  assert.equal(candidate('opus', 'high').capability, null);
+  assert.equal(candidate('opus', 'low').capability, null);
   assert.deepEqual(candidate('haiku', 'medium').estimate, candidate('haiku', 'high').estimate);
-  assert.deepEqual(candidate('opus', 'medium').estimate, candidate('opus', 'xhigh').estimate);
+  assert.deepEqual(candidate('opus', 'medium').estimate, candidate('opus', 'high').estimate);
   assert.ok(candidate('haiku', 'medium').estimate.maxUsd < candidate('opus', 'medium').estimate.maxUsd);
   for (const [demand, expected] of [
     [0, route('haiku', 'medium')],
     [1, route('haiku', 'high')],
     [2, route('opus', 'medium')],
-    [3, route('opus', 'xhigh')],
+    [3, route('opus', 'high')],
   ]) {
     const target = selectTarget({ candidates, demand });
     assert.equal(target.outcome, 'meets-demand');
     assert.deepEqual(target.route, expected);
     assert.equal(target.capability, demand);
   }
+  assert.deepEqual(selectTarget({ candidates, demand: 3, mode: 'quality' }).route, route('opus', 'xhigh'));
 });
 
 test('target outcome precedence and unknowns, including level zero and empty maps', () => {
@@ -2161,10 +2162,10 @@ for (const [name, models, held, expected] of [
 // Adequate and dearer than Opus, so that only the return moves back from it.
 const RATED_STAND_IN = { sonnet: { capability: { xhigh: 3 }, input: 20, output: 100, cacheRead: 2 } };
 const rated = [
-  [[], 'high', 'opus@xhigh', 'same-route'],
+  [[], 'high', 'opus@high', 'same-route'],
   [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-  [[], 'high', 'opus@xhigh', 'reentry'],
-  [[], 'high', 'opus@xhigh', 'same-route'],
+  [[], 'high', 'opus@high', 'reentry'],
+  [[], 'high', 'opus@high', 'same-route'],
 ];
 const easy = [
   [[], 'low', 'haiku@high', 'same-route'],
@@ -2173,25 +2174,25 @@ const easy = [
   [[], 'low', 'haiku@high', 'same-route'],
 ];
 for (const [name, autoPolicy, start, turns, models = {}] of [
-  ['leaves a rated stand-in (classic)', 'classic', 'opus@xhigh', rated, RATED_STAND_IN],
-  ['leaves a rated stand-in (episode)', 'episode', 'opus@xhigh', rated, RATED_STAND_IN],
+  ['leaves a rated stand-in (classic)', 'classic', 'opus@high', rated, RATED_STAND_IN],
+  ['leaves a rated stand-in (episode)', 'episode', 'opus@high', rated, RATED_STAND_IN],
   ['returns an easy task to Haiku (classic)', 'classic', 'haiku@high', easy],
   ['returns an easy task to Haiku (episode)', 'episode', 'haiku@high', easy],
   [
     'returns to each of two models as its hold ends',
     'classic',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus', 'sonnet'], 'high', 'haiku@high', 'forced'],
       [['opus'], 'high', 'sonnet@xhigh', 'reentry'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
     ],
   ],
   [
     'does not return to a model the session then left by itself',
     'classic',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus'], 'low', 'sonnet@xhigh', 'same-route'],
@@ -2203,32 +2204,32 @@ for (const [name, autoPolicy, start, turns, models = {}] of [
   [
     'still returns after a pinned turn',
     'classic',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
       [['opus'], 'pin', 'sonnet@xhigh', 'pinned'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
     ],
   ],
   [
     'moves once per turn start while a provider flaps',
     'episode',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-      [[], 'high', 'opus@xhigh', 'reentry'],
+      [[], 'high', 'opus@high', 'reentry'],
     ],
   ],
   [
     'lowers the effort of a model it is already back on only through the gates',
     'episode',
-    'opus@xhigh',
+    'opus@high',
     [
       [['opus'], 'high', 'sonnet@xhigh', 'forced'],
-      [['sonnet'], 'medium', 'opus@xhigh', 'forced'],
-      [['sonnet'], 'medium', 'opus@xhigh', 'dwell-held'],
+      [['sonnet'], 'medium', 'opus@high', 'forced'],
+      [['sonnet'], 'medium', 'opus@high', 'dwell-held'],
     ],
   ],
 ])
@@ -2366,4 +2367,151 @@ test('a turn that restarts on an expired cache moves only at equal capability, a
     facts: facts({ downAllowed: false, editsOpen: false, models: expired, planPressure: ['plan'] }),
   });
   assert.deepEqual([pressed.target.route.model, pressed.move.reason], ['b', 'downgrade-held']);
+});
+
+// The ratings stop at 3, so at demand 3 quality takes one more effort step instead of a higher rating.
+const EFFORT_POLICIES = ['classic', 'effort-first', 'goal-first', 'session', 'episode'];
+const topConfig = (extra = {}) => {
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const cfg = config(
+    {
+      terra: model(null, 1, { efforts, capability: { high: 2, xhigh: 2.5 } }),
+      sol: model(null, 2, { efforts, capability: { low: 2.5, medium: 3, high: 3, xhigh: 3, max: 3 } }),
+    },
+    { routingEngine: 'auto', ...extra },
+  );
+  for (const spec of Object.values(cfg.models)) spec.outputScale = { low: 1, medium: 2, high: 3, xhigh: 4, max: 9 };
+  return cfg;
+};
+const topRun = (extra = {}) =>
+  run({
+    config: topConfig(),
+    mode: 'quality',
+    incumbent: route('terra', 'xhigh'),
+    state: initialAutoState({ demand: 3, routedDemand: 2 }),
+    advice: advice('high', { high: 1 }),
+    facts: facts({ lastRequest: { model: 'terra', effort: 'xhigh', tokens: 1000, outputTokens: 1000 } }),
+    ...extra,
+  });
+
+test('at the top demand cost, balanced and quality serve three different routes under every Auto policy', () => {
+  for (const autoPolicy of EFFORT_POLICIES)
+    for (const [mode, expected] of [
+      ['cost', route('terra', 'xhigh')],
+      ['balanced', route('sol', 'medium')],
+      ['quality', route('sol', 'high')],
+    ]) {
+      const result = topRun({ config: topConfig({ autoPolicy }), mode });
+      assert.deepEqual(result.move.route, expected, `${autoPolicy} ${mode}`);
+    }
+});
+
+test('the quality step settles: it never climbs further and a bounded step does not lower it', () => {
+  for (const autoPolicy of EFFORT_POLICIES)
+    for (const effortScope of ['shared', 'separate']) {
+      const cfg = topConfig({ autoPolicy });
+      cfg.cache = { ...cfg.cache, mode: 'explicit', effortScope };
+      let [state, incumbent] = [initialAutoState({ demand: 3, routedDemand: 2 }), route('terra', 'xhigh')];
+      for (let turn = 0; turn < 8; turn += 1) {
+        const result = topRun({ config: cfg, state, incumbent, boundedExecute: turn % 2 === 1 });
+        assert.deepEqual(result.move.route, route('sol', 'high'), `${autoPolicy} ${effortScope} turn ${turn}`);
+        [state, incumbent] = [result.state, result.move.route];
+      }
+    }
+});
+
+test('quality raises an adequate route that already runs, behind the gates of a preference', () => {
+  for (const autoPolicy of EFFORT_POLICIES) {
+    const settled = (extra = {}, given = {}) =>
+      topRun({
+        config: topConfig({ autoPolicy }),
+        incumbent: route('sol', 'medium'),
+        state: { ...initialAutoState({ demand: 3 }), ...extra },
+        ...given,
+      }).move;
+    const last = { lastRequest: { model: 'sol', effort: 'medium', tokens: 1000, outputTokens: 1000 } };
+    for (const [name, move, expected, reason] of [
+      ['open', settled(), 'high', 'quality-headroom'],
+      ['first turn', settled({}, { startup: true }), 'high', 'startup'],
+      ['mode', settled({}, { changeCause: 'mode', facts: facts({ dwellAllowed: false }) }), 'high', 'explicit-up'],
+      ['dwell', settled({}, { facts: facts({ ...last, dwellAllowed: false }) }), 'medium', 'dwell-held'],
+      ['hold', settled({ turn: 1, holdUntilTurn: 9 }), 'medium', 'hold'],
+      ['pin', settled({}, { pin: 'high' }), 'medium', 'pinned'],
+    ])
+      assert.deepEqual([move.route.effort, move.reason], [expected, reason], `${autoPolicy} ${name}`);
+  }
+});
+
+test('the quality step takes only an adequate effort that Router may pick, and stays off when tuned off', () => {
+  const pressure = facts({ planPressure: ['plan'] });
+  for (const [name, change, extra, expected] of [
+    ['headroom off', (cfg) => (cfg.autoTuning = { ...cfg.autoTuning, qualityHeadroom: 0 }), {}, 'medium'],
+    ['next effort unrated', (cfg) => delete cfg.models.sol.capability.high, {}, 'medium'],
+    ['next effort weaker', (cfg) => (cfg.models.sol.capability.high = 2.5), {}, 'medium'],
+    ['next effort not offered', (cfg) => (cfg.models.sol.efforts = ['low', 'medium', 'xhigh']), {}, 'xhigh'],
+    ['max', (cfg) => (cfg.models.sol.capability = { xhigh: 3, max: 3 }), {}, 'xhigh'],
+    ['plan near its limit', () => {}, { facts: pressure }, 'medium'],
+  ]) {
+    const cfg = topConfig();
+    change(cfg);
+    assert.equal(topRun({ config: cfg, ...extra }).target.route.effort, expected, name);
+  }
+});
+
+test('the quality step still leaves a plan account near its limit', () => {
+  const cfg = topConfig();
+  cfg.models.other = { ...cfg.models.sol, id: 'fixture-other', account: 'other' };
+  const { target, move } = topRun({
+    config: cfg,
+    incumbent: route('other', 'high'),
+    state: initialAutoState({ demand: 3 }),
+    facts: facts({
+      planPressure: ['other'],
+      lastRequest: { model: 'other', effort: 'high', tokens: 1000, outputTokens: 1000 },
+    }),
+  });
+  assert.deepEqual([target.route, move.move, move.reason], [route('sol', 'high'), true, 'plan-pressure']);
+});
+
+test('the quality step respects the cash cap of the higher effort', () => {
+  const candidates = assessCandidates({
+    config: topConfig(),
+    incumbent: route('sol', 'medium'),
+    facts: facts(),
+    now: T0,
+  });
+  const high = candidates.find((c) => c.route.model === 'sol' && c.route.effort === 'high');
+  Object.assign(high, { eligible: false, reasons: ['cash-cap'] });
+  assert.equal(selectTarget({ candidates, demand: 3, mode: 'quality' }).route.effort, 'medium');
+});
+
+test('only a demand that is itself at the top gets the quality step, not a discounted one', () => {
+  for (const autoPolicy of EFFORT_POLICIES) {
+    const at = (boundedExecute) =>
+      topRun({ config: topConfig({ autoPolicy }), boundedExecute, state: initialAutoState({ demand: 3 }) }).target;
+    assert.deepEqual([at(false).route, at(false).requirement], [route('sol', 'high'), 3], autoPolicy);
+    assert.deepEqual([at(true).route, at(true).requirement], [route('sol', 'medium'), 3], `${autoPolicy} bounded`);
+  }
+});
+
+test('a route the person wrote on max or Fable does not open them to the quality step', () => {
+  const step = (id, capability, written) => {
+    const cfg = topConfig({ provider: 'openai' });
+    cfg.models = { sol: { ...cfg.models.sol, id, efforts: Object.keys(capability), capability } };
+    // Another tier runs the pair above the step, by the person's own choice.
+    cfg.routes = { ...cfg.routes, low: route('sol', written) };
+    const candidates = assessCandidates({
+      config: cfg,
+      incumbent: route('sol', Object.keys(capability)[0]),
+      facts: facts(),
+      now: T0,
+    });
+    assert.equal(candidates.find((c) => c.route.effort === written).max, undefined, `${id}: written by the person`);
+    return selectTarget({ candidates, demand: 3, mode: 'quality' }).route.effort;
+  };
+  const top = { xhigh: 3, max: 3 };
+  for (const id of ['claude-opus-5-6', 'gpt-6.2-sol', 'mimo-v3']) assert.equal(step(id, top, 'max'), 'xhigh', id);
+  assert.equal(step('claude-fable-5-2', { medium: 3, high: 3 }, 'high'), 'medium', 'fable');
+  for (const id of ['glm-5.3', 'kimi-k3', 'deepseek-v4.1'])
+    assert.equal(step(id, { high: 3, max: 3 }, 'max'), 'max', id);
 });

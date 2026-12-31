@@ -77,8 +77,8 @@ test('an ordinary upgrade takes adequate effort on the current model and keeps i
     h.requests.map(({ model, effort }) => [model, effort]),
     [
       [opus, 'medium'],
-      [opus, 'xhigh'],
-      [opus, 'xhigh'],
+      [opus, 'high'],
+      [opus, 'high'],
     ],
   );
   assert.equal(calls.length, 2);

@@ -11,7 +11,7 @@ test('the built-in routes in every mode, tier and activity', () => {
   const config = loadConfig();
   const cases = [
     // [tier, activities, balanced, cost, quality]
-    ['high', [...PLAIN, ...ENGINEERING, 'ops'], r('opus', 'xhigh'), r('opus', 'high'), r('opus', 'xhigh')],
+    ['high', [...PLAIN, ...ENGINEERING, 'ops'], r('opus', 'high'), r('opus', 'medium'), r('opus', 'xhigh')],
     ['medium', PLAIN, r('opus', 'medium'), r('haiku', 'high'), r('opus', 'high')],
     ['medium', ENGINEERING, r('opus', 'medium'), r('sonnet', 'high'), r('opus', 'high')],
     ['medium', ['ops'], r('haiku', 'high'), r('haiku', 'medium'), r('haiku', 'xhigh')],
@@ -62,12 +62,12 @@ test('a session effort route has no effort lever: cost stays, quality takes the 
     userFile: { routes: { medium: { model: 'opus', effort: null }, low: { model: 'opus', effort: 'low' } } },
   });
   assert.deepEqual(modeRoute(sameModel, 'cost', 'medium'), r('opus', null));
-  assert.deepEqual(modeRoute(config, 'quality', 'medium'), r('opus', 'xhigh'));
+  assert.deepEqual(modeRoute(config, 'quality', 'medium'), r('opus', 'high'));
 });
 
 test('quality at max effort moves to the tier above, and high stays at the top', () => {
   const config = loadConfig({ userFile: { routes: { medium: { model: 'sonnet', effort: 'max' } } } });
-  assert.deepEqual(modeRoute(config, 'quality', 'medium'), r('opus', 'xhigh'));
+  assert.deepEqual(modeRoute(config, 'quality', 'medium'), r('opus', 'high'));
   const top = loadConfig({ userFile: { routes: { high: { model: 'opus', effort: 'max' } } } });
   assert.deepEqual(modeRoute(top, 'quality', 'high'), r('opus', 'max'));
   // A `max` route the person wrote on the tier above is theirs to run.
@@ -84,8 +84,8 @@ test('cost takes a cheaper model below only when it is cheaper per turn, keeps h
     [{ models: { haiku: { input: 4 } } }, 'medium', null, r('haiku', 'high')],
     [{ models: { haiku: { input: 1, cacheRead: 0.3 } } }, 'medium', null, r('opus', 'low')],
     [{ routes: { low: { model: 'opus', effort: 'high' } } }, 'medium', null, r('opus', 'low')],
-    [{ routes: { medium: { model: 'haiku', effort: 'high' } } }, 'high', null, r('opus', 'high')],
-    [{ routes: { medium: { model: 'haiku', effort: 'high' } } }, 'high', 'ops', r('opus', 'high')],
+    [{ routes: { medium: { model: 'haiku', effort: 'high' } } }, 'high', null, r('opus', 'medium')],
+    [{ routes: { medium: { model: 'haiku', effort: 'high' } } }, 'high', 'ops', r('opus', 'medium')],
     [{}, 'low', 'code', r('haiku', 'high')],
     [{ routes: { low: { model: 'opus', effort: 'high' } } }, 'low', 'code', r('sonnet', 'medium')],
   ];
@@ -108,7 +108,7 @@ test('applyMode builds the turn config from the configured routes and the mode p
   assert.equal(cost.policy.minDwellRequests, 4);
   assert.equal(cost.policy.upgradeSlope, config.policy.upgradeSlope);
   assert.deepEqual(cost.routingMode, { mode: 'cost', source: 'profile' });
-  assert.deepEqual(config.routes.high, r('opus', 'xhigh'));
+  assert.deepEqual(config.routes.high, r('opus', 'high'));
   // Built from the configured routes every turn: applying again gives the same table, not a second step.
   assert.deepEqual(applyMode(config, { mode: 'cost', source: 'profile' }), cost);
   const balanced = applyMode(config, { mode: 'balanced', source: 'default' });

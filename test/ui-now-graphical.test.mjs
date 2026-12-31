@@ -56,13 +56,13 @@ test(`${surface}: each pin is its tier meter, a Button named by its route and it
       ['Tier: low', 'Haiku · high', 'secondary', '3%'],
       ['Tier: medium', 'Opus · medium', 'secondary', '7%'],
       // The tier that runs now says current before its support, with no dot.
-      ['Tier: high', 'Opus · xhigh', 'secondary', 'current · 88%'],
+      ['Tier: high', 'Opus · high', 'secondary', 'current · 88%'],
     ],
   );
   const words = texts(next);
   assert.ok(!words.some((t) => /[▂▄▆█●]/.test(t)), words.join(' | '));
   assert.ok(words.indexOf('Pin next turn to a tier') < words.indexOf('Haiku · medium'));
-  assert.ok(words.indexOf('Opus · xhigh') < words.indexOf('Other models: /model, with routing off'));
+  assert.ok(words.indexOf('Opus · high') < words.indexOf('Other models: /model, with routing off'));
 });
 
 test(`${surface}: a pin without a reading draws no percent and no dash`, () => {

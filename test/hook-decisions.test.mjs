@@ -205,7 +205,7 @@ test('each turn writes its decision rows and its end, with unpriced replies by c
   await h.event('turn.complete', { turnId: 't1' });
   const [start, end] = decisions(h).rows;
   assert.equal(start.kind, 'start');
-  assert.equal(start.route, 'claude-opus-5-6@xhigh');
+  assert.equal(start.route, 'claude-opus-5-6@high');
   assert.ok(start.reason === 'jump' && !('mass' in start) && !('bar' in start));
   assert.deepEqual(end, {
     at: end.at,
@@ -226,7 +226,7 @@ test('each turn writes its decision rows and its end, with unpriced replies by c
   const listed = await h.event('command.run', { command: 'router', args: 'decisions 5' });
   assert.match(
     listed.text,
-    /start {5}composer {2}asked high 95% {2}new task {2}-> high claude-opus-5-6@xhigh {2}\(jump\)/,
+    /start {5}composer {2}asked high 95% {2}new task {2}-> high claude-opus-5-6@high {2}\(jump\)/,
   );
   assert.match(listed.text, /end {7}tools check {2}1 request {2}0 priced {2}unpriced ttl 1$/);
 });

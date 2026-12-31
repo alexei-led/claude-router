@@ -305,7 +305,7 @@ test('inside a turn the classifier is asked again in the background and a clear 
   await start(h);
   await longTurn(h, model, 7);
   assert.equal(bodies.length, 2);
-  assert.deepEqual(reviewed(h).slice(4), ['claude-haiku-5-5@high', 'claude-opus-5-6@xhigh', 'claude-opus-5-6@xhigh']);
+  assert.deepEqual(reviewed(h).slice(4), ['claude-haiku-5-5@high', 'claude-opus-5-6@high', 'claude-opus-5-6@high']);
   assert.equal(h.loop().decision.reason, 'jump');
   assert.equal(h.toasts.length, 1);
   assert.equal(h.view().lastSwitch.to.model, 'claude-opus-5-6');
@@ -407,7 +407,7 @@ test('a step does not wait for the classifier review it starts', { timeout: 5_00
   release();
   await tick();
   await longTurn(h, model, 8, 7);
-  assert.equal(reviewed(h).at(-1), 'claude-opus-5-6@xhigh');
+  assert.equal(reviewed(h).at(-1), 'claude-opus-5-6@high');
 });
 
 test('with activity routing on, an ops turn moves from Sonnet to Haiku inside its tier and records it', async () => {

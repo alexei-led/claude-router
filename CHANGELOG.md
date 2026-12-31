@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.1 (2026-12-31)
+
+### Changes
+
+- With the Auto engine, `quality` now differs from `balanced` on the hardest turns. When a model's next effort is rated as high as its cheapest adequate one, `quality` runs that next effort. Before, both modes ran the same route there. The step never goes to `max` on a Claude or GPT model and never raises Fable, even if you wrote such a route. On GLM, Kimi, DeepSeek and MiniMax models `max` is the ordinary level after `high`, so the step can reach it. `autoTuning.qualityHeadroom: 0` turns it off.
+- On the built-in Claude routes, hard work now runs Opus 5.6 at `high`. It ran at `xhigh` before. `quality` still runs `xhigh`, and `cost` now runs `medium`. Auto follows the same change in `balanced`. In a small own test (four hard steps in one Go project, 12 runs per effort), Opus passed all runs at `high` for $0.35 each and 11 of 12 at `xhigh` for $0.50. To keep the old route, set `routes.high.effort` to `xhigh`. For Auto, set only `models.opus.capability` to `{ "medium": 2, "xhigh": 3 }`, without the model's `id` or `contextWindow`.
+- If your profile holds a copy of the built-in `opus` model from an earlier release, Auto stays on `xhigh` there. Router now names such a copy once per session. Delete its `capability` key to get the new ratings.
+
 ## 2.6.0 (2026-12-30)
 
 ### Changes

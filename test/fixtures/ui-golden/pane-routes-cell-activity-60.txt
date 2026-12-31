@@ -85,7 +85,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=11
       Button key="cell-tier-medium" label=" opus·med" plain=true
     Box flexShrink=0 width=11
-      Button key="cell-tier-high" label=" opus·xh" plain=true
+      Button key="cell-tier-high" label=" opus·high" plain=true
   Box flexWrap="wrap"
     Box flexShrink=0 width=13
       Text color="#d77757" italic=true
@@ -200,7 +200,7 @@ Box flexDirection="column"
     Box flexShrink=0 width=22
       Text
         ""
-    Button key="activity-tier-code-high" label="Use tier model: Opus 5.6 · xhigh"
+    Button key="activity-tier-code-high" label="Use tier model: Opus 5.6 · high"
   Text
     " "
   Text dimColor=true

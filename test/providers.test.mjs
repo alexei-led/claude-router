@@ -222,13 +222,13 @@ test('Anthropic seeds only inherited balanced base policy capabilities', () => {
     Object.fromEntries(Object.entries(config.models).map(([alias, model]) => [alias, model.capability])),
     {
       fable: {},
-      opus: { medium: 2, xhigh: 3 },
+      opus: { medium: 2, high: 3, xhigh: 3 },
       sonnet: {},
       haiku: { medium: 0, high: 1 },
     },
   );
   assert.deepEqual(config.routes, {
-    high: { model: 'opus', effort: 'xhigh' },
+    high: { model: 'opus', effort: 'high' },
     medium: { model: 'opus', effort: 'medium' },
     low: { model: 'haiku', effort: 'high' },
     micro: { model: 'haiku', effort: 'medium' },
@@ -242,7 +242,7 @@ test('Anthropic seeds only inherited balanced base policy capabilities', () => {
     const route = resolveRoute(config, tier);
     assert.equal(config.models[route.model].capability[route.effort], rank);
   }
-  assert.equal(config.models.opus.capability.high, undefined);
+  assert.equal(config.models.opus.capability.low, undefined);
   assert.equal(config.models.haiku.capability.low, undefined);
   for (const alias of ['haiku', 'opus']) {
     assert.equal(

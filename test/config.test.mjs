@@ -337,17 +337,17 @@ test('resolveRoute runs the default matrix in every cell and the base route with
   const H_HIGH = { model: 'haiku', effort: 'high' };
   const S_HIGH = { model: 'sonnet', effort: 'high' };
   const O_MED = { model: 'opus', effort: 'medium' };
-  const O_XH = { model: 'opus', effort: 'xhigh' };
-  const engineering = [H_MED, S_HIGH, O_MED, O_XH];
+  const O_HIGH = { model: 'opus', effort: 'high' };
+  const engineering = [H_MED, S_HIGH, O_MED, O_HIGH];
   const matrix = {
-    base: [H_MED, H_HIGH, O_MED, O_XH],
+    base: [H_MED, H_HIGH, O_MED, O_HIGH],
     code: engineering,
     debug: engineering,
     plan: engineering,
     review: engineering,
-    ops: [H_MED, H_HIGH, H_HIGH, O_XH],
-    explore: [H_MED, H_HIGH, O_MED, O_XH],
-    docs: [H_MED, H_HIGH, O_MED, O_XH],
+    ops: [H_MED, H_HIGH, H_HIGH, O_HIGH],
+    explore: [H_MED, H_HIGH, O_MED, O_HIGH],
+    docs: [H_MED, H_HIGH, O_MED, O_HIGH],
   };
   assert.deepEqual(Object.keys(matrix).slice(1).sort(), [...ACTIVITIES].sort());
   for (const [activity, routes] of Object.entries(matrix))

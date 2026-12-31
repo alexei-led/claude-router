@@ -115,15 +115,15 @@ test('effort controls use the served response, show refusal, cancel and apply on
       await drain(h.step(step));
       await h.event('turn.complete', { turnId: 't1' });
       await click('effort-down');
-      assert.equal(h.view().pendingEffort.effort, 'high');
-      assert.match(words(await draw()), /Opus 5.6.*high.*cache/i);
+      assert.equal(h.view().pendingEffort.effort, 'medium');
+      assert.match(words(await draw()), /Opus 5.6.*medium.*cache/i);
       await click('effort-cancel');
       assert.equal(h.view().pendingEffort, null);
       await click('effort-down');
       await h.event('turn.start', { turnId: 't2', text: 'Continue.' });
       await drain(h.step({ ...step, turnId: 't2' }));
       assert.equal(h.requests[1].model, h.requests[0].model);
-      assert.equal(h.requests[1].effort, 'high');
+      assert.equal(h.requests[1].effort, 'medium');
       assert.match(words(await draw()), /effort for this turn/i);
       assert.equal(byKey(await draw(), 'effort-cancel'), undefined);
       assert.doesNotMatch(words(await draw()), /Next turn: Opus/);
@@ -142,11 +142,11 @@ test('an unplanned response is told apart from the requested route', () =>
       await drain(h.step(step, substituted));
       assert.equal(h.requests[0].model, 'claude-opus-5-6');
       const pane = words(await h.render({ bodyColumns: 60 }, surface));
-      assert.match(pane, /served by Sonnet 5.6.*requested route.*Opus 5.6.*xhigh/i);
+      assert.match(pane, /served by Sonnet 5.6.*requested route.*Opus 5.6 · high/i);
       const band = words(
         await h.component('AbovePrompt', {}, { surface, viewport: { columns: 120 }, next: async () => null }),
       );
       assert.match(band, /Sonnet 5.6.*fallback/i);
-      assert.doesNotMatch(band, /Sonnet 5.6.*xhigh/i);
+      assert.doesNotMatch(band, /Sonnet 5.6.*high/i);
     },
   ));

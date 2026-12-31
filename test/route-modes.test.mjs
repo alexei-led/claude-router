@@ -15,7 +15,9 @@ import { advice, toolResult, user } from './helpers.mjs';
 const OPUS = 'claude-opus-5-6';
 const HAIKU = 'claude-haiku-5-5';
 const T0 = 1_000_000;
-const base = loadConfig();
+// High on Opus at xhigh, so that cost has an effort step to take that is not the medium route.
+const XHIGH = { high: { model: 'opus', effort: 'xhigh' } };
+const base = loadConfig({ userFile: { routes: XHIGH } });
 const inMode = (mode, config = base) => applyMode(config, { mode, source: 'session' });
 const bash = (id, command) => ({
   role: 'assistant',
@@ -167,7 +169,7 @@ test('a classifier failure during an escalation hold keeps the route in use afte
 const heldOnSmallOpus = (models = {}) => {
   const small = { ...models, opus: { contextWindow: 200_000 } };
   const edited = loadConfig({ userFile: { models: small, routes: { high: { model: 'sonnet', effort: 'high' } } } });
-  const loop = turn(edited, onOpusXhigh(loadConfig({ userFile: { models: small } })), { at: T0 + 10 });
+  const loop = turn(edited, onOpusXhigh(loadConfig({ userFile: { models: small, routes: XHIGH } })), { at: T0 + 10 });
   assert.deepEqual([ran_(loop), loop.decision.reason], [`${OPUS}@xhigh`, 'downgrade-held']);
   return { edited, loop };
 };
@@ -381,7 +383,10 @@ test('in cost, a new task scored medium at 70% leaves a long Opus history, and a
   assert.deepEqual(first(cost, 0.6), [`${HAIKU}@high`, 'downgrade']);
   // Just up from Haiku, whose cache is still warm: nothing raises the bar.
   assert.deepEqual(first(cost, 0.5, true), [`${OPUS}@high`, 'downgrade-pending']);
-  const before = inMode('cost', loadConfig({ userFile: { modes: { cost: { policy: { downgradeMass: 0.8 } } } } }));
+  const before = inMode(
+    'cost',
+    loadConfig({ userFile: { routes: XHIGH, modes: { cost: { policy: { downgradeMass: 0.8 } } } } }),
+  );
   assert.deepEqual(first(before, 0.6), [`${OPUS}@high`, 'downgrade-pending']);
 });
 

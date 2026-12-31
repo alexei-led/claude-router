@@ -25,7 +25,7 @@ flowchart LR
 | --- | --- | --- |
 | Profile declaration | `capability` under the model in the profile file | Replaces every other source for that model. Cells are not merged. |
 | Local overlay | `~/.config/claude-router/evidence.local.mjs` | Fills the efforts the model lists. Beats a preset seed. |
-| Preset seeds | `opus` at medium 2 and xhigh 3, `haiku` at medium 0 and high 1 | Stay where the overlay is silent. |
+| Preset seeds | `opus` at medium 2, high 3 and xhigh 3, `haiku` at medium 0 and high 1 | Stay where the overlay is silent. |
 | Bundled evidence | `lib/evidence.mjs`, for `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` | Applies only to a model with no declared or preset capability. |
 
 Details:

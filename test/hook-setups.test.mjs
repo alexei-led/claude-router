@@ -45,7 +45,7 @@ async function pinnedHigh(h, turnId) {
 test('a setup runs from the next turn, under the session mode and a pin, and a resume keeps it', async () => {
   const h = await started();
   await command(h, 'mode quality');
-  assert.equal(await pinnedHigh(h, 't2'), 'claude-opus-5-6@xhigh');
+  assert.equal(await pinnedHigh(h, 't2'), 'claude-opus-5-6@high');
   assert.equal(
     await command(h, 'use cheap'),
     'Setup cheap for this session: mode cost, high runs Sonnet 5.6 · xhigh. Applies from the next turn. Back: /router use profile',
@@ -77,7 +77,7 @@ test('a setup runs from the next turn, under the session mode and a pin, and a r
   await resumed.event('session.end', { reason: 'clear', sessionId: 's1' });
   // Before any turn, the next session shows the profile's mode, not the ended session's setup or `/router mode`.
   assert.match((await band(resumed)).line, / quality /);
-  assert.equal(await pinnedHigh(resumed, 't5'), 'claude-opus-5-6@xhigh');
+  assert.equal(await pinnedHigh(resumed, 't5'), 'claude-opus-5-6@high');
   assert.equal(resumed.view().setup, null);
   assert.match(await command(resumed, 'use nope'), /^Unknown setup nope\. Setups: profile, cheap, plain, tabled\.$/);
 });

@@ -751,8 +751,8 @@ test('only a voted drop waits through an uncertain answer', async () => {
   };
   // A voted drop that dwell holds still lowers the effort after the unusable answer.
   const waited = await run([hard(), easy, easy, uncertain, ...Array(8).fill(easy)]);
-  assert.equal(waited[0].effort, 'xhigh');
-  assert.notEqual(waited.at(-1).effort, 'xhigh');
+  assert.equal(waited[0].effort, 'high');
+  assert.notEqual(waited.at(-1).effort, 'high');
   // A failed start voted for nothing, so the baseline demand stands and even weak hard work is a step up.
   const weak = jevResponse('high', { high: 0.72, medium: 0.28 }, 1, { code: 1 }, 'produce');
   const failedStart = await run([uncertain, weak, weak, weak], {
@@ -853,8 +853,8 @@ test('shadow one-turn effort replay matches sent requests and keeps exposure tex
   await mainTurn(h, 't1');
   const first = h.requests[0];
   assert.notEqual(first.model, step.model, 'first route differs from session model');
-  assert.equal(first.effort, 'xhigh');
-  const expected = 'max';
+  assert.equal(first.effort, 'high');
+  const expected = 'xhigh';
   await h.event('command.run', { command: 'router', args: 'effort up' });
   await mainTurn(h, 't2', true);
   await mainTurn(h, 't3');
@@ -883,9 +883,9 @@ test('shadow one-turn effort replay matches sent requests and keeps exposure tex
   assert.deepEqual(evaluation.exposureDiagnostic.modes, { balanced: { sessions: 1, turns: 1 } });
   const mode = evaluation.sessions[0].modes.balanced;
   assert.equal(mode.table.requests, 4);
-  assert.deepEqual(mode.table.explicitEffort, { requests: 2, effortMix: { max: 2 } });
+  assert.deepEqual(mode.table.explicitEffort, { requests: 2, effortMix: { xhigh: 2 } });
   assert.equal(mode.auto.requests, 4);
-  assert.deepEqual(mode.auto.explicitEffort, { requests: 2, effortMix: { max: 2 } });
+  assert.deepEqual(mode.auto.explicitEffort, { requests: 2, effortMix: { xhigh: 2 } });
   assert.equal(
     Object.values(mode.explicitEffortDisagreementByDemandActivity).reduce((n, bucket) => n + bucket.requests, 0),
     2,
@@ -935,16 +935,16 @@ test('narrow terminal and desktop bands show and cancel the queued effort', asyn
   const desktop = texts(
     renderBand(ELEMENTS, DEFAULTS, h.view(), null, { surface: 'desktop', columns: 60 }, quiet),
   ).join(' ');
-  assert.match(terminal, /→.*opus.*high.*cache shared/i);
-  assert.match(desktop, /→.*opus.*high.*cache shared/i);
+  assert.match(terminal, /→.*opus.*medium.*cache shared/i);
+  assert.match(desktop, /→.*opus.*medium.*cache shared/i);
   await h.event('command.run', { command: 'router', args: 'effort cancel' });
   assert.equal(h.view().pendingEffort, null);
   const cancelled = (await band(h, { bodyColumns: 60 })).line;
   const desktopCancelled = texts(
     renderBand(ELEMENTS, DEFAULTS, h.view(), null, { surface: 'desktop', columns: 60 }, quiet),
   ).join(' ');
-  assert.doesNotMatch(cancelled, /→.*opus.*high/i);
-  assert.doesNotMatch(desktopCancelled, /→.*opus.*high/i);
+  assert.doesNotMatch(cancelled, /→.*opus.*medium/i);
+  assert.doesNotMatch(desktopCancelled, /→.*opus.*medium/i);
 });
 
 // Claude Code sends a new effort on a tool-result step only for models that take it at the top level: on a 5.x Claude
@@ -1038,8 +1038,8 @@ test("a person's queued prompt takes the new effort, and the later tool steps an
       const trace = traceOf(h);
       const table = replayTable(trace);
       assert.deepEqual(table.mismatches, []);
-      // Both replay arms start the turn at medium and rank xhigh from the third step on.
-      const replayed = taken ? ['medium', 'medium', 'xhigh', 'xhigh'] : Array(4).fill('medium');
+      // Both replay arms start the turn at medium and rank high from the third step on.
+      const replayed = taken ? ['medium', 'medium', 'high', 'high'] : Array(4).fill('medium');
       for (const rows of [replayAuto(trace, table.rows), replayEffortFirst(trace, perMessageSide(trace)).rows])
         assert.deepEqual(
           rows.map((row) => row.pair.effort),
