@@ -131,7 +131,7 @@ A target reason says what narrowed the choice:
 | `prefer-plan` | Plan and credit routes qualify, and the plan wins |
 | `plan-pressure` | A plan route on an account near its limit gives way to one on another account. With none left, `balanced` uses credits |
 | `credit-gap` | `balanced`, demand 2 or more: credits buy `balancedCreditGap` more capability |
-| `quality-headroom` | `quality`, demand 2 or more: routes with `qualityHeadroom` to spare win. At requirement 3, one [effort step](#quality-at-the-top-of-the-scale) instead |
+| `quality-headroom` | `quality`, demand 2 or more: routes with `qualityHeadroom` to spare win. At demand 3, one [effort step](#quality-at-the-top-of-the-scale) instead |
 | `plan-equivalent` | `balanced`, below demand: a plan route replaces a credit route that is no stronger on any activity and no cheaper |
 | `escalation` | Only routes stronger than the current one compete |
 | `escalation-unknown` | No stronger rated route exists, so an unrated one that is not a [step down](#unrated-routes-on-an-escalation) is tried |
@@ -139,10 +139,11 @@ A target reason says what narrowed the choice:
 
 #### Quality at the top of the scale
 
-Ratings stop at 3, so at requirement 3 no route can have headroom. `quality` then takes the chosen route's model one listed effort above its lowest adequate one, if that pair is eligible and also rated 3. For example, with Sol medium, high and xhigh all rated 3, `balanced` serves Sol medium and `quality` serves Sol high.
+Ratings stop at 3, so at demand 3 no route can have headroom. `quality` then takes the chosen route's model one listed effort above its lowest adequate one, if that pair is eligible and also rated 3. For example, with Sol medium, high and xhigh all rated 3, `balanced` serves Sol medium and `quality` serves Sol high.
 
+- Only demand 3 itself gets the step. Demand 2.5, for example a hard turn with the `execute` discount, does not get it, although `quality` raises its requirement to 3 too.
 - The step counts from the lowest adequate effort, not from the running one, so it stays the same from turn to turn. An effort that already runs above the step can stay.
-- It never enters [an effort that Router does not pick by itself](routing.md#what-router-never-picks-by-itself), and never skips an effort that is unrated or rated lower.
+- It never enters `max`, except on GLM, Kimi, DeepSeek and MiniMax models, where `max` is [the ordinary level after `high`](routing.md#what-router-never-picks-by-itself). It never raises Fable. Both hold even if you wrote such a route for another tier. It never skips an effort that is unrated or rated lower.
 - It is off when `qualityHeadroom` is 0, on a plan account near its limit, with a tier pin and during an escalation.
 - A move from the lower effort uses the gates of a preference (step 12 of [Move reasons](#move-reasons)).
 

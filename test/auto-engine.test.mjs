@@ -2484,3 +2484,34 @@ test('the quality step respects the cash cap of the higher effort', () => {
   Object.assign(high, { eligible: false, reasons: ['cash-cap'] });
   assert.equal(selectTarget({ candidates, demand: 3, mode: 'quality' }).route.effort, 'medium');
 });
+
+test('only a demand that is itself at the top gets the quality step, not a discounted one', () => {
+  for (const autoPolicy of EFFORT_POLICIES) {
+    const at = (boundedExecute) =>
+      topRun({ config: topConfig({ autoPolicy }), boundedExecute, state: initialAutoState({ demand: 3 }) }).target;
+    assert.deepEqual([at(false).route, at(false).requirement], [route('sol', 'high'), 3], autoPolicy);
+    assert.deepEqual([at(true).route, at(true).requirement], [route('sol', 'medium'), 3], `${autoPolicy} bounded`);
+  }
+});
+
+test('a route the person wrote on max or Fable does not open them to the quality step', () => {
+  const step = (id, capability, written) => {
+    const cfg = topConfig({ provider: 'openai' });
+    cfg.models = { sol: { ...cfg.models.sol, id, efforts: Object.keys(capability), capability } };
+    // Another tier runs the pair above the step, by the person's own choice.
+    cfg.routes = { ...cfg.routes, low: route('sol', written) };
+    const candidates = assessCandidates({
+      config: cfg,
+      incumbent: route('sol', Object.keys(capability)[0]),
+      facts: facts(),
+      now: T0,
+    });
+    assert.equal(candidates.find((c) => c.route.effort === written).max, undefined, `${id}: written by the person`);
+    return selectTarget({ candidates, demand: 3, mode: 'quality' }).route.effort;
+  };
+  const top = { xhigh: 3, max: 3 };
+  for (const id of ['claude-opus-5-6', 'gpt-6.2-sol', 'mimo-v3']) assert.equal(step(id, top, 'max'), 'xhigh', id);
+  assert.equal(step('claude-fable-5-2', { medium: 3, high: 3 }, 'high'), 'medium', 'fable');
+  for (const id of ['glm-5.3', 'kimi-k3', 'deepseek-v4.1'])
+    assert.equal(step(id, { high: 3, max: 3 }, 'max'), 'max', id);
+});
