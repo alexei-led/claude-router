@@ -372,7 +372,7 @@ With `auto`, the classifier's tier becomes a **demand** from 0 to 3. `mode` sele
 | --- | --- | --- | --- |
 | Required capability | Demand minus 0.5 | Demand | Demand plus 0.5 |
 | Plan and credits both qualify | Plan | Plan, with two exceptions | Plan |
-| Seeks more than required | No | No | Another 0.5, at demand 2 or above |
+| Seeks more than required | No | No | Another 0.5, at demand 2 or above. At requirement 3, [one effort step](auto-engine.md#quality-at-the-top-of-the-scale) |
 | Final choice with `classic` | Lowest estimate | Lowest estimate | Lowest estimate |
 
 `balanced` prefers credits in two cases:
@@ -388,7 +388,7 @@ No mode is a spending limit. Requirements stay within 0 to 3. A tier pin sets th
 | --- | --- | --- | --- |
 | `costDiscount` | 0, 0.5, 1 | 0.5 | How far below demand `cost` can go |
 | `balancedCreditGap` | 0.5, 1, 1.5 | 1 | The gain that justifies credits. At 1.5, gain alone never does |
-| `qualityHeadroom` | 0, 0.5 | 0.5 | Extra capability `quality` seeks |
+| `qualityHeadroom` | 0, 0.5 | 0.5 | Extra capability `quality` seeks. 0 also turns off its effort step |
 
 ```json
 {
@@ -423,7 +423,7 @@ With `auto`:
 | --- | --- | --- |
 | `cost` picks routes below the demand | `costDiscount` to 0 | Higher cost |
 | `balanced` uses credits for a small gain (`credit-gap`) | `balancedCreditGap` to 1.5 | Weaker routes on hard work. Plan pressure can still use credits |
-| `quality` costs too much | `qualityHeadroom` to 0 | Less capability on hard work |
+| `quality` costs too much | `qualityHeadroom` to 0 | Less capability or effort on hard work |
 | A model runs that you want to save | `autoUse` | Fewer candidates, or a stopped turn |
 
 With any engine:

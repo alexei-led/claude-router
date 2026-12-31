@@ -2367,3 +2367,119 @@ test('a turn that restarts on an expired cache moves only at equal capability, a
   });
   assert.deepEqual([pressed.target.route.model, pressed.move.reason], ['b', 'downgrade-held']);
 });
+
+// The ratings stop at 3, so at demand 3 quality takes one more effort step instead of a higher rating.
+const EFFORT_POLICIES = ['classic', 'effort-first', 'goal-first', 'session', 'episode'];
+const topConfig = (extra = {}) => {
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const cfg = config(
+    {
+      terra: model(null, 1, { efforts, capability: { high: 2, xhigh: 2.5 } }),
+      sol: model(null, 2, { efforts, capability: { low: 2.5, medium: 3, high: 3, xhigh: 3, max: 3 } }),
+    },
+    { routingEngine: 'auto', ...extra },
+  );
+  for (const spec of Object.values(cfg.models)) spec.outputScale = { low: 1, medium: 2, high: 3, xhigh: 4, max: 9 };
+  return cfg;
+};
+const topRun = (extra = {}) =>
+  run({
+    config: topConfig(),
+    mode: 'quality',
+    incumbent: route('terra', 'xhigh'),
+    state: initialAutoState({ demand: 3, routedDemand: 2 }),
+    advice: advice('high', { high: 1 }),
+    facts: facts({ lastRequest: { model: 'terra', effort: 'xhigh', tokens: 1000, outputTokens: 1000 } }),
+    ...extra,
+  });
+
+test('at the top demand cost, balanced and quality serve three different routes under every Auto policy', () => {
+  for (const autoPolicy of EFFORT_POLICIES)
+    for (const [mode, expected] of [
+      ['cost', route('terra', 'xhigh')],
+      ['balanced', route('sol', 'medium')],
+      ['quality', route('sol', 'high')],
+    ]) {
+      const result = topRun({ config: topConfig({ autoPolicy }), mode });
+      assert.deepEqual(result.move.route, expected, `${autoPolicy} ${mode}`);
+    }
+});
+
+test('the quality step settles: it never climbs further and a bounded step does not lower it', () => {
+  for (const autoPolicy of EFFORT_POLICIES)
+    for (const effortScope of ['shared', 'separate']) {
+      const cfg = topConfig({ autoPolicy });
+      cfg.cache = { ...cfg.cache, mode: 'explicit', effortScope };
+      let [state, incumbent] = [initialAutoState({ demand: 3, routedDemand: 2 }), route('terra', 'xhigh')];
+      for (let turn = 0; turn < 8; turn += 1) {
+        const result = topRun({ config: cfg, state, incumbent, boundedExecute: turn % 2 === 1 });
+        assert.deepEqual(result.move.route, route('sol', 'high'), `${autoPolicy} ${effortScope} turn ${turn}`);
+        [state, incumbent] = [result.state, result.move.route];
+      }
+    }
+});
+
+test('quality raises an adequate route that already runs, behind the gates of a preference', () => {
+  for (const autoPolicy of EFFORT_POLICIES) {
+    const settled = (extra = {}, given = {}) =>
+      topRun({
+        config: topConfig({ autoPolicy }),
+        incumbent: route('sol', 'medium'),
+        state: { ...initialAutoState({ demand: 3 }), ...extra },
+        ...given,
+      }).move;
+    const last = { lastRequest: { model: 'sol', effort: 'medium', tokens: 1000, outputTokens: 1000 } };
+    for (const [name, move, expected, reason] of [
+      ['open', settled(), 'high', 'quality-headroom'],
+      ['first turn', settled({}, { startup: true }), 'high', 'startup'],
+      ['mode', settled({}, { changeCause: 'mode', facts: facts({ dwellAllowed: false }) }), 'high', 'explicit-up'],
+      ['dwell', settled({}, { facts: facts({ ...last, dwellAllowed: false }) }), 'medium', 'dwell-held'],
+      ['hold', settled({ turn: 1, holdUntilTurn: 9 }), 'medium', 'hold'],
+      ['pin', settled({}, { pin: 'high' }), 'medium', 'pinned'],
+    ])
+      assert.deepEqual([move.route.effort, move.reason], [expected, reason], `${autoPolicy} ${name}`);
+  }
+});
+
+test('the quality step takes only an adequate effort that Router may pick, and stays off when tuned off', () => {
+  const pressure = facts({ planPressure: ['plan'] });
+  for (const [name, change, extra, expected] of [
+    ['headroom off', (cfg) => (cfg.autoTuning = { ...cfg.autoTuning, qualityHeadroom: 0 }), {}, 'medium'],
+    ['next effort unrated', (cfg) => delete cfg.models.sol.capability.high, {}, 'medium'],
+    ['next effort weaker', (cfg) => (cfg.models.sol.capability.high = 2.5), {}, 'medium'],
+    ['next effort not offered', (cfg) => (cfg.models.sol.efforts = ['low', 'medium', 'xhigh']), {}, 'xhigh'],
+    ['max', (cfg) => (cfg.models.sol.capability = { xhigh: 3, max: 3 }), {}, 'xhigh'],
+    ['plan near its limit', () => {}, { facts: pressure }, 'medium'],
+  ]) {
+    const cfg = topConfig();
+    change(cfg);
+    assert.equal(topRun({ config: cfg, ...extra }).target.route.effort, expected, name);
+  }
+});
+
+test('the quality step still leaves a plan account near its limit', () => {
+  const cfg = topConfig();
+  cfg.models.other = { ...cfg.models.sol, id: 'fixture-other', account: 'other' };
+  const { target, move } = topRun({
+    config: cfg,
+    incumbent: route('other', 'high'),
+    state: initialAutoState({ demand: 3 }),
+    facts: facts({
+      planPressure: ['other'],
+      lastRequest: { model: 'other', effort: 'high', tokens: 1000, outputTokens: 1000 },
+    }),
+  });
+  assert.deepEqual([target.route, move.move, move.reason], [route('sol', 'high'), true, 'plan-pressure']);
+});
+
+test('the quality step respects the cash cap of the higher effort', () => {
+  const candidates = assessCandidates({
+    config: topConfig(),
+    incumbent: route('sol', 'medium'),
+    facts: facts(),
+    now: T0,
+  });
+  const high = candidates.find((c) => c.route.model === 'sol' && c.route.effort === 'high');
+  Object.assign(high, { eligible: false, reasons: ['cash-cap'] });
+  assert.equal(selectTarget({ candidates, demand: 3, mode: 'quality' }).route.effort, 'medium');
+});

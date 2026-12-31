@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- With the Auto engine, `quality` now differs from `balanced` on the hardest turns. When a model's next effort is rated as high as its cheapest adequate one, `quality` runs that next effort. Before, both modes ran the same route there. It never picks `max` by itself, and `autoTuning.qualityHeadroom: 0` turns it off.
+
 ## 2.6.0 (2026-12-30)
 
 ### Changes
