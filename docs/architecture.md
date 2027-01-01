@@ -340,8 +340,8 @@ stateDiagram-v2
   state "Routing off" as Off
   state "Unavailable" as Un
   [*] --> Rule
-  Rule --> On: saved on, or listed model
-  Rule --> Off: saved off, or other model
+  Rule --> On: saved on, or catalog route
+  Rule --> Off: saved off, other model or selfRouted
   Rule --> Un: start check fails
   On --> Pin: pin or effort
   Pin --> On: turn ends
@@ -351,6 +351,7 @@ stateDiagram-v2
 ```
 
 - **Start rule.** A saved mode wins. Otherwise routing starts on if a tier route runs the session model. An activity override also counts when activity routing is on. With `auto`, any model in the catalog counts.
+- **Self-routed model.** While the session runs a `selfRouted` name, routing is off over a saved mode, `/router on` and `/clear`. This Off is never saved. When the model is left without a person's choice, the saved mode or the start rule applies again.
 - **`/clear`** starts a new session ID with routing on. No `session.start` fires, so the start rule does not run.
 - **Unavailable** means an old Claude Code version, v0.8 gateway settings or a router file that does not load. Every request passes unchanged.
 - **Model switch by Claude Code.** A `PostModelSwitch` with source `auto` or `resume`, and a `/model` run by a plugin, leave routing on. So does a `/model` the person cancels, which raises no `PostModelSwitch`.
@@ -438,7 +439,7 @@ A subagent gets one model, in `agent.spawn`, before its cache exists. Its steps 
 ```mermaid
 flowchart LR
   E["agent.spawn"] --> P{"passReason"}
-  P -->|"fork, workflow, explicit,<br/>teammate, unlisted,<br/>pinned, unknown"| K["Claude Code's<br/>model"]
+  P -->|"fork, workflow, explicit,<br/>teammate, unlisted,<br/>pinned, unknown,<br/>self-routed"| K["Claude Code's<br/>model"]
   P -->|"none"| T{"Type route"}
   T -->|"models key"| M["That model"]
   T -->|"classify"| C["Classifier"]

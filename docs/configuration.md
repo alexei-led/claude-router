@@ -64,6 +64,7 @@ Project and local Claude Code settings cannot set `HOME`, `CLAUDE_CONFIG_DIR` or
 | Key | Values | Default | Section |
 | --- | --- | --- | --- |
 | `routingEngine` | `table`, `shadow`, `auto` | `table` | [Routing engine](#routing-engine) |
+| `selfRouted` | A list of model names | `[]` | [Models that route themselves](#models-that-route-themselves) |
 | `autoPolicy` | `classic`, `effort-first`, `goal-first`, `session`, `episode` | `classic` | [Auto policy](#auto-policy) |
 | `autoTuning` | 3 keys | See section | [Auto presets](#auto-presets) |
 | `mode` | `cost`, `balanced`, `quality` | `balanced` | [Policy and modes](#policy-and-modes) |
@@ -257,6 +258,30 @@ The numbers show the shape. They are not ratings.
 ### Keep prices current
 
 `npm run prices:check` compares `lib/prices.mjs` with the vendors' price pages. Add `-- --write` to update the file. A weekly GitHub Actions job runs the check and proposes changes as a pull request. The MiMo page needs a browser, so a person checks it. Prices in your `router.json` always win.
+
+## Models that route themselves
+
+Some model names are not one model: a gateway takes the name and chooses the real model itself. List such names in `selfRouted` so that Router does not choose a second time:
+
+```json
+{
+  "selfRouted": ["gateway-auto", "gateway-auto-*"]
+}
+```
+
+A name matches exactly. A `*` at the end matches every name with that start, so `gateway-auto-*` covers `gateway-auto-quality` but not `gateway-auto`. A `[1m]` suffix is ignored.
+
+While the session runs such a model:
+
+- Routing is off. The model and effort go out as Claude Code set them, and no classifier, pin, keyword or stand-in applies.
+- The band reads `routing off · model routes itself`, and `/router on` is refused.
+- Subagents keep Claude Code's model.
+
+Router does not save this as your choice. Choose another model with `/model`, then run `/router on`.
+
+A subagent that Claude Code starts on a listed name keeps it, also when the session runs an ordinary model. A `models` entry cannot have a listed `id`, so no route selects such a model. A project file cannot set this key.
+
+With the session on a gateway name, subagents and small requests can still use ordinary Claude IDs. If your gateway refuses those, set `CLAUDE_CODE_SUBAGENT_MODEL` and the `ANTHROPIC_DEFAULT_*_MODEL` variables.
 
 ## Cache behavior
 
@@ -768,6 +793,8 @@ modelRouting: auto
 - `availableModels` does not allow the chosen model
 - the chosen model is held out after a failure
 - routing is off for the session
+
+An agent on a [model that routes itself](#models-that-route-themselves) also keeps it.
 
 ## Accounts and fallback chains
 

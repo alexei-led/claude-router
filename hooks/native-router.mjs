@@ -47,6 +47,7 @@ import {
   editTier,
   effortFirst,
   episodePolicy,
+  isSelfRouted,
   isSetupName,
   loadConfig,
   MIN_CLAUDE_CODE,
@@ -118,6 +119,7 @@ import {
   NOT_A_TIER_REASON,
   pinCard,
   pluginIdOf,
+  SELF_ROUTED_REFUSAL,
   savingsLine,
   storeAgreementLine,
   unavailableReason,
@@ -215,7 +217,7 @@ import {
   routingEdits,
   SELECTED_AUTO,
 } from '../lib/project-routing.mjs';
-import { profileLabel, providerFile, providerName } from '../lib/providers.mjs';
+import { canonicalModel, profileLabel, providerFile, providerName } from '../lib/providers.mjs';
 import { otherPlanAccounts, parseQuota, planFacts, proxyKey, QUOTA_FROM, quotaUrl } from '../lib/quota.mjs';
 import { startedSince } from '../lib/records.mjs';
 import {
@@ -1169,8 +1171,16 @@ function markSeen($, router, sessionId) {
   $.clock.after(0, () => $.store.set(key, true).catch(() => router.seen.delete(key)));
 }
 
+// Whether the session's model, or `model`, chooses the real model itself (`selfRouted`): routing is off while it does.
+// This is never saved, so the choice to route or not stays the person's.
+async function routesItself($, router, model) {
+  const patterns = router.config?.selfRouted ?? [];
+  return patterns.length > 0 && isSelfRouted(patterns, model ?? (await $.session.model()));
+}
+
 // A store that cannot be read gives `fallback`, as no saved mode does: one failed read never turns routing off.
 async function modeOf($, router, fallback = /** @type {string | null} */ ('auto')) {
+  if (await routesItself($, router)) return 'manual';
   return (await savedMode($, router)) ?? fallback;
 }
 
@@ -1190,6 +1200,7 @@ async function startMode($, router, model) {
 
 // A fresh Manual start on a non-tier model gets a reason the band can show; a saved mode carries none.
 async function startView($, router, model) {
+  if (await routesItself($, router, model)) return { mode: 'manual', forcedOff: true };
   const fresh = (await savedMode($, router)) == null;
   const mode = await startMode($, router, model);
   return fresh && mode === 'manual' ? { mode, reason: NOT_A_TIER_REASON } : { mode };
@@ -1961,6 +1972,10 @@ async function showVersions($, router) {
 }
 
 async function changeMode($, router, mode) {
+  if (mode === 'auto' && (await routesItself($, router))) {
+    $.ui.toast(SELF_ROUTED_REFUSAL);
+    return;
+  }
   const view = router.view ?? (await readView($, router));
   for (const controller of router.controllers) controller.abort();
   // Turns with routing off run on Claude's model, off the cheaper move's route: the escalation watch ends.
@@ -2062,6 +2077,7 @@ async function setPin($, router, tier) {
   const view = router.view ?? (await readView($, router));
   if (view.phase === 'unavailable') return unavailableText(view);
   const mode = await modeOf($, router, view.mode);
+  if (await routesItself($, router)) return SELF_ROUTED_REFUSAL;
   if (mode === 'manual') return 'Routing is off. Turn routing on before pinning a turn.';
   if (!(await queueIntent($, router, { pendingPin: tier, pendingEffort: null })))
     return 'Pin not queued: session state unavailable.';
@@ -2098,6 +2114,7 @@ async function setEffort($, router, value, rendered = null) {
       : 'Could not save the effort cancellation.';
   }
   if (view.phase === 'unavailable') return unavailableText(view);
+  if (await routesItself($, router)) return SELF_ROUTED_REFUSAL;
   if ((await modeOf($, router, view.mode)) === 'manual')
     return 'Routing is off. Turn routing on before changing effort.';
   const served = router.lastServedEffort;
@@ -2203,6 +2220,7 @@ async function setRouteLine($, mode) {
 async function switchRouting($, router, mode) {
   const view = router.view ?? (await readView($, router));
   if (view.phase === 'unavailable') return { text: unavailableText(view) };
+  if (mode === 'auto' && (await routesItself($, router))) return { text: SELF_ROUTED_REFUSAL };
   await changeMode($, router, mode);
   return { text: mode === 'auto' ? 'Routing on.' : 'Routing off: Claude’s model is kept.' };
 }
@@ -5621,7 +5639,7 @@ async function spawnAgent($, router, e, next) {
   const view = router.view ?? (await readView($, router));
   if (view.phase === 'unavailable' || (await modeOf($, router, view.mode)) === 'manual') return next(e);
   const definition = await agentDefinition($, router, e);
-  const pass = passReason(cfg, e, definition);
+  const pass = passReason(cfg, e, definition) ?? (await selfRoutedPass($, cfg, e, definition));
   const decision = pass ? null : await decideSpawn($, router, cfg, e, definition, next.signal).catch(() => null);
   const routed = Boolean(decision?.model);
   const result = await next(decision?.model ? { ...e, model: decision.model } : e);
@@ -5630,18 +5648,42 @@ async function spawnAgent($, router, e, next) {
   return result;
 }
 
+// Claude Code's own model for the spawn routes itself: the agent keeps it.
+async function selfRoutedPass($, cfg, e, definition) {
+  if (!cfg.selfRouted.length) return null;
+  // Core's name as Claude Code reads it: before Router's own `models` aliases, and with a family alias resolved.
+  const name = await coreModelFor($, { ...cfg, models: {} }, e, definition);
+  return isSelfRouted(cfg.selfRouted, (await familyModel($, name)) ?? name) ? 'self-routed' : null;
+}
+
+// The model Claude Code runs for a family alias that the environment maps, or nothing.
+async function familyModel($, name) {
+  switch (canonicalModel(name)) {
+    case 'opus':
+      return $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL');
+    case 'sonnet':
+      return $.env.get('ANTHROPIC_DEFAULT_SONNET_MODEL');
+    case 'haiku':
+      return $.env.get('ANTHROPIC_DEFAULT_HAIKU_MODEL');
+    case 'fable':
+      return $.env.get('ANTHROPIC_DEFAULT_FABLE_MODEL');
+  }
+}
+
+async function coreModelFor($, cfg, e, definition) {
+  return coreModelOf(cfg, e, {
+    envModel: await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'),
+    force: isSet(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')),
+    definition,
+  });
+}
+
 // The spawn's record, kept until the session ends. When routed, core's model is an estimate (coreModelOf); otherwise it
 // is the model the agent started on.
 async function noteSpawn($, router, { cfg, e, pass, decision, routed, result, definition }) {
   const parentKey = `${e.parentAgentId ?? 'main'} ${e.subagentType}`;
   const finishedAt = router.finished.get(parentKey);
-  const coreModel = routed
-    ? coreModelOf(cfg, e, {
-        envModel: await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'),
-        force: isSet(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')),
-        definition,
-      })
-    : result.model;
+  const coreModel = routed ? await coreModelFor($, cfg, e, definition) : result.model;
   const routedModel = result.model ?? decision?.model;
   const record = spawnRecord({
     sessionId: await $.session.id(),
@@ -7519,13 +7561,14 @@ function activeAutoConfig(cfg, mode, view) {
   return mode === 'auto' && view?.phase !== 'unavailable' && cfg?.routingEngine === 'auto' ? cfg : null;
 }
 
-async function rememberStepMode($, router, e, saved, sessionId, mode) {
+async function rememberStepMode($, router, e, { kept: saved, mode, forcedOff }, sessionId) {
   // A mode the store could not give is not written over the saved one it may hide; one already saved is not
   // written again, as each write rewrites the whole store before the request goes.
   const remembered = saved === undefined || router.storedModes.get(sessionId) === mode || (await rememberMode($, mode));
   if (remembered && saved !== undefined) router.storedModes.set(sessionId, mode);
   await updateView($, router, {
     mode,
+    forcedOff,
     nativeEffort: e.effort ?? null,
     ...(!remembered ? { notice: 'Resume preference could not be saved. Current mode remains active.' } : {}),
   });
@@ -7718,6 +7761,17 @@ async function* passUndecided($, router, e, next, { cfg, loop, loopVersion, nati
   return yield* next(e);
 }
 
+// A main step's routing mode. `kept` is what may be remembered: undefined, which writes nothing, while one of
+// `models` routes itself, as that Manual is not the person's choice.
+async function stepModeOf($, router, models, view) {
+  const saved = await savedMode($, router);
+  for (const model of models)
+    if (await routesItself($, router, model)) return { kept: undefined, mode: 'manual', forcedOff: true };
+  // The view's Manual that a self-routed model forced is no one's choice: the start rule answers once it is left.
+  const kept = saved === null && view.forcedOff ? await startMode($, router, models[0]) : saved;
+  return { kept, mode: kept ?? view.mode, forcedOff: false };
+}
+
 async function* mainStep($, router, e, next) {
   // A main request goes out as Claude Code built it unless sendRouted routes it, so its model is the one a failure
   // holds (holdFailedModel) until sendRouted names another.
@@ -7731,16 +7785,16 @@ async function* mainStep($, router, e, next) {
   // biome-ignore lint/nursery/useAtomicUpdates: the dispatch alone owns next throughout this read.
   next.sessionId = sessionId;
   const [nativeModel, view] = await Promise.all([$.session.model(), readView($, router)]);
-  const saved = await savedMode($, router);
+  const stepMode = await stepModeOf($, router, [nativeModel, e.model], view);
+  const { mode } = stepMode;
   if (!next.current()) return yield* next(e);
-  const mode = saved ?? view.mode;
   next.autoConfig = activeAutoConfig(cfg, mode, view);
   const freshTrace =
     router.traceFreshSession === sessionId ||
     (router.traceClearSession !== null && router.traceClearSession !== sessionId);
   router.traceFreshSession = null;
   router.traceClearSession = null;
-  if (e.index === 0) await rememberStepMode($, router, e, saved, sessionId, mode);
+  if (e.index === 0) await rememberStepMode($, router, e, stepMode, sessionId);
   const ref = { ...LOOP, id: 'main' };
   const loaded = await $.state.get(ref);
   if (!next.current()) return yield* next(e);
@@ -8540,6 +8594,7 @@ async function renderRouterSurface($, router, e, next) {
     ...storedView,
     ...consultView(router, storedView, settings ? settings.availableModels : [], loop?.value),
     mode: await modeOf($, router, storedView.mode),
+    selfRouted: await routesItself($, router),
   };
   const elements = $.ui.resolve(e);
   const { Box } = elements;

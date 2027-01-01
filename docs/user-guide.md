@@ -42,6 +42,8 @@ The desktop app, VS Code and mobile cannot open `/plugin configure`. Their **Set
 
 A fresh session starts with routing on when the session model is one the router can route. With `table` or `shadow`, that is a model that a tier or an enabled activity override runs. With `auto`, it is any model in the profile's catalog. On any other model routing starts off and the band says `not a routing tier`. `/router on` turns it on. Choosing a model with `/model` turns routing off.
 
+A model that `selfRouted` names chooses the real model itself. While you use one, routing stays off, the band reads `routing off · model routes itself` and `/router on` is refused. See [Models that route themselves](configuration.md#models-that-route-themselves).
+
 In this guide, `router.json` means the active profile's file. With `CLAUDE_ROUTER_PROVIDER=zai`, that file is `zai-router.json`. Pane edits go to the plugin store and never rewrite this file.
 
 ## Daily actions
