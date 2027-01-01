@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- A model that chooses the real model itself, such as a gateway's router, no longer gets routed a second time. List its names in the new `selfRouted` key, such as `["gateway-auto", "gateway-auto-*"]`. While you use one, routing is off, `/router on` is refused and subagents keep Claude Code's model. Before, `/router on` or a resumed session could replace it. The list is empty by default.
+
 ## 2.6.1 (2026-12-31)
 
 ### Changes
